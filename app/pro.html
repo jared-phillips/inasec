@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tradetap Pro | Tradie app</title>
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell" id="shell">
+
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#000"/><rect x="5.5" y="11" width="15" height="4" rx="2" fill="#fff"/><circle cx="13" cy="13" r="3.2" fill="#0f7b4f"/></svg>
+    <div><b id="toast-t"></b><span id="toast-b"></span></div>
+  </div>
+
+  <!-- Home -->
+  <section class="screen" data-screen="home">
+    <header class="bar">
+      <span class="logo"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#000"/><rect x="5.5" y="11" width="15" height="4" rx="2" fill="#fff"/><circle cx="13" cy="13" r="3.2" fill="#0f7b4f"/></svg>Pro</span>
+      <span class="avatar" style="width:40px;height:40px;font-size:.9rem" aria-label="Sam Reyes">SR</span>
+    </header>
+    <div class="scroll">
+      <button class="switch" id="online" aria-pressed="false">
+        <span><b id="on-h">You're offline</b><small id="on-s">Go online to get jobs nearby</small></span><span class="knob"></span>
+      </button>
+      <div class="waiting-row" id="searching" hidden>
+        <div class="pulse small-pulse" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+        <div><b>Looking for jobs within 12 km</b><p class="small muted">Keep this open. You'll get an alert.</p></div>
+      </div>
+      <div class="banner" id="storm">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 10h-1.3A7 7 0 1 0 9 17h9a4 4 0 0 0 0-8z"/><path d="m13 12-3 5h4l-3 5"/></svg>
+        <div style="display:grid;gap:8px"><span><b>Storm warning for Sydney tonight</b>Expect more urgent jobs from 6pm. Want to be online?</span><button class="btn btn-secondary btn-sm" id="storm-yes" style="width:auto;justify-self:start;background:#fff">Add 6pm to 10pm to my plan</button></div>
+      </div>
+      <div class="stats3"><div><b id="st-earn">$0</b><span>Today</span></div><div><b id="st-jobs">0</b><span>Jobs</span></div><div><b>100%</b><span>On time</span></div></div>
+      <div>
+        <h3 style="margin-bottom:4px">Waiting on customers</h3>
+        <div class="lines">
+          <div class="line"><span>Blocked drain<small>Thu, Randwick. Customer hasn't confirmed yet.</small></span><span class="amt">$105.00</span></div>
+        </div>
+      </div>
+      <div style="display:grid;gap:10px">
+        <h3>When you usually work</h3>
+        <div class="days" role="group" aria-label="Days">
+          <label><input type="checkbox" checked>M</label><label><input type="checkbox" checked>T</label><label><input type="checkbox" checked>W</label><label><input type="checkbox" checked>T</label><label><input type="checkbox" checked>F</label><label><input type="checkbox">S</label><label><input type="checkbox">S</label>
+        </div>
+        <p class="small muted">We use this to plan cover. You still choose by going online.</p>
+      </div>
+      <p class="small muted" style="text-align:center"><a href="index.html">Open the customer app</a></p>
+    </div>
+  </section>
+
+  <!-- Offer -->
+  <section class="screen" data-screen="offer" hidden>
+    <div class="scroll" style="padding-top:calc(20px + env(safe-area-inset-top, 0px))">
+      <div class="eta-row"><div><p class="muted">New job nearby</p><h2 style="margin-top:4px">Burst pipe</h2></div><span class="cd" id="cd"><span id="cd-n">2:00</span></span></div>
+      <p class="muted">Coogee, 3.1 km away. "Water coming from under the kitchen sink." 1 photo.</p>
+      <div class="field"><span>How soon can you be there?</span>
+        <div class="eta-pick" id="eta-pick"></div>
+      </div>
+      <div class="lines" id="earn"></div>
+      <label class="field"><span>Your licence number</span><input class="input" id="lic" value="312447C" autocomplete="off"><small>Saved from your profile. Recorded against this job.</small></label>
+      <p class="small muted">If you arrive more than <span data-grace>10</span> minutes after your time, you lose the call-out payout.</p>
+    </div>
+    <div class="foot" style="grid-template-columns:1fr 2fr">
+      <button class="btn btn-secondary" id="pass">Pass</button>
+      <button class="btn btn-primary" id="send-offer">Send offer</button>
+    </div>
+  </section>
+
+  <!-- Waiting for customer -->
+  <section class="screen" data-screen="sent" hidden>
+    <div class="scroll" style="justify-content:center;text-align:center;align-items:center">
+      <div class="pulse" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+      <h2>Offer sent</h2>
+      <p class="muted" id="sent-sub">Jane is choosing from up to 3 offers.</p>
+      <button class="link" id="withdraw">Withdraw offer</button>
+    </div>
+  </section>
+
+  <!-- Active job -->
+  <section class="screen" data-screen="job" hidden>
+    <header class="bar"><span class="bar-title">Current job</span><span class="pill" id="job-pill">TT</span></header>
+    <div class="scroll">
+      <div class="steps-mini" id="steps"><span data-k="on_way">On way</span><span data-k="close_by">Close</span><span data-k="arrived">Arrived</span><span data-k="completed">Done</span></div>
+      <div><h2>12 Arden St, Coogee</h2><p class="muted" style="margin-top:4px">Jane. Side gate, friendly dog.</p></div>
+      <div class="arrive" id="j-arrive"><span>Arrive by</span><b id="j-by">3:12pm</b></div>
+      <div class="actions2"><button class="btn btn-secondary btn-sm" data-msg="nav">Directions</button><button class="btn btn-secondary btn-sm" data-msg="chat">Message Jane</button></div>
+      <p id="j-status" class="muted" aria-live="polite"></p>
+      <button class="btn btn-primary big-action" id="primary">On my way</button>
+      <button class="link" id="cant">I can't make it</button>
+    </div>
+  </section>
+
+  <!-- Payout -->
+  <section class="screen" data-screen="payout" hidden>
+    <header class="bar"><span class="bar-title">Job done</span><span class="pill" id="pay-id">TT</span></header>
+    <div class="scroll">
+      <div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span id="ontime">You arrived on time.</span></div>
+      <div class="lines" id="pay-lines"></div>
+      <p class="small muted" id="pay-when">Paid 1 to 3 business days after Jane confirms the job is done.</p>
+      <div style="display:grid;gap:8px;justify-items:center"><h3>Rate Jane</h3><div class="stars" id="rate"></div></div>
+    </div>
+    <div class="foot"><button class="btn btn-primary" id="back-online">Go back online</button></div>
+  </section>
+</div>
+
+<script src="../assets/js/config.js"></script>
+<script src="lib/status.js"></script>
+<script src="pro.js"></script>
+</body>
+</html>

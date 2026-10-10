@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tradetap Journey Board</title>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+/* Layout: decision board — summary rail on top, then one lane per journey: wireframe strip + decision cards under each step. */
+:root {
+  --bg: #f2f3f1; --surface: #ffffff; --ink: #1a1d21; --muted: #6e747b; --line: #e2e4e1;
+  --hi: #000000; --hi-ink: #ffffff; --hi-soft: #e4f2ea;
+  --yes: #1d7f55; --yes-soft: #dff2e8; --no: #c2412a; --no-soft: #fbe4df; --maybe: #8a6400; --maybe-soft: #fbefd2;
+  --wf: #eceeeb; --wf-2: #d5d8d4; --wf-ink: #7d847f; --phone: #ffffff;
+  --f-display: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --f-body: var(--f-display);
+  --f-mono: var(--f-display);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0c1620; --surface: #13212e; --ink: #e6edf3; --muted: #93a5b5; --line: #263849;
+  --hi: #ffffff; --hi-ink: #000000; --hi-soft: #12352a; --yes: #5fd39c; --yes-soft: #12352a; --no: #ff8a73; --no-soft: #3a1e19; --maybe: #f2c35b; --maybe-soft: #33290f;
+  --wf: #1d2e3e; --wf-2: #2b3f52; --wf-ink: #7f93a5; --phone: #101c27; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0c1620; --surface: #13212e; --ink: #e6edf3; --muted: #93a5b5; --line: #263849;
+  --hi: #ffffff; --hi-ink: #000000; --hi-soft: #12352a; --yes: #5fd39c; --yes-soft: #12352a; --no: #ff8a73; --no-soft: #3a1e19; --maybe: #f2c35b; --maybe-soft: #33290f;
+  --wf: #1d2e3e; --wf-2: #2b3f52; --wf-ink: #7f93a5; --phone: #101c27; color-scheme: dark }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.5 var(--f-body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-inline: clamp(16px, 3vw, 32px); padding-block: 28px 64px; }
+h1, h2, h3 { font-family: var(--f-display); margin: 0; line-height: 1.05; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 4.6vw, 3rem); font-weight: 800; letter-spacing: -0.03em; }
+h2 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
+h3 { font-size: 1.05rem; font-weight: 600; }
+p { margin: 0; }
+a { color: inherit; }
+.eyebrow { font: 500 .9rem/1.2 var(--f-body); color: var(--muted); }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 3px solid var(--hi); outline-offset: 2px; }
+
+header.top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: end; }
+@media (max-width: 760px) { header.top { grid-template-columns: 1fr; } }
+.intro { color: var(--muted); max-width: 62ch; margin-top: 10px; }
+.proto-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.pbtn { display: inline-flex; align-items: center; gap: 6px; padding: 12px 18px; border-radius: 999px; background: var(--ink); color: var(--bg); text-decoration: none; font: 600 .95rem/1 var(--f-display); }
+.pbtn.alt { background: transparent; color: var(--ink); border: 1.5px solid var(--line); }
+
+.rail { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr); gap: 10px; margin-top: 24px; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 10px; }
+@media (max-width: 900px) { .rail { grid-template-columns: repeat(4, minmax(0, 1fr)); position: static; } .rail .filters { grid-column: 1 / -1; } }
+.count { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.count b { display: block; font: 700 1.5rem/1 var(--f-body); font-variant-numeric: tabular-nums; }
+.count span { font-size: .78rem; color: var(--muted); }
+.count.yes b { color: var(--yes); } .count.no b { color: var(--no); } .count.maybe b { color: var(--maybe); }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.filters button { border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 7px 12px; font: 500 .85rem/1 var(--f-body); cursor: pointer; }
+.filters button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.sync { font: 400 .8rem/1.2 var(--f-body); color: var(--muted); width: 100%; text-align: right; }
+
+.context { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 18px; }
+@media (max-width: 900px) { .context { grid-template-columns: 1fr; } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.tbl-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .86rem; }
+th, td { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 .82rem/1.2 var(--f-body); color: var(--muted); }
+td.num, th.num { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.neg { color: var(--no); } .pos { color: var(--yes); }
+.objs { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: .9rem; }
+.objs b { font-weight: 600; }
+.note { font-size: .8rem; color: var(--muted); }
+
+.lane { margin-top: 40px; }
+.lane-head { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x proximity; }
+.step { scroll-snap-align: start; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.step-h { display: flex; gap: 8px; align-items: baseline; }
+.step-h .n { font: 500 .85rem/1 var(--f-body); color: var(--muted); }
+
+/* low-fi phone */
+.phone { background: var(--phone); border: 2px solid var(--wf-2); border-radius: 22px; padding: 10px; height: 300px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; position: relative; text-decoration: none; color: var(--wf-ink); }
+.phone:hover { border-color: var(--ink); }
+.phone .open { position: absolute; right: 8px; bottom: 8px; font: 500 .72rem/1 var(--f-body); background: var(--ink); color: var(--bg); padding: 5px 7px; border-radius: 4px; opacity: 0; transition: opacity .15s; }
+.phone:hover .open, .phone:focus-visible .open { opacity: 1; }
+.w-bar { height: 22px; border-radius: 6px; background: var(--wf); display: flex; align-items: center; padding: 0 8px; font: 500 .64rem/1 var(--f-body); color: var(--wf-ink); }
+.w-h { font: 700 .95rem/1.1 var(--f-display); color: var(--ink); opacity: .8; padding: 2px 2px 0; }
+.w-t { height: 7px; border-radius: 4px; background: var(--wf); }
+.w-t.s { width: 60%; }
+.w-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.w-grid i { height: 38px; border-radius: 7px; background: var(--wf); display: block; }
+.w-row { height: 26px; border-radius: 6px; border: 1.5px solid var(--wf-2); display: flex; align-items: center; padding: 0 8px; font-size: .64rem; }
+.w-row.sel { border-color: var(--ink); background: var(--hi-soft); color: var(--ink); }
+.w-field { height: 30px; border-radius: 5px; border: 1.5px dashed var(--wf-2); font-size: .64rem; display: flex; align-items: center; padding: 0 8px; }
+.w-btn { margin-top: auto; height: 32px; border-radius: 7px; background: var(--hi); color: var(--hi-ink); display: grid; place-items: center; font: 600 .72rem/1 var(--f-display); border-radius: 999px; }
+.w-btn.dark { background: var(--ink); color: var(--bg); }
+.w-btn.ok { background: var(--yes); color: var(--bg); }
+.w-map { height: 120px; border-radius: 10px; background: repeating-linear-gradient(0deg, var(--wf) 0 18px, var(--wf-2) 18px 20px), var(--wf); position: relative; flex: none; }
+.w-map::after { content: ""; position: absolute; left: 22%; top: 30%; width: 50%; height: 40%; border: 3px solid var(--ink); border-left: 0; border-bottom: 0; border-radius: 0 8px 0 0; opacity: .6; }
+.w-radar { width: 110px; height: 110px; border-radius: 50%; margin: 6px auto; background: radial-gradient(circle, var(--yes) 0 6px, var(--wf) 7px 30%, var(--wf-2) 30% 31%, var(--wf) 31% 62%, var(--wf-2) 62% 63%, var(--wf) 63%); }
+.w-chip { display: inline-block; padding: 3px 6px; border-radius: 4px; background: var(--wf-2); font: 500 .62rem/1.2 var(--f-body); }
+.w-line { display: flex; justify-content: space-between; font-size: .64rem; border-bottom: 1px dashed var(--wf-2); padding: 4px 0; }
+.w-card { border: 1.5px solid var(--wf-2); border-radius: 8px; padding: 6px; display: grid; gap: 4px; }
+.w-toggle { height: 40px; border-radius: 10px; border: 2px solid var(--yes); display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font: 700 .72rem/1 var(--f-display); color: var(--ink); }
+.w-toggle::after { content: ""; width: 30px; height: 16px; border-radius: 8px; background: var(--yes); }
+.w-stars { display: flex; justify-content: center; gap: 4px; } .w-stars i { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); opacity: .7; }
+.w-sos { height: 22px; border-radius: 5px; background: var(--no-soft); color: var(--no); font-size: .6rem; display: flex; align-items: center; padding: 0 6px; }
+.w-cd { width: 34px; height: 34px; border-radius: 50%; border: 4px solid var(--ink); display: grid; place-items: center; font: 600 .62rem/1 var(--f-mono); margin-left: auto; color: var(--ink); }
+
+/* decision cards */
+.feat { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 8px; }
+.feat[data-v="yes"] { border-left-color: var(--yes); }
+.feat[data-v="no"] { border-left-color: var(--no); }
+.feat[data-v="maybe"] { border-left-color: var(--maybe); }
+.feat h4 { margin: 0; font: 600 .95rem/1.3 var(--f-body); }
+.feat p { font-size: .84rem; color: var(--muted); }
+.feat .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tag { font: 500 .76rem/1 var(--f-body); padding: 4px 6px; border-radius: 4px; background: var(--wf); color: var(--muted); }
+.tag.rec-yes { background: var(--yes-soft); color: var(--yes); }
+.tag.rec-no { background: var(--no-soft); color: var(--no); }
+.tag.rec-maybe { background: var(--maybe-soft); color: var(--maybe); }
+.vote { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.vote button { border: 1.5px solid var(--line); background: transparent; color: var(--ink); border-radius: 6px; padding: 7px 0; font: 600 .82rem/1 var(--f-body); cursor: pointer; }
+.vote button[aria-pressed="true"][data-v="yes"] { background: var(--yes); border-color: var(--yes); color: var(--surface); }
+.vote button[aria-pressed="true"][data-v="no"] { background: var(--no); border-color: var(--no); color: var(--surface); }
+.vote button[aria-pressed="true"][data-v="maybe"] { background: var(--maybe); border-color: var(--maybe); color: var(--surface); }
+.vote button:disabled { opacity: .5; cursor: not-allowed; }
+.feat input { width: 100%; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 6px; padding: 7px 8px; font: 400 .84rem/1.3 var(--f-body); }
+.who { font: 400 .78rem/1.2 var(--f-body); color: var(--muted); }
+.feat.dim { display: none; }
+
+.mvp { margin-top: 40px; }
+.mvp ol { margin: 10px 0 0; padding-left: 20px; columns: 2 280px; column-gap: 28px; font-size: .92rem; }
+.mvp li { break-inside: avoid; padding: 3px 0; }
+.empty { color: var(--muted); font-size: .9rem; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <p class="eyebrow">Tradetap product review</p>
+      <h1 style="margin-top:10px">Journey board</h1>
+      <p class="intro">Mark each feature Yes, Maybe or No. Decisions save for everyone with access. Click a screen to open it in the prototype.</p>
+    </div>
+    <div class="proto-links">
+      <a class="pbtn" href="../index.html" target="_blank" rel="noopener">Website</a>
+      <a class="pbtn" href="../app/index.html" target="_blank" rel="noopener">Customer app</a>
+      <a class="pbtn alt" href="../app/pro.html" target="_blank" rel="noopener">Tradie app</a>
+    </div>
+  </header>
+
+  <div class="rail">
+    <div class="count yes"><b id="c-yes">0</b><span>Yes</span></div>
+    <div class="count maybe"><b id="c-maybe">0</b><span>Maybe</span></div>
+    <div class="count no"><b id="c-no">0</b><span>No</span></div>
+    <div class="count"><b id="c-open">0</b><span>Undecided</span></div>
+    <div class="filters" role="group" aria-label="Filter decisions">
+      <button data-f="all" aria-pressed="true">All</button>
+      <button data-f="open" aria-pressed="false">Undecided</button>
+      <button data-f="yes" aria-pressed="false">Yes</button>
+      <button data-f="maybe" aria-pressed="false">Maybe</button>
+      <button data-f="no" aria-pressed="false">No</button>
+      <span class="sync" id="sync">Connecting…</span>
+    </div>
+  </div>
+
+  <div class="context">
+    <div class="panel">
+      <h2>The problem and the objections to beat</h2>
+      <p class="note">The question we're answering: "Why can I get a rideshare in 2 minutes but not a tradie?" Rideshare works because idle drivers are the product. Tradies are rarely idle, so the model has to answer these:</p>
+      <ol class="objs">
+        <li><b>Good tradies are fully booked.</b> Supply is their gaps (cancellations, early finishes, evenings), so the tradie app is an online/offline switch, not a roster.</li>
+        <li><b>Repairs can't be priced up front.</b> A fixed call-out up front, with the work quoted on site and approved in-app.</li>
+        <li><b>Trust: a stranger in your house.</b> Licence, insurance and ID checks shown on the tracking screen.</li>
+        <li><b>Leakage after the first job.</b> Masked calls, payment protection and a guarantee that only applies on-platform.</li>
+        <li><b>A 60-minute promise needs density.</b> Launch in one tight zone with enough tradies online at once.</li>
+      </ol>
+    </div>
+    <div class="panel">
+      <h2>Commercials from Tradetap_PL_v2</h2>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Medium scenario</th><th class="num">Y1</th><th class="num">Y2</th><th class="num">Y3</th><th class="num">Y4</th></tr></thead>
+        <tbody>
+          <tr><td>Revenue</td><td class="num">$36k</td><td class="num">$216k</td><td class="num">$647k</td><td class="num">$1.74M</td></tr>
+          <tr><td>Cash cost</td><td class="num">$109k</td><td class="num">$211k</td><td class="num">$547k</td><td class="num">$876k</td></tr>
+          <tr><td>Net</td><td class="num neg">−$73k</td><td class="num pos">+$5k</td><td class="num pos">+$99k</td><td class="num pos">+$865k</td></tr>
+          <tr><td>Jobs / month (Q4)</td><td class="num">82</td><td class="num">316</td><td class="num">772</td><td class="num">1,885</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note">Per job: $50 call-out + $6.99 booking fee (rising to $57.88 and $11.99 by Y4). Tradie SaaS $99/mo from Y2. 215 active tradies by month 48. The model earns nothing on the repair itself; see open questions.</p>
+    </div>
+    <div class="panel" style="grid-column:1 / -1">
+      <h2>Who else is doing this</h2>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Player</th><th>Model</th><th>Speed promise</th><th>Tracking / payments</th><th>Gap we take</th></tr></thead>
+        <tbody>
+          <tr><td>UrgentTradie</td><td>Free for customers; tradies pay for premium listings. Tradie calls you back.</td><td>30–90 min response (Brisbane/SEQ)</td><td>None shown</td><td>Arrival time, not response time. Price and payment in-app.</td></tr>
+          <tr><td>Tenda</td><td>"Emergency services platform" for property owners, verified tradies</td><td>Not stated (site in maintenance on 10 Oct)</td><td>Unknown</td><td>Watch closely; likely the most direct competitor.</td></tr>
+          <tr><td>JAK (Perth)</td><td>On-demand tradie dispatch, expanding to NSW/QLD</td><td>"Under 17 minutes" (per Appscrip)</td><td>Unknown</td><td>Not in Sydney yet. Speed alone isn't a moat.</td></tr>
+          <tr><td>hipages / Airtasker</td><td>Lead fees / bidding marketplaces</td><td>Hours to days</td><td>Airtasker has payments</td><td>Neither does now-dispatch with a fixed call-out.</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note">Checked 10 Oct 2026 from each site and the Appscrip market article. Couldn't open the Reddit thread from here.</p>
+    </div>
+  </div>
+
+  <div id="lanes"></div>
+
+  <section class="mvp panel" aria-labelledby="mvp-h">
+    <h2 id="mvp-h">MVP scope so far</h2>
+    <p class="note">Everything marked Yes, in journey order. This is the build list for the first release.</p>
+    <div id="mvp"></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var PROTO = "../";
+  // ---- content ---------------------------------------------------------
+  // wireframe blocks: [type, text]
+  var LANES = [
+    { id: "A", title: "Customer: emergency to booked", sub: "From panic to a tradie accepted, in about 2 minutes", steps: [
+      { t: "Pick the problem", link: "app/index.html", wf: [["bar","Tradetap, Coogee"],["h","What needs fixing?"],["grid"],["sos","Gas leak, fire or injury? Call 000"],["t"],["t","s"]],
+        f: [
+          ["guest", "Book without an account", "Name and mobile only; SMS tracking link. Accounts come later for repeat customers.", "yes", "MVP"],
+          ["sos", "Emergency safety banner (000 / gas line)", "Keeps us out of life-safety jobs we can't serve, and shows we take it seriously.", "yes", "MVP"],
+          ["pwa", "Customer app is web-first (no download)", "Nobody installs an app mid-flood. Add-to-home-screen afterwards.", "yes", "MVP"]
+        ] },
+      { t: "Describe it", link: "app/index.html#plumber", wf: [["bar","Plumber, 1 of 3"],["h","What's happening?"],["row","Burst or leaking pipe",1],["row","Blocked toilet"],["row","No hot water"],["field","Add a photo"],["btn","Next"]],
+        f: [
+          ["photo", "Photo upload of the problem", "Tradie brings the right parts; fewer second trips.", "yes", "MVP"],
+          ["schedule", "Allow 'later today' and scheduled jobs", "Catches demand when nobody's free now, and fills tradie gaps later in the day.", "yes", "MVP"],
+          ["ai-triage", "AI triage from photo and text", "Suggests trade, flags dangerous jobs, pre-fills the issue. Needs data first.", "maybe", "Later"],
+          ["safety-tips", "'Do this now' safety step per trade", "e.g. turn off water at the mains. Cheap to build, reduces damage while waiting.", "yes", "MVP"]
+        ] },
+      { t: "Address and coverage", link: "app/index.html#plumber", wf: [["bar","Your details, 2 of 3"],["field","12 Arden St, Coogee"],["chip","7 plumbers free near you"],["field","How do they get in?"],["field","Name"],["field","Mobile"],["btn","Next"]],
+        f: [
+          ["coverage", "Instant coverage check with tradies-online count", "Show the count only when 3+ are online, otherwise it advertises thin supply.", "yes", "MVP"],
+          ["waitlist", "Waitlist outside the service area", "Captures demand data to choose the next zone.", "yes", "MVP"]
+        ] },
+      { t: "Price and pay", link: "app/index.html#plumber", wf: [["bar","Check and book, 3 of 3"],["card"],["line","Call-out|$50.00"],["line","Booking fee|$6.99"],["line","The repair|Later"],["line","Pay when they arrive|$56.99"],["btn","Book plumber"]],
+        f: [
+          ["upfront", "Fixed call-out price shown before booking", "The core promise against 'it depends'.", "yes", "MVP"],
+          ["preauth", "Card pre-authorised at booking, charged on arrival", "Keeps money on platform and gives tradies a paying customer.", "yes", "MVP"],
+          ["wallets", "Apple Pay / Google Pay", "Fastest checkout on a phone. Comes free with Stripe.", "yes", "MVP"],
+          ["cancel-fee", "Cancellation fee once tradie is halfway", "Protects tradies who stopped other work. Copy on site assumes this.", "maybe", "Policy"]
+        ] },
+      { t: "Matching", link: "app/index.html#demo-matching", wf: [["radar"],["h","Finding a plumber"],["t"],["row","Request sent"],["row","Asked 6 tradies nearby"],["row","Tradie confirmed"]],
+        f: [
+          ["broadcast", "Broadcast to nearest 6, first to accept wins", "Fastest acceptance. Sequential offers are fairer but slower. Can switch later.", "yes", "MVP"],
+          ["no-tradie", "If nobody accepts in 5 min: offer a later slot, release hold", "The honest failure path. Required for the 60-min promise to be credible.", "yes", "MVP"]
+        ] }
+    ] },
+    { id: "B", title: "Customer: tracking and on site", sub: "The 'Uber moment' and the quote handshake", steps: [
+      { t: "Live tracking", link: "app/index.html#demo-track", wf: [["map"],["h","Sam is on the way"],["chip","18 min"],["card"],["t"],["t","s"]],
+        f: [
+          ["gps", "Live GPS map with moving van", "The signature feature. Needs the tradie app sending location every few seconds.", "yes", "MVP"],
+          ["sms", "SMS at each status (accepted, 5 min away, arrived, quote)", "Works when the customer closes the browser. ~$0.05 per SMS.", "yes", "MVP"],
+          ["masked", "Masked calls + in-app chat", "Stops numbers being swapped. Main defence against leakage.", "yes", "MVP"],
+          ["eta-guarantee", "Late guarantee: credit if tradie arrives after 60 min", "Strong marketing, real cost. Only once density is proven.", "maybe", "Later"],
+          ["share-trip", "Share live trip with a housemate or landlord", "Nice for renters and strata. Low effort once tracking exists.", "maybe", "Later"]
+        ] },
+      { t: "Quote approval", link: "app/index.html#demo-quote", wf: [["h","Sam's quote"],["line","Copper pipe and fittings|$48"],["line","Shut-off valve|$16"],["line","Labour 1 hr|$140"],["line","Total|$204"],["btn","Approve $204","ok"],["t","s"]],
+        f: [
+          ["inapp-quote", "Itemised quote approved in-app before work starts", "Removes the 'how much?' argument and creates the payment record.", "yes", "MVP"],
+          ["decline", "Decline path: assessed-only, call-out kept", "Customer can walk away; tradie still gets something (see open questions).", "yes", "MVP"],
+          ["price-guide", "Typical price ranges shown before booking", "Builds trust; needs a few hundred jobs of data first.", "maybe", "Later"]
+        ] },
+      { t: "Complete and rate", link: "app/index.html#demo-done", wf: [["h","How did Sam go?"],["stars"],["field","Comment"],["card"],["line","Total|$260.99"],["btn","Pay $260.99"]],
+        f: [
+          ["ratings", "Two-way ratings", "Customers rate tradies, tradies rate customers. Feeds dispatch ranking.", "yes", "MVP"],
+          ["guarantee", "90-day workmanship guarantee", "Site copy promises it. Needs a policy and a budget for callbacks.", "maybe", "Policy"],
+          ["rebook", "'Book Sam again' for non-urgent work", "Keeps repeat work on platform instead of off it.", "maybe", "Later"],
+          ["tips", "Tipping", "Not an Australian trades norm. Adds clutter.", "no", "Skip"]
+        ] }
+    ] },
+    { id: "C", title: "Tradie: apply and get verified", sub: "Supply is the hard side. Make joining fast and checking strict.", steps: [
+      { t: "Landing and apply", link: "tradies.html", wf: [["bar","For tradies"],["h","Paid jobs for the gaps in your day"],["t"],["t","s"],["card"],["btn","Apply in 5 minutes"]],
+        f: [
+          ["founding-free", "Founding tradies: $0 for 12 months", "Matches the P&L (SaaS starts Y2). Strong cold-start offer.", "yes", "MVP"],
+          ["no-job-no-fee", "No jobs that month = no subscription", "Copy on the tradie page promises it. Removes risk but cuts Y2+ SaaS revenue.", "maybe", "Policy"]
+        ] },
+      { t: "Application form", link: "apply.html", wf: [["bar","Apply, step 1 of 4"],["field","Name, mobile"],["field","Business, ABN"],["row","Plumber",1],["row","Electrician"],["btn","Next"]],
+        f: [
+          ["abn-check", "ABN lookup on entry (ABR API)", "Free government API; catches typos and dead ABNs instantly.", "yes", "MVP"],
+          ["radius", "Tradie sets travel radius and job types", "Fewer declined offers, better acceptance rate.", "yes", "MVP"]
+        ] },
+      { t: "Verification", link: "apply.html", wf: [["bar","Apply, step 3 of 4"],["field","Licence number"],["field","Insurance certificate"],["field","Driver licence photo"],["row","Police check consent"],["btn","Next"]],
+        f: [
+          ["licence-auto", "Automated licence check against NSW Fair Trading", "Re-check on expiry. Manual check is fine for the first 50 tradies.", "yes", "MVP"],
+          ["manual-call", "15-minute onboarding call before activation", "Quality filter and relationship. Doesn't scale past ~100 tradies.", "yes", "MVP"],
+          ["police", "Police check for every tradie", "Strong trust signal for homeowners; costs money and adds days.", "maybe", "Policy"]
+        ] },
+      { t: "Payout setup", link: "apply.html", wf: [["bar","Payouts"],["h","Add your bank"],["card"],["t"],["t","s"],["btn","Continue to Stripe","dark"]],
+        f: [
+          ["stripe-connect", "Stripe Connect Express onboarding by SMS link", "Stripe handles KYC and bank details; we never touch them.", "yes", "MVP"]
+        ] }
+    ] },
+    { id: "D", title: "Tradie: online to paid", sub: "One-handed, in a van, with gloves on", steps: [
+      { t: "Go online", link: "app/pro.html", wf: [["toggle","You're online"],["radar"],["line","Today|$0"],["line","Accepted|96%"],["t"]],
+        f: [
+          ["online-toggle", "Uber-style online/offline switch", "Matches how supply actually appears: in gaps.", "yes", "MVP"],
+          ["availability", "Also allow planned availability windows", "Helps us forecast coverage for evenings and weekends.", "maybe", "Later"]
+        ] },
+      { t: "Job offer", link: "app/pro.html#offer", wf: [["cd"],["h","Burst pipe"],["t"],["line","3.1 km away|11 min"],["line","Typical job|$180–320"],["chip","Customer has paid the call-out"],["btn","Accept"]],
+        f: [
+          ["countdown", "30-second offer with distance, drive time and typical job value", "Fast decisions; value range makes it worth stopping for.", "yes", "MVP"],
+          ["hide-address", "Exact address hidden until accepted", "Privacy, and stops tradies cherry-picking then contacting directly.", "yes", "MVP"],
+          ["ranking", "Acceptance rate and rating drive who gets offers first", "Rewards reliable tradies. Must be explained clearly to avoid resentment.", "yes", "MVP"]
+        ] },
+      { t: "Status updates", link: "app/pro.html#offer", wf: [["map"],["chip","Drive, arrive, quote, work, done"],["card"],["btn","I've arrived"]],
+        f: [
+          ["one-tap", "One big button per status", "Each tap pushes to the customer's tracking screen and SMS.", "yes", "MVP"],
+          ["native-pro", "Native tradie app (iOS/Android) for background GPS", "A web app can't send location reliably with the screen off. Customer side can stay web.", "yes", "MVP"],
+          ["hand-back", "Hand a job back if something comes up", "Better than a no-show; re-dispatch automatically.", "yes", "MVP"]
+        ] },
+      { t: "Quote and payout", link: "app/pro.html#offer", wf: [["h","Quote for Jane"],["field","Copper pipe and fittings  $48"],["field","Labour, 1 hr  $140"],["line","Total|$204"],["btn","Send quote"]],
+        f: [
+          ["quote-builder", "In-app quote builder", "Line items for labour and parts. The customer approves on their phone.", "yes", "MVP"],
+          ["price-book", "Saved price book of common items", "Faster quotes, more consistent prices. Easy follow-up.", "maybe", "Later"],
+          ["next-day", "Next-business-day payouts", "Big pull versus chasing invoices.", "yes", "MVP"]
+        ] }
+    ] },
+    { id: "Q", title: "Open questions", sub: "Decisions the commercials and the copy depend on", steps: [
+      { t: "Money", wf: null, f: [
+          ["q-callout", "Share the call-out fee with the tradie", "The P&L books the full $50 as platform revenue. If a customer declines the quote, the tradie drove over for nothing. Option: $25 to the tradie, or a separate tradie attendance fee.", "yes", "Decide"],
+          ["q-take-rate", "Take a % of approved repair work", "The model earns nothing on the repair. Even 5% of a ~$250 job (~$12.50) is worth more than the booking fee.", "maybe", "Decide"],
+          ["q-saas", "Keep the $99/mo SaaS from Y2", "Lead-fee-averse tradies like flat fees, but $99 needs about 1 job a month to feel worth it.", "yes", "Decide"]
+        ] },
+      { t: "Launch shape", wf: null, f: [
+          ["q-zone", "Launch in one zone only (Coogee–Bondi–Randwick)", "A 60-minute promise needs ~5 tradies online per trade in a small area.", "yes", "Decide"],
+          ["q-trades", "Launch with plumbing, electrical and locksmith only", "These are the highest-urgency trades. Glazing, roofing and air con come later.", "yes", "Decide"],
+          ["q-hours", "Launch 7am–10pm, not 24/7", "Overnight supply is the hardest to get. Promise only what we can cover.", "yes", "Decide"]
+        ] },
+      { t: "Stack and brand", wf: null, f: [
+          ["q-brand", "Brand it Tradetap, not Voltt", "Voltt stays the electrification brand. The name is one find-and-replace in the repo.", "yes", "Decide"],
+          ["q-webflow", "Marketing pages in Webflow, apps on Vercel (app.tradetap.com.au)", "Webflow can host the static pages. Tracking, payments and the tradie app can't live there.", "yes", "Decide"],
+          ["q-backend", "Supabase (Postgres + realtime) as the core database, Airtable for ops views", "Live tracking needs realtime and row-level security, which Airtable doesn't do.", "yes", "Decide"]
+        ] }
+    ] }
+  ];
+
+  // ---- render ----------------------------------------------------------
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+  function wf(blocks) {
+    return blocks.map(function (b) {
+      var k = b[0], x = b[1] || "";
+      switch (k) {
+        case "bar": return '<div class="w-bar">' + esc(x) + "</div>";
+        case "h": return '<div class="w-h">' + esc(x) + "</div>";
+        case "t": return '<div class="w-t ' + (x || "") + '"></div>';
+        case "grid": return '<div class="w-grid"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
+        case "row": return '<div class="w-row' + (b[2] ? " sel" : "") + '">' + esc(x) + "</div>";
+        case "field": return '<div class="w-field">' + esc(x) + "</div>";
+        case "btn": return '<div class="w-btn ' + (b[2] || "") + '">' + esc(x) + "</div>";
+        case "map": return '<div class="w-map"></div>';
+        case "radar": return '<div class="w-radar"></div>';
+        case "chip": return '<div><span class="w-chip">' + esc(x) + "</span></div>";
+        case "line": var p = x.split("|"); return '<div class="w-line"><span>' + esc(p[0]) + "</span><span>" + esc(p[1] || "") + "</span></div>";
+        case "card": return '<div class="w-card"><div class="w-t"></div><div class="w-t s"></div></div>';
+        case "toggle": return '<div class="w-toggle">' + esc(x) + "</div>";
+        case "stars": return '<div class="w-stars"><i></i><i></i><i></i><i></i><i></i></div>';
+        case "sos": return '<div class="w-sos">' + esc(x) + "</div>";
+        case "cd": return '<div class="w-cd">30</div>';
+      }
+      return "";
+    }).join("");
+  }
+  var ALL = [];
+  document.getElementById("lanes").innerHTML = LANES.map(function (L) {
+    return '<section class="lane" id="lane-' + L.id + '" aria-labelledby="lh-' + L.id + '"><div class="lane-head"><div><p class="eyebrow">Journey ' + L.id + '</p><h2 id="lh-' + L.id + '" style="margin-top:6px">' + esc(L.title) + '</h2></div><p class="note">' + esc(L.sub) + '</p></div><div class="steps">' +
+      L.steps.map(function (s, i) {
+        var phone = s.wf ? '<a class="phone" href="' + PROTO + s.link + '" target="_blank" rel="noopener" aria-label="Open ' + esc(s.t) + ' in the prototype">' + wf(s.wf) + '<span class="open">Open</span></a>' : "";
+        return '<div class="step"><div class="step-h"><span class="n">' + L.id + (i + 1) + '</span><h3>' + esc(s.t) + "</h3></div>" + phone +
+          s.f.map(function (f) {
+            ALL.push({ id: f[0], title: f[1], lane: L.id });
+            return '<div class="feat" data-id="' + f[0] + '"><h4>' + esc(f[1]) + "</h4><p>" + esc(f[2]) + '</p><div class="meta"><span class="tag rec-' + f[3] + '">Rec: ' + f[3] + '</span><span class="tag">' + esc(f[4]) + '</span></div>' +
+              '<div class="vote" role="group" aria-label="Decision"><button data-v="yes" aria-pressed="false">Yes</button><button data-v="maybe" aria-pressed="false">Maybe</button><button data-v="no" aria-pressed="false">No</button></div>' +
+              '<input id="note-' + f[0] + '" aria-label="Note" placeholder="Add a note"><div class="who"></div></div>';
+          }).join("") + "</div>";
+      }).join("") + "</div></section>";
+  }).join("");
+
+  // ---- state + persistence ----------------------------------------------
+  var decisions = {}, filter = "all", db = null, user = null, myId = null, readOnly = false;
+  var LS = "tradetap-board-v1";
+  function lsLoad() { try { return JSON.parse(localStorage.getItem(LS) || "{}"); } catch (e) { return {}; } }
+  function lsSave() { try { localStorage.setItem(LS, JSON.stringify(decisions)); } catch (e) {} }
+  var sync = document.getElementById("sync");
+
+  function paint() {
+    var counts = { yes: 0, no: 0, maybe: 0, open: 0 }, names = {};
+    document.querySelectorAll(".feat").forEach(function (el) {
+      var d = decisions[el.dataset.id] || {}, v = d.verdict || "";
+      el.dataset.v = v; counts[v || "open"]++;
+      el.querySelectorAll(".vote button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.v === v ? "true" : "false"); b.disabled = readOnly; });
+      var inp = el.querySelector("input"); if (document.activeElement !== inp) inp.value = d.note || ""; inp.disabled = readOnly;
+      el.classList.toggle("dim", filter !== "all" && (filter === "open" ? !!v : v !== filter));
+      el.querySelector(".who").textContent = d.at ? (d.byName ? d.byName + ", " : "") + new Date(d.at).toLocaleDateString("en-AU", { day: "numeric", month: "short" }) : "";
+    });
+    ["yes", "no", "maybe", "open"].forEach(function (k) { document.getElementById("c-" + k).textContent = counts[k]; });
+    var yes = ALL.filter(function (a) { return (decisions[a.id] || {}).verdict === "yes"; });
+    document.getElementById("mvp").innerHTML = yes.length ? "<ol>" + yes.map(function (a) { return "<li><span style=\"color:var(--muted)\">" + a.lane + "</span> " + esc(a.title) + "</li>"; }).join("") + "</ol>" : '<p class="empty">Nothing marked Yes yet. Each card shows a recommendation to start from.</p>';
+  }
+  function resolveNames() {
+    if (!user || !user.profiles) return;
+    var ids = Object.keys(decisions).map(function (k) { return decisions[k].by; }).filter(Boolean);
+    if (!ids.length) return;
+    user.profiles(Array.from(new Set(ids))).then(function (ps) {
+      Object.keys(decisions).forEach(function (k) { var p = ps && ps[decisions[k].by]; decisions[k].byName = (p && p.name) || ""; });
+      paint();
+    }).catch(function () {});
+  }
+  function write(id, patch) {
+    var cur = Object.assign({}, decisions[id] || {}); delete cur.byName;
+    var next = Object.assign(cur, patch, { at: new Date().toISOString() });
+    if (myId) next.by = myId;
+    decisions[id] = next; paint();
+    if (db) {
+      db.doc("decisions/" + id).set(next).then(function () { sync.textContent = "Saved for everyone"; }).catch(function (e) {
+        if (e && e.code === "invalid_argument") { readOnly = true; sync.textContent = "View only: you can't change decisions"; paint(); }
+        else sync.textContent = "Couldn't save. Check your connection and try again.";
+      });
+    } else { lsSave(); sync.textContent = "Saved in this browser only"; }
+  }
+
+  document.getElementById("lanes").addEventListener("click", function (e) {
+    var b = e.target.closest(".vote button"); if (!b || readOnly) return;
+    var id = b.closest(".feat").dataset.id, cur = (decisions[id] || {}).verdict;
+    write(id, { verdict: cur === b.dataset.v ? "" : b.dataset.v });
+  });
+  document.getElementById("lanes").addEventListener("change", function (e) {
+    if (e.target.tagName !== "INPUT" || readOnly) return;
+    var id = e.target.closest(".feat").dataset.id;
+    if ((decisions[id] || {}).note === e.target.value) return;
+    write(id, { note: e.target.value.slice(0, 500) });
+  });
+  document.querySelector(".filters").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-f]"); if (!b) return; filter = b.dataset.f;
+    document.querySelectorAll(".filters [data-f]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    paint();
+  });
+
+  decisions = lsLoad(); paint();
+  var C = window.claude;
+  if (!C || !C.use) { sync.textContent = "Saved in this browser only"; return; }
+  Promise.all([C.use("db"), C.use("user")]).then(function (r) {
+    db = r[0]; user = r[1];
+    if (!db) { sync.textContent = "Saved in this browser only"; return; }
+    var idp = user && user.id ? user.id() : Promise.resolve(null);
+    var canp = user && user.can ? Promise.resolve(user.can("data.write")) : Promise.resolve(null);
+    return Promise.all([idp, canp]).then(function (x) {
+      myId = x[0]; if (x[1] === false) { readOnly = true; }
+      sync.textContent = readOnly ? "View only: you can't change decisions" : "Live: decisions save for everyone";
+      decisions = {};
+      db.collection("decisions").onSnapshot(function (snap) {
+        var next = {};
+        snap.docs.forEach(function (d) { if (d.exists) next[d.id] = Object.assign({}, d.data()); });
+        Object.keys(next).forEach(function (k) { if (decisions[k] && decisions[k].byName && decisions[k].by === next[k].by) next[k].byName = decisions[k].byName; });
+        decisions = next; paint(); resolveNames();
+      }, function () { sync.textContent = "Live sync stopped. Reload to reconnect."; });
+    });
+  }).catch(function () { sync.textContent = "Saved in this browser only"; });
+})();
+</script>
+
+</body>
+</html>

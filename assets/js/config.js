@@ -1,0 +1,83 @@
+/*
+  Tradetap: single source of truth for brand, pricing, rules and integration endpoints.
+  Site and both apps read window.TT_CONFIG. Decisions from the journey board (10 Oct 2026) are noted inline.
+*/
+window.TT_CONFIG = {
+  brand: "Tradetap",
+  domain: "tradetap.com.au",
+  supportPhone: "1300 000 000",      // placeholder
+  launchZone: "Eastern Suburbs",     // start in one zone, branch out later
+  zonePostcodes: ["2021", "2022", "2024", "2025", "2026", "2027", "2028", "2029", "2031", "2032", "2033", "2034", "2035", "2036"],
+  hours: { open: 7, close: 22, label: "7am to 10pm, every day" },
+
+  // Call-out is tiered by how fast the tradie can arrive. Faster costs more because they drop other work.
+  // The tradie picks their arrival time when they send an offer; the tier sets the price.
+  callOutTiers: [
+    { maxMin: 30,  price: 190, label: "Under 30 min" },
+    { maxMin: 60,  price: 150, label: "Under 1 hour" },
+    { maxMin: 120, price: 120, label: "Under 2 hours" }
+  ],
+  fees: {
+    booking: 6.99,           // paid by the customer, kept by Tradetap
+    platformShare: 0.30,     // Tradetap keeps this share of the call-out; tradie gets the rest (TBC, 30–33%)
+    tradieSaas: 99,          // per month, from month 13
+    tradieFreeMonths: 12,
+    cardPct: 0.0175, cardFixed: 0.30   // Stripe AU domestic card estimate
+  },
+  rules: {
+    maxOffers: 3,            // customer sees up to 3 offers
+    offerWindowSec: 120,     // tradie has 2 minutes to respond
+    noTradieMin: 10,         // no offers in 10 min: tell the customer, release the hold
+    lateGraceMin: 10,        // tradie more than 10 min late on their own ETA forfeits the call-out payout
+    confirmDays: 20,         // customer must confirm the job within 20 business days
+    payoutDays: "1 to 3 business days"
+  },
+
+  // Onboarding call booking. Paste your sales rep's Calendly event link (e.g. https://calendly.com/name/tradetap-onboarding).
+  // In Calendly, add two invitee questions in this order: "Business name" (a1) and "Mobile" (a2) so they prefill.
+  calendly: { url: "" },
+
+  // Make.com custom-webhook URLs. Empty = demo mode (payload logged to console only).
+  endpoints: {
+    jobRequest: "",      // customer sends a request       -> Make: TT | Job Intake + Broadcast
+    offer: "",           // tradie sends an offer with ETA -> Make: TT | Offer Received
+    jobStatus: "",       // any status change              -> Make: TT | Job Status Alerts
+    jobConfirm: "",      // customer confirms job done     -> Make: TT | Release Payout
+    tradieApply: "",     // tradie application            -> Make: TT | Tradie Onboarding
+    waitlist: "",        // address outside the zone       -> Make: TT | Waitlist
+    onboardingBooked: "",// tradie booked the onboarding call (backup to Calendly's own Make trigger)
+    verifyTradie: "/api/verify-tradie"   // Vercel function: ABN + NSW licence lookup
+  },
+
+  // Live Make webhooks (created 10 Oct 2026, Make team 1893600, folder "Tradetap").
+  // Leave live: false while prototyping so demo clicks don't land in Make. Set true once scenarios are switched on.
+  live: false,
+  liveEndpoints: {
+    tradieApply:      "https://hook.eu1.make.com/kv0d5qk37hfkfenl7yy6fot3notnoi6a",
+    onboardingBooked: "https://hook.eu1.make.com/mk89cwf3txv5k20isb9fcpdyxwe7fd2b",
+    jobRequest:       "https://hook.eu1.make.com/yra23dtebxsv5g8rg8ev6ftj8mf4u5xb",
+    offer:            "https://hook.eu1.make.com/03srh2tjscmnlep7ages38xhvytaijz9",
+    jobStatus:        "https://hook.eu1.make.com/yklamp9v3tdvwmmxk0v6x6bho94vtibm",
+    jobConfirm:       "https://hook.eu1.make.com/gkrpawz2rgyfp75fazzxupuss3m8hvgw",
+    waitlist:         "https://hook.eu1.make.com/rku5qkknqw27lry3ke77jpwcqxu9sv1t",
+    tradieOnline:     "https://hook.eu1.make.com/fj5q8yqvh0dvvxja4dsg1v56d526ue79"
+  },
+
+  // MVP trades (journey board): plumbing, electrical, locksmith, glazier, roofer, flood and water extraction
+  trades: [
+    { id: "plumber",     who: "a plumber",        label: "Plumber",       issues: ["Burst or leaking pipe", "Blocked toilet", "Blocked drain", "No hot water", "Leaking tap"] },
+    { id: "electrician", who: "an electrician",   label: "Electrician",   issues: ["Power out in part of the house", "Safety switch keeps tripping", "Sparking power point or switch", "Burning smell from switchboard"] },
+    { id: "locksmith",   who: "a locksmith",      label: "Locksmith",     issues: ["Locked out", "Key snapped in lock", "Broken lock after break-in", "Lost keys, need a rekey"] },
+    { id: "glazier",     who: "a glazier",        label: "Glazier",       issues: ["Smashed window", "Cracked glass door", "Board-up after break-in"] },
+    { id: "roofer",      who: "a roofer",         label: "Roofer",        issues: ["Water coming through the ceiling", "Storm damage, missing tiles", "Gutter overflowing into the house"] },
+    { id: "flood",       who: "a water extraction team", label: "Flood and water", issues: ["Flooded room", "Wet carpet after a leak", "Water under the floor", "Sewage backup"] }
+  ]
+};
+
+if (window.TT_CONFIG.live) Object.assign(window.TT_CONFIG.endpoints, window.TT_CONFIG.liveEndpoints);
+
+window.TT_tierFor = function (etaMin) {
+  var t = window.TT_CONFIG.callOutTiers;
+  for (var i = 0; i < t.length; i++) if (etaMin <= t[i].maxMin) return t[i];
+  return null; // too far: offer not allowed
+};

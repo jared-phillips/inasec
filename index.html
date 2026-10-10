@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tradetap | Emergency tradies, fast</title>
+<meta name="description" content="Burst pipe, power out, locked out? Get up to 3 offers from licensed local tradies. Compare arrival time, price and ratings, then book.">
+<meta name="theme-color" content="#ffffff">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="index.html" aria-label="Tradetap home">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#000"/><rect x="5.5" y="11" width="15" height="4" rx="2" fill="#fff"/><circle cx="13" cy="13" r="3.2" fill="#0f7b4f"/></svg>
+      Tradetap
+    </a>
+    <nav class="nav">
+      <a href="#prices">Prices</a>
+      <a href="#faq">Help</a>
+      <a href="tradies.html">For tradies</a>
+      <a class="btn btn-primary" href="app/index.html">Book now</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="book" aria-labelledby="h">
+    <div class="wrap">
+      <div>
+        <h1 id="h">Emergency tradies at your door, fast</h1>
+        <p class="answer" id="answer">Get up to 3 offers from licensed tradies nearby. Pick by arrival time, price and rating.</p>
+      </div>
+
+      <form class="form" id="book" action="app/index.html">
+        <fieldset style="border:0;padding:0;margin:0;display:grid;gap:10px">
+          <legend class="form-label" style="margin-bottom:10px">What needs fixing?</legend>
+          <div class="trades" id="trades"></div>
+        </fieldset>
+        <label class="addr" for="where">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+          <input id="where" name="where" autocomplete="street-address" placeholder="Your address" value="Coogee NSW 2034">
+        </label>
+        <button class="btn btn-primary" type="submit" id="go">Get offers</button>
+        <p class="price-line">Free to ask. You only pay once you choose a tradie. Open <span data-hours>7am to 10pm, every day</span>.</p>
+        <p class="danger"><b>Gas leak, fire or injury?</b> Call 000 first.</p>
+      </form>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="how-h">
+    <div class="wrap">
+      <div class="band-head"><h2 id="how-h">How it works</h2></div>
+      <div class="three">
+        <div><span class="step-n">1</span><h3>Tell us what's wrong</h3><p>Add a photo so they bring the right gear.</p></div>
+        <div><span class="step-n">2</span><h3>Choose your tradie</h3><p>Up to 3 offers. Compare arrival time, call-out price, and ratings on Tradetap and Google.</p></div>
+        <div><span class="step-n">3</span><h3>Follow along</h3><p>See when they're on the way, close by and at the door. Confirm when the job's done.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="prices" aria-labelledby="price-h">
+    <div class="wrap prices">
+      <div class="band-head" style="margin:0">
+        <h2 id="price-h">What it costs</h2>
+        <p class="sub">The call-out depends on how fast they can get to you. You see the price on every offer before you choose.</p>
+      </div>
+      <div class="bill" id="tiers">
+        <div class="bill-row"><span>Arrives in under 30 min</span><b>$190</b></div>
+        <div class="bill-row"><span>Arrives in under 1 hour</span><b>$150</b></div>
+        <div class="bill-row"><span>Arrives in under 2 hours</span><b>$120</b></div>
+        <div class="bill-row"><span>Booking fee<small>Added to every booking</small></span><b>$<span data-fee="booking">6.99</span></b></div>
+        <p class="small" style="padding-top:14px">Any repair work is quoted and paid directly with your tradie.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="who-h">
+    <div class="wrap">
+      <div class="band-head"><h2 id="who-h">Who's coming to your home</h2></div>
+      <div class="three">
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span><h3>Licensed</h3><p>Checked with NSW Fair Trading when they join, and recorded on every job.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span><h3>Rated twice</h3><p>See their Tradetap rating and Google rating side by side.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span><h3>On time</h3><p>Tradies who arrive more than 10 minutes after their promised time lose their call-out pay.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="band-head"><h2 id="faq-h">Questions</h2></div>
+      <div class="faq">
+        <details><summary>What if no one is free?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>If no offers arrive within 10 minutes, we tell you and you pay nothing. You can book for later instead.</p></details>
+        <details><summary>Where and when do you work?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>Sydney's Eastern Suburbs, 7am to 10pm every day. Somewhere else? Join the waitlist in the app.</p></details>
+        <details><summary>Who do I pay for the repair?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>Your tradie. Tradetap covers getting them to you. The repair is agreed between you and them.</p></details>
+        <details><summary>What if my tradie can't make it?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>We tell you straight away. Choose another offer or cancel. You aren't charged.</p></details>
+        <details><summary>Why do I confirm the job?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>Confirming releases payment to your tradie. Please confirm within 20 business days, or your account may be closed.</p></details>
+        <details><summary>Do I need an account?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>No. Your name and mobile are enough.</p></details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Tradetap. Work is done by independent licensed tradespeople.</span>
+    <nav><a href="tradies.html">For tradies</a><a href="apply.html">Apply</a><a href="#">Terms</a><a href="#">Privacy</a></nav>
+  </div>
+</footer>
+
+<script src="assets/js/config.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "Tradetap",
+  "short_name": "Tradetap",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f1f4f6",
+  "theme_color": "#0f1d2b",
+  "icons": []
+}

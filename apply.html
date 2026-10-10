@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Apply | Tradetap for tradies</title>
+<meta name="description" content="Apply to take urgent call-outs on Tradetap.">
+<meta name="theme-color" content="#ffffff">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="index.html" aria-label="Tradetap home">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#000"/><rect x="5.5" y="11" width="15" height="4" rx="2" fill="#fff"/><circle cx="13" cy="13" r="3.2" fill="#0f7b4f"/></svg>
+      Tradetap
+    </a>
+    <nav class="nav">
+      <a href="tradies.html">For tradies</a>
+    </nav>
+  </div>
+</header>
+
+<main class="apply">
+  <div class="wrap">
+    <h1 style="font-size:clamp(2rem,5vw,3rem)">Apply to Tradetap</h1>
+    <p class="sub" style="margin-top:10px">About 8 minutes. Have your licence and insurance certificate handy.</p>
+    <div class="progress" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
+    <p class="step-of" id="step-of">Step 1 of 4: Your business</p>
+
+    <form id="apply-form" novalidate>
+      <!-- 1. Business -->
+      <div class="panel" data-step="0">
+        <div class="row2">
+          <div class="field"><label for="first_name">First name</label><input id="first_name" name="first_name" type="text" autocomplete="given-name" required data-label="your first name"></div>
+          <div class="field"><label for="last_name">Last name</label><input id="last_name" name="last_name" type="text" autocomplete="family-name" required data-label="your last name"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="mobile">Mobile</label><input id="mobile" name="mobile" type="tel" autocomplete="tel" required data-label="your mobile"></div>
+          <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required data-label="your email"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="business_name">Business name</label><input id="business_name" name="business_name" type="text" autocomplete="organization" required data-label="your business name"></div>
+          <div class="field"><label for="abn">ABN</label><input id="abn" name="abn" type="text" inputmode="numeric" required data-label="your ABN"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="business_type">Business type</label><select id="business_type" name="business_type" required data-label="your business type"><option value="">Choose one</option><option>Sole trader</option><option>Company (Pty Ltd)</option><option>Partnership</option><option>Trust</option></select></div>
+          <div class="field"><label for="years_operating">Years in business</label><select id="years_operating" name="years_operating" required data-label="years in business"><option value="">Choose one</option><option>Less than 1</option><option>1 to 3</option><option>3 to 5</option><option>5 to 10</option><option>More than 10</option></select></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="team_size">Team size</label><select id="team_size" name="team_size"><option>Just me</option><option>2 to 3</option><option>4 to 10</option><option>More than 10</option></select></div>
+          <div class="field"><label for="website">Website <span class="hint">(optional)</span></label><input id="website" name="website" type="text" inputmode="url" placeholder="yourbusiness.com.au"></div>
+        </div>
+        <div class="field"><label for="google_profile">Google Business Profile link <span class="hint">(optional)</span></label><input id="google_profile" name="google_profile" type="text" inputmode="url" placeholder="Paste the share link from Google Maps"><span class="hint">We show your Google rating next to your Tradetap rating.</span></div>
+        <p class="error" role="alert"></p>
+        <div class="panel-actions"><span></span><button class="btn btn-primary" data-go="next">Continue</button></div>
+      </div>
+
+      <!-- 2. Trades and area -->
+      <div class="panel" data-step="1" hidden>
+        <fieldset class="field"><legend>Your trades</legend><div class="checks" id="trades-apply"></div></fieldset>
+        <div class="row2">
+          <div class="field"><label for="base_postcode">Your postcode</label><input id="base_postcode" name="base_postcode" type="text" inputmode="numeric" maxlength="4" required data-label="your postcode"></div>
+          <div class="field"><label for="radius">How far you'll travel: <output id="radius-out" class="range-out">12 km</output></label><input id="radius" name="radius_km" type="range" min="3" max="30" value="12"></div>
+        </div>
+        <fieldset class="field"><legend>When you're usually free <span class="hint">(you still choose by going online)</span></legend>
+          <div class="checks">
+            <label><input type="checkbox" name="availability" value="weekdays">Weekdays</label>
+            <label><input type="checkbox" name="availability" value="evenings">Evenings</label>
+            <label><input type="checkbox" name="availability" value="weekends">Weekends</label>
+          </div>
+        </fieldset>
+        <div class="field"><label for="vehicle">Vehicle and rego <span class="hint">(shown to customers)</span></label><input id="vehicle" name="vehicle" type="text" placeholder="White HiAce, ABC12D"></div>
+        <p class="error" role="alert"></p>
+        <div class="panel-actions"><button class="btn btn-secondary" data-go="back">Back</button><button class="btn btn-primary" data-go="next">Continue</button></div>
+      </div>
+
+      <!-- 3. Licence and insurance -->
+      <div class="panel" data-step="2" hidden>
+        <h3>Licence</h3>
+        <div class="row2">
+          <div class="field"><label for="licence_number">NSW licence number</label><input id="licence_number" name="licence_number" type="text" required data-label="your licence number"><span class="hint">Checked with NSW Fair Trading and added to each job you take.</span></div>
+          <div class="field"><label for="licence_type">Licence type</label><select id="licence_type" name="licence_type" required data-label="your licence type"><option value="">Choose one</option><option>Contractor licence</option><option>Qualified supervisor certificate</option><option>Endorsed contractor licence</option></select></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="licence_expiry">Expiry date</label><input id="licence_expiry" name="licence_expiry" type="text" placeholder="DD/MM/YYYY" required data-label="your licence expiry"></div>
+          <div class="field"><span style="font-weight:600">Copy of licence</span><div class="upload"><span class="name">No file chosen</span><label class="btn btn-secondary">Upload<input type="file" name="licence_file" accept=".pdf,image/*" hidden></label></div></div>
+        </div>
+        <h3 style="margin-top:8px">Public liability insurance</h3>
+        <div class="row2">
+          <div class="field"><label for="insurer">Insurer</label><input id="insurer" name="insurer" type="text" required data-label="your insurer"></div>
+          <div class="field"><label for="insurance_cover">Cover amount</label><select id="insurance_cover" name="insurance_cover" required data-label="your cover amount"><option value="">Choose one</option><option>$5 million</option><option>$10 million</option><option>$20 million</option><option>More than $20 million</option></select><span class="hint">Minimum $5 million.</span></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="insurance_expiry">Expiry date</label><input id="insurance_expiry" name="insurance_expiry" type="text" placeholder="DD/MM/YYYY" required data-label="your insurance expiry"></div>
+          <div class="field"><span style="font-weight:600">Certificate of currency</span><div class="upload"><span class="name">No file chosen</span><label class="btn btn-secondary">Upload<input type="file" name="insurance_file" accept=".pdf,image/*" hidden></label></div></div>
+        </div>
+        <div id="workers-comp" hidden>
+          <h3 style="margin-bottom:12px">Workers compensation</h3>
+          <div class="row2">
+            <div class="field"><label for="wc_policy">Policy number</label><input id="wc_policy" name="wc_policy" type="text" required data-label="your workers compensation policy number"></div>
+            <div class="field"><label for="wc_expiry">Expiry date</label><input id="wc_expiry" name="wc_expiry" type="text" placeholder="DD/MM/YYYY"></div>
+          </div>
+        </div>
+        <div class="field"><span style="font-weight:600">Photo ID <span class="hint">(driver licence or passport)</span></span><div class="upload"><span class="name">No file chosen</span><label class="btn btn-secondary">Upload<input type="file" name="id_file" accept="image/*,.pdf" hidden></label></div></div>
+        <p class="error" role="alert"></p>
+        <div class="panel-actions"><button class="btn btn-secondary" data-go="back">Back</button><button class="btn btn-primary" data-go="next">Continue</button></div>
+      </div>
+
+      <!-- 4. References and agreement -->
+      <div class="panel" data-step="3" hidden>
+        <h3>Two recent customers we can call</h3>
+        <div class="row2">
+          <div class="field"><label for="ref1_name">Name</label><input id="ref1_name" name="ref1_name" type="text" required data-label="your first reference's name"></div>
+          <div class="field"><label for="ref1_phone">Phone</label><input id="ref1_phone" name="ref1_phone" type="tel" required data-label="your first reference's phone"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="ref2_name">Name</label><input id="ref2_name" name="ref2_name" type="text" required data-label="your second reference's name"></div>
+          <div class="field"><label for="ref2_phone">Phone</label><input id="ref2_phone" name="ref2_phone" type="tel" required data-label="your second reference's phone"></div>
+        </div>
+        <div class="field"><label for="referral">How did you hear about us?</label><select id="referral" name="referral"><option value="">Choose one</option><option>Another tradie</option><option>Social media</option><option>Google</option><option>Trade supplier</option><option>We called you</option><option>Other</option></select></div>
+        <div style="display:grid;gap:12px">
+          <label class="confirm"><input type="checkbox" name="consent_references" value="yes" required data-label="consent to reference checks">You can contact my references.</label>
+          <label class="confirm"><input type="checkbox" name="code_of_conduct" value="yes" required data-label="agreement to the code of conduct">I'll arrive by the time I promise, show my licence on request, and treat every home with respect.</label>
+          <label class="confirm"><input type="checkbox" name="on_platform" value="yes" required data-label="agreement to keep call-outs on Tradetap">Call-outs for customers I meet through Tradetap are booked through Tradetap.</label>
+          <label class="confirm"><input type="checkbox" name="terms" value="accepted" required data-label="agreement to the tradie terms">I agree to the tradie terms.</label>
+        </div>
+        <p class="error" role="alert"></p>
+        <div class="panel-actions"><button class="btn btn-secondary" data-go="back">Back</button><button class="btn btn-primary" type="submit">Send application</button></div>
+      </div>
+    </form>
+
+    <div id="apply-done" class="done" hidden>
+      <h2>Application sent</h2>
+      <ul class="checks-live" id="checks-live">
+        <li data-k="abn"><i></i><span>ABN</span><b>Checking</b></li>
+        <li data-k="licence"><i></i><span>NSW licence</span><b>Checking</b></li>
+        <li data-k="call"><i></i><span>15-minute onboarding call</span><b>Book below</b></li>
+      </ul>
+      <div id="book-call">
+        <h3 style="margin-bottom:6px">Book your onboarding call</h3>
+        <p class="small" style="margin-bottom:14px">15 minutes with our team. We go through how jobs work and get you ready to go online.</p>
+        <div id="calendly" class="calendly-box"></div>
+      </div>
+      <div id="booked" hidden>
+        <p class="sub" id="booked-text">You're booked in. We've emailed you a calendar invite.</p>
+        <div style="margin-top:14px"><a class="btn btn-secondary" href="app/pro.html">See the tradie app</a></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 Tradetap. Work is done by independent licensed tradespeople.</span>
+    <nav><a href="tradies.html">For tradies</a><a href="apply.html">Apply</a><a href="#">Terms</a><a href="#">Privacy</a></nav>
+  </div>
+</footer>
+
+<script src="assets/js/config.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

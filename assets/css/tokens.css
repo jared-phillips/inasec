@@ -1,0 +1,26 @@
+/* Tradetap tokens.
+   Direction: plain, fast, phone-first. White ground, black actions, green only means "help is moving".
+   One family (Schibsted Grotesk) with system fallback so the page renders instantly on a bad connection. */
+@import url("https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap");
+
+:root {
+  --paper: #ffffff;
+  --ground: #f2f3f1;     /* quiet grey-green for grouped areas */
+  --ink: #1a1d21;        /* text */
+  --ink-2: #4a5058;      /* secondary text */
+  --muted: #6e747b;
+  --line: #e2e4e1;
+  --black: #000000;      /* primary buttons */
+  --go: #0f7b4f;         /* live / on the way / confirmed */
+  --go-soft: #e4f2ea;
+  --warn: #c8371f;       /* 000, errors */
+  --warn-soft: #fbe9e5;
+
+  --font: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+  --r: 14px;
+  --r-sm: 10px;
+  --gutter: clamp(16px, 5vw, 48px);
+  --max: 1080px;
+  color-scheme: light;
+}
