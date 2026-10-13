@@ -14,8 +14,9 @@
   // Call-out tiers from config
   var tiersBox = document.getElementById("tiers");
   if (tiersBox && C.callOutTiers) {
-    var rows = C.callOutTiers.map(function (t) { return '<div class="bill-row"><span>Arrives in ' + t.label.toLowerCase() + "</span><b>$" + t.price + "</b></div>"; }).join("");
-    tiersBox.querySelectorAll(".bill-row").forEach(function (r, i) { if (i < C.callOutTiers.length) r.remove(); });
+    // Lead with the all-in total (call-out + booking fee). Components sit underneath.
+    var rows = C.callOutTiers.map(function (t) { return '<div class="bill-row"><span>Arrives in ' + t.label.toLowerCase() + "<small>$" + t.price + " call-out + $" + f.booking.toFixed(2) + " booking fee</small></span><b>$" + window.TT_total(t.price).toFixed(2) + "</b></div>"; }).join("");
+    tiersBox.querySelectorAll(".bill-row").forEach(function (r) { r.remove(); });
     tiersBox.insertAdjacentHTML("afterbegin", rows);
   }
   document.querySelectorAll("[data-hours]").forEach(function (e) { e.textContent = C.hours.label; });
@@ -104,9 +105,32 @@
   var radius = document.getElementById("radius"), rOut = document.getElementById("radius-out");
   if (radius) radius.addEventListener("input", function () { rOut.textContent = radius.value + " km"; });
 
+  // Documents go straight from the browser into private storage (api/upload-url.js).
+  // Only a reference (docs_ref) and which documents arrived are sent to Make and Airtable.
+  var docsRef = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : null, uploads = {}, pending = 0;
+  var KIND = { id_file: "id", licence_file: "licence", insurance_file: "insurance" };
+  function upload(file, kind) {
+    var url = (C.endpoints || {}).uploadUrl;
+    var meta = { ref: docsRef, kind: kind, type: file.type, size: file.size };
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(meta) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "upload refused"); return j; }); })
+      .then(function (j) { return fetch(j.url, { method: "PUT", headers: { "Content-Type": file.type, "x-upsert": "true" }, body: file }); })
+      .then(function (r) { if (!r.ok) throw new Error("upload failed"); return "live"; })
+      .catch(function (e) {
+        if (!url || /Failed to fetch|NetworkError|404|Unexpected token/.test(String(e.message))) return "demo"; // prototype: no storage connected
+        throw e;
+      });
+  }
   form.querySelectorAll("input[type=file]").forEach(function (inp) {
     inp.addEventListener("change", function () {
-      inp.closest(".upload").querySelector(".name").textContent = inp.files.length ? inp.files[0].name : "No file chosen";
+      var label = inp.closest(".upload").querySelector(".name"), kind = KIND[inp.name], f = inp.files[0];
+      if (!f) { label.textContent = "No file chosen"; delete uploads[kind]; return; }
+      if (f.size > 10 * 1024 * 1024) { label.textContent = "That file is over 10 MB. Try a photo instead."; inp.value = ""; return; }
+      label.textContent = "Uploading " + f.name; pending++;
+      upload(f, kind).then(function (how) {
+        uploads[kind] = true; label.textContent = f.name + (how === "demo" ? ", ready (example)" : ", uploaded securely");
+      }).catch(function (e) { label.textContent = "Didn't upload: " + e.message + ". Try again."; inp.value = ""; })
+        .then(function () { pending--; });
     });
   });
 
@@ -115,10 +139,13 @@
     if (!validate(panels[step])) return;
     var fd = new FormData(form), data = {};
     fd.forEach(function (v, k) {
-      if (v instanceof File) { data[k] = v.name || null; return; }
+      if (v instanceof File) return; // files never go to Make or Airtable
       if (data[k] !== undefined) data[k] = [].concat(data[k], v); else data[k] = v;
     });
     if (typeof data.trades === "string") data.trades = [data.trades];
+    if (pending) { panels[step].querySelector(".error").textContent = "Wait for your documents to finish uploading."; return; }
+    data.docs_ref = docsRef;
+    data.docs_received = Object.keys(uploads);
     data.status = "pending_verification";
     var btn = form.querySelector("[type=submit]"); btn.disabled = true; btn.textContent = "Sending";
     window.TT_post("tradieApply", { tradie: data }).then(function () {

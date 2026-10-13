@@ -98,6 +98,7 @@
         <div class="line"><span>Booking fee</span><span class="amt" id="pay-book">$6.99</span></div>
         <div class="line total"><span>Total</span><span class="amt" id="pay-total">$196.99</span></div>
       </div>
+      <div class="note" id="pay-cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="pay-cancel-t">Free to cancel until your tradie sets off.</span></div>
       <div class="pay-opt"><span>Apple Pay</span><span>Change</span></div>
       <p class="small muted" id="pay-note">We hold this on your card and charge it when Sam arrives. Any repair work is agreed and paid directly with Sam.</p>
     </div>
@@ -121,6 +122,11 @@
       </div>
       <div class="note" id="wait-tip"></div>
       <button class="link" id="cancel-job">Cancel job</button>
+      <div class="cancel-box" id="cancel-box" hidden>
+        <b id="cx-h">Cancel for free?</b>
+        <p class="small" id="cx-why"></p>
+        <div class="actions2"><button class="btn btn-secondary btn-sm" id="cx-keep">Keep booking</button><button class="btn btn-primary btn-sm" id="cx-go">Cancel job</button></div>
+      </div>
     </div>
   </section>
 

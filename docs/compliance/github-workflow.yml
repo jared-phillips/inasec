@@ -1,0 +1,14 @@
+name: Compliance checks
+on: [push, pull_request]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Price display, cancellation and privacy checks
+        run: node --test tests/*.test.js
+      - name: Release gate (release branch only)
+        if: github.ref == 'refs/heads/release'
+        run: RELEASE=1 node --test tests/*.test.js

@@ -132,7 +132,8 @@
     if (st === "requested" || st === "offers") renderOffers(job);
     if (["booked", "on_way", "close_by", "arrived"].indexOf(st) > -1) renderTrack(job);
     if (st === "completed") toConfirm(job);
-    if (st === "cancelled" || st === "no_offers") toFinal(S.customer[st].h, S.customer[st].sub, st === "no_offers");
+    if (st === "cancelled" && job.cancel_fee) toFinal("Job cancelled", "We've charged the " + money(job.cancel_fee) + " cancellation fee instead of the call-out. Most of it goes to " + job.tradie.name + " for their travel time.");
+    else if (st === "cancelled" || st === "no_offers") toFinal(S.customer[st].h, S.customer[st].sub, st === "no_offers");
     if (st === "confirmed") toFinal("All done", "Thanks. " + job.tradie.name + " will be paid in " + C.rules.payoutDays + ".");
   }
 
@@ -143,7 +144,7 @@
     if (o === topRated && list.length > 1) tags.push('<span class="tag">Top rated on Google</span>');
     return '<article class="offer-card' + (i === 0 ? " first" : "") + '">' +
       '<div class="offer-top"><div class="offer-eta"><b>' + o.eta_min + ' min</b><span>Arrives by ' + time(Date.now() + o.eta_min * 60000) + '</span></div>' +
-      '<div class="offer-price"><b>' + money(o.call_out) + '</b><span>call-out</span><span>+ ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
+      '<div class="offer-price"><b>' + money(window.TT_total(o.call_out)) + '</b><span>total</span><span>incl. ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
       (tags.length ? '<div class="tagline">' + tags.join("") + "</div>" : "") +
       '<div class="who-row"><div class="avatar">' + o.initials + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Licence ' + o.licence + ", " + esc(o.vehicle) + "</div></div></div>" +
       '<div class="ratings"><div><b>' + STAR + o.rating + '</b><span>Tradetap, ' + o.jobs + ' jobs</span></div><div><b>' + STAR + o.google + '</b><span>Google, ' + o.googleCount + " reviews</span></div></div>" +
@@ -168,9 +169,11 @@
     $("#pay-pro").innerHTML = '<div class="avatar">' + o.initials + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Arrives by ' + time(Date.now() + o.eta_min * 60000) + "</div></div><div></div>";
     $("#pay-tier").textContent = o.tier;
     $("#pay-call").textContent = money(o.call_out); $("#pay-book").textContent = money(C.fees.booking);
-    $("#pay-total").textContent = money(o.call_out + C.fees.booking);
-    $("#pay-note").textContent = "We hold this on your card and charge it when " + o.name + " arrives. Any repair work is agreed and paid directly with " + o.name + ".";
-    $("#book").textContent = "Book " + o.name;
+    $("#pay-total").textContent = money(window.TT_total(o.call_out));
+    var cx = C.cancellation;
+    $("#pay-cancel-t").textContent = "Free to cancel until " + o.name + " sets off, in the first " + cx.freeMin + " minutes, or if they're more than " + C.rules.lateGraceMin + " minutes late. After that it's " + money(cx.fee) + ".";
+    $("#pay-note").textContent = "We hold " + money(window.TT_total(o.call_out)) + " on your card and charge it when " + o.name + " arrives. Any repair work is agreed and paid directly with " + o.name + ".";
+    $("#book").textContent = "Book " + o.name + " for " + money(window.TT_total(o.call_out));
     go("pay");
   });
   $("#book").addEventListener("click", function () { api.chooseOffer(state.jobId, state.chosen.offer_id); });
@@ -191,7 +194,8 @@
     $("#t-pro").innerHTML = '<div class="avatar">' + t.initials + '</div><div><div class="pro-name">' + esc(t.full) + '</div><div class="pro-meta">' + STAR + t.rating + " Tradetap, " + t.google + " Google</div><div class=\"pro-meta\">Licence " + t.licence + '</div></div><div style="text-align:right"><div class="plate">' + t.plate + '</div><div class="pro-meta" style="margin-top:6px;justify-content:flex-end">' + esc(t.vehicle) + "</div></div>";
     $("#wait-tip").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>' + WAIT[job.trade] + "</span>";
     $("#wait-tip").hidden = st === "arrived";
-    $("#cancel-job").hidden = st === "arrived";
+    $("#cancel-job").hidden = st === "arrived" || !$("#cancel-box").hidden;
+    if (st === "arrived") $("#cancel-box").hidden = true;
     if (st !== "booked") alertOnce(st, job);
   }
 
@@ -206,7 +210,7 @@
     $("#receipt").innerHTML =
       '<div class="line"><span>Call-out<small>' + t.tier + "</small></span><span class=\"amt\">" + money(job.call_out) + "</span></div>" +
       '<div class="line"><span>Booking fee</span><span class="amt">' + money(job.booking_fee) + "</span></div>" +
-      '<div class="line total"><span>Charged</span><span class="amt">' + money(job.call_out + job.booking_fee) + "</span></div>";
+      '<div class="line total"><span>Charged</span><span class="amt">' + money(window.TT_total(job.call_out)) + "</span></div>";
     $("#problem-box").hidden = true; $("#not-done").hidden = false;
     go("confirm", { replace: true });
   }
@@ -239,7 +243,19 @@
 
   // ---------- misc ----------
   $("#cancel-req").addEventListener("click", function () { api.cancelJob(state.jobId); });
-  $("#cancel-job").addEventListener("click", function () { api.cancelJob(state.jobId); });
+  // Cancelling a booked job: state the fee (or that it's free) before anything is charged.
+  $("#cancel-job").addEventListener("click", function () {
+    var t = window.TT_cancelTerms(state.job);
+    if (t.fee === null) return;
+    state.cancelFee = t.fee;
+    $("#cx-h").textContent = t.fee ? "Cancel for " + money(t.fee) + "?" : "Cancel for free?";
+    $("#cx-why").textContent = t.why + (t.fee ? " You won't pay the " + money(window.TT_total(state.job.call_out)) + " total. Most of the fee goes to " + state.job.tradie.name + " for their time." : " You won't be charged.");
+    $("#cx-go").textContent = t.fee ? "Cancel and pay " + money(t.fee) : "Cancel job";
+    $("#cancel-box").hidden = false; this.hidden = true;
+    $("#cancel-box").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  $("#cx-keep").addEventListener("click", function () { $("#cancel-box").hidden = true; $("#cancel-job").hidden = false; });
+  $("#cx-go").addEventListener("click", function () { $("#cancel-box").hidden = true; api.cancelJob(state.jobId, state.cancelFee || 0); });
   $("#ff").addEventListener("click", function () { api.fastForward(state.jobId); });
   $("#hb").addEventListener("click", function () { api.handBack(state.jobId); });
   document.addEventListener("click", function (e) {

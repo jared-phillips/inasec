@@ -88,13 +88,19 @@
     $("#primary").textContent = f.btn; $("#j-status").textContent = f.note;
     var order = ["on_way", "close_by", "arrived", "completed"], i = order.indexOf(s);
     $$("#steps span").forEach(function (e, k) { e.className = k <= i ? "done" : k === i + 1 ? "on" : ""; });
-    $("#j-arrive").hidden = s === "arrived"; $("#cant").hidden = s === "arrived";
+    $("#j-arrive").hidden = s === "arrived"; $("#cant").hidden = s === "arrived"; $("#no-access").hidden = s !== "arrived";
   }
   $("#primary").addEventListener("click", function () {
     var next = FLOW[st.status].next;
     post("jobStatus", { status: next });
     if (next === "completed") return payout();
     setStatus(next);
+  });
+  // No access: after waiting and calling through the app, the call-out is still payable (customer terms 6).
+  $("#no-access").addEventListener("click", function () {
+    var w = (C.cancellation || {}).noAccessWaitMin || 15;
+    post("jobStatus", { status: "no_access" });
+    toast("Logged", "Wait " + w + " minutes and call Jane through the app. If you still can't get in, you can leave and the call-out is paid.");
   });
   $("#cant").addEventListener("click", function () { post("jobStatus", { status: "handed_back" }); go("home"); toast("Job handed back", "Jane has been told and can choose another tradie."); });
   $$("[data-msg]").forEach(function (b) { b.addEventListener("click", function () {

@@ -14,7 +14,7 @@ https://airtable.com/appk7kjF6OfE7b6vs
 | Offers | One row per tradie offer, with the licence number at offer time | |
 | Waitlist | Requests from outside the zone | |
 
-### Make: folder `Tradetap` (team 1893600). All 13 scenarios are inactive.
+### Make: folder `Tradetap` (team 1893600). All 14 scenarios are inactive.
 
 | ID | Scenario | Trigger | Webhook URL |
 |---|---|---|---|
@@ -38,6 +38,15 @@ The URLs are already in `assets/js/config.js → liveEndpoints`. Set `live: true
 ### Code
 Site, customer app, tradie app, and the `api/verify-tradie.js` function (ABN + NSW licence lookup).
 
+### Added 13 Oct 2026: pricing and privacy controls
+- The total price is shown first everywhere: offer cards, pay screen, book button, homepage and terms. Recommended cancellation policy is wired in (`config.cancellation`, `TT_cancelTerms`).
+- Tradie documents go to private storage, not Airtable. Setup steps are in `docs/compliance/id-handling.md`.
+- New Airtable fields:
+  - Tradies: `docs_ref`, `docs_received`, `id_check`, `id_checked_at`, `id_checked_by`, `id_deleted_at`, `id_check_note`, `privacy_flag`, `Check ID`. Old attachment fields are renamed LEGACY.
+  - Jobs: `cancel_fee`, `cancel_reason`.
+- New Make scenario 7931282 **TT | Privacy Monitor**, weekly on Monday 08:30. Tradie Onboarding now saves `docs_ref` instead of files. Job Status Alerts now saves the cancel fee.
+- Controls register: `docs/compliance/README.md`. Automated checks run on every push via `.github/workflows/compliance.yml`.
+
 ## Not built yet
 
 | Gap | Why it matters | Fix |
@@ -47,7 +56,7 @@ Site, customer app, tradie app, and the `api/verify-tradie.js` function (ABN + N
 | **Push alerts** | Every customer and tradie alert uses OneSignal | Create a OneSignal web app and add its SDK to both apps (set the external ID to the job ID for customers and the Airtable record ID for tradies). Replace `REPLACE_ONESIGNAL_APP_ID` / `REPLACE_ONESIGNAL_REST_KEY`. |
 | **Tradie sign-in** | The tradie app sends `tradie_id: "t1"`. Live, it must be the tradie's Airtable record ID. | Magic-link sign-in (e.g. Memberstack, Outseta or Supabase Auth) that returns the record ID. |
 | **File uploads** | The form sends file names, not files (licence, insurance, ID) | Upload to Uploadcare or Cloudinary first, then send the URLs to Airtable attachment fields. |
-| **Payments** | No card hold or payouts | Stripe PaymentIntent with manual capture, plus Connect Express. Needs the entity registered. Release Payout emails you the amount until then. |
+| **Payments** | No card hold or payouts | Stripe PaymentIntent with manual capture, plus Connect Express. Needs the entity registered. Release Payout emails you the amount until then. Cancellation needs a server endpoint that re-runs `TT_cancelTerms` and captures only the fee from the hold (control C2). |
 | **Live reads in the apps** | The apps still use the simulation | Replace the `LIVE` functions in `app/lib/api.js` with polling of an Airtable read (via a small Vercel function, so the Airtable token stays private). |
 | **Distance matching** | Broadcast matches trade only, not radius | Add suburb lat/long to Jobs and Tradies, and filter by distance in the Broadcast search. |
 | **Sender address** | Emails go from hello@voltt.com.au (the only connected mailbox) | Set up a Tradetap mailbox and swap the email connection in each scenario. Admin alerts go to jared94phillips@gmail.com. |

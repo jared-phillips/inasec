@@ -18,7 +18,7 @@ Plain HTML/CSS/JS, no build step. The marketing pages go into Webflow, and `app/
 
 ## Status
 
-The Airtable base and 13 Make scenarios are built (inactive). See `docs/go-live.md` for IDs, what's still missing and the switch-on order.
+The Airtable base and 14 Make scenarios are built (inactive). See `docs/go-live.md` for IDs, what's still missing and the switch-on order.
 
 ## Files
 
@@ -33,6 +33,12 @@ app/pro.html + pro.js                  Tradie app: online, storm alert, offer wi
 app/lib/status.js                      Status keys, timeline and alert text (shared)
 app/lib/api.js                         Data layer. Simulated today; swap in Make/Airtable calls (marked LIVE)
 api/verify-tradie.js                   Vercel function: ABR ABN lookup + NSW Trades Register licence check
+api/upload-url.js                      Vercel: one-time signed upload into private document storage (Sydney)
+api/admin/docs.js + admin/index.html   ID check screen: 5-minute view links, Passed/Failed deletes the ID
+api/cron/purge-ids.js                  Daily: deletes any ID older than 30 days
+tests/compliance.test.js               Price display, cancellation and privacy checks (node --test tests/*.test.js)
+tools/build_pages.py                   Rebuilds pages from _src/ (run after editing _src)
+docs/compliance/                       Control register, ID procedure, retention, breach plan, evidence log
 docs/legal/unfair-contract-terms-review.md  Clause-by-clause UCT review, decisions, lawyer questions
 docs/go-live.md                        What's built (Airtable, Make IDs, webhooks), gaps, switch-on order
 docs/automation-map.md                 Every Make scenario, with the rules it enforces

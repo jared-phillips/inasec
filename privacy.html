@@ -37,7 +37,7 @@
         <li>We collect what we need to get a tradie to you, and to check that tradies are licensed and insured.</li>
         <li>Your tradie sees your first name, address, access notes and the problem you describe. Your phone number stays private: calls go through the app.</li>
         <li>We don't sell your information or share it with advertisers.</li>
-        <li>We delete tradies' photo ID documents once we've verified them.</li>
+        <li>Tradies' photo ID is kept in private storage and deleted as soon as it's checked, or after 30 days at most.</li>
         <li>Some decisions are made automatically, such as how offers are ordered. Section 7 explains them.</li>
         <li>You can ask to see or correct your information at any time.</li>
       </ul>
@@ -62,7 +62,7 @@
     </nav>
 
     <section id="p1"><h2>1. Who we are</h2>
-      <p>Tradetap Pty Ltd <span class="decide">(ACN and ABN to be confirmed)</span> runs the Tradetap website and apps. We handle personal information under the Privacy Act 1988 and the Australian Privacy Principles.</p>
+      <p>Tradetap Pty Ltd <span class="decide">(ACN and ABN to be confirmed)</span> runs the Tradetap website and apps. We handle personal information under the Privacy Act 1988 and the Australian Privacy Principles. We follow them in full, whether or not the small business exemption could apply to us.</p>
     </section>
 
     <section id="p2"><h2>2. What we collect</h2>
@@ -105,7 +105,7 @@
           <tr><td>Tradies offered your job</td><td>The problem, photos and your suburb, so they can decide whether to offer.</td></tr>
           <tr><td>The tradie you choose</td><td>Your first name, full address and access notes, so they can attend. Calls and messages go through a private number.</td></tr>
           <tr><td>Customers</td><td>A tradie's name, photo, licence number, vehicle, arrival time and ratings, so the customer can choose safely and recognise them at the door.</td></tr>
-          <tr><td>Service providers</td><td>Stripe (payments), Airtable (records), Make (automation), Vercel (hosting), OneSignal (alerts), Microsoft or Google (email), Calendly (onboarding calls) and Google (ratings). They act on our instructions.</td></tr>
+          <tr><td>Service providers</td><td>Stripe (payments), Airtable (records), Make (automation), Vercel (hosting), Supabase (private document storage in Sydney), OneSignal (alerts), Microsoft or Google (email), Calendly (onboarding calls) and Google (ratings). They act on our instructions.</td></tr>
           <tr><td>Verification</td><td>Tradies' ABN goes to the Australian Business Register and their licence number to NSW Fair Trading, to check them.</td></tr>
           <tr><td>When required</td><td>Regulators, police or courts, when the law requires it or there's a serious safety risk.</td></tr>
         </tbody>
@@ -114,7 +114,7 @@
     </section>
 
     <section id="p6"><h2>6. Storage outside Australia</h2>
-      <p>Some of our service providers store data overseas, mainly in the United States and the European Union. We choose providers with strong security and contractual privacy protections, and we take reasonable steps to make sure they handle information in line with the Australian Privacy Principles.</p>
+      <p>Tradie documents (photo ID, licence and insurance certificates) are stored in Australia, in Sydney. Some of our other service providers store data overseas, mainly in the United States and the European Union. We choose providers with strong security and contractual privacy protections, and we take reasonable steps to make sure they handle information in line with the Australian Privacy Principles.</p>
     </section>
 
     <section id="p7"><h2>7. Automated decisions</h2>
@@ -136,14 +136,23 @@
     </section>
 
     <section id="p9"><h2>9. Keeping it secure</h2>
-      <p>We limit access to people who need it, use providers that encrypt data in transit and at rest, and keep photo ID out of our everyday records. If a data breach is likely to cause serious harm, we'll tell the people affected and the Office of the Australian Information Commissioner (OAIC), as the law requires.</p>
+      <p>We limit access to people who need it, use providers that encrypt data in transit and at rest, and review who has access every quarter. If a data breach is likely to cause serious harm, we'll tell the people affected and the Office of the Australian Information Commissioner (OAIC), as the law requires.</p>
+      <h3 id="p-id">How we handle tradie ID and documents</h3>
+      <ul>
+        <li>Your photo ID, licence and insurance certificate upload straight into private storage in Sydney. They don't go into our everyday records, email or automation tools.</li>
+        <li>Only the person checking your application can open them, through a link that expires after 5 minutes. Every view is logged.</li>
+        <li>We delete your photo ID as soon as it's been checked, whatever the result. If it isn't checked within 30 days, it's deleted automatically.</li>
+        <li>We keep a record that the check was done, when, by whom, and the result. We don't record your ID number.</li>
+        <li>We keep your licence and insurance certificate while you're on Tradetap, as evidence we checked them, and delete them 12 months after you leave.</li>
+      </ul>
     </section>
 
     <section id="p10"><h2>10. How long we keep it</h2>
       <div class="tbl"><table>
         <thead><tr><th>Information</th><th>How long</th></tr></thead>
         <tbody>
-          <tr><td>Tradie photo ID</td><td><span class="decide">Deleted within 30 days of verification.</span> We keep a note of the check and the result.</td></tr>
+          <tr><td>Tradie photo ID</td><td>Deleted as soon as it's checked, and never kept more than 30 days after upload. We keep a note of the check and the result, not the ID number.</td></tr>
+          <tr><td>Tradie licence and insurance certificates</td><td>While you're on Tradetap, then 12 months after you leave</td></tr>
           <tr><td>Booking and payment records</td><td>7 years, to meet tax law</td></tr>
           <tr><td>Problem photos and messages</td><td><span class="decide">12 months after the job</span>, unless there's a dispute</td></tr>
           <tr><td>Unsuccessful tradie applications</td><td><span class="decide">12 months</span></td></tr>

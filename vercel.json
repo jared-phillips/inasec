@@ -1,1 +1,13 @@
-{"version": 2}
+{
+  "version": 2,
+  "crons": [
+    { "path": "/api/cron/purge-ids", "schedule": "0 17 * * *" }
+  ],
+  "headers": [
+    { "source": "/admin/(.*)", "headers": [
+      { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+      { "key": "Cache-Control", "value": "no-store" },
+      { "key": "Referrer-Policy", "value": "no-referrer" }
+    ] }
+  ]
+}

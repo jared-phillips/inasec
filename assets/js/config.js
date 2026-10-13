@@ -33,6 +33,21 @@ window.TT_CONFIG = {
     payoutDays: "1 to 3 business days"
   },
 
+  // Cancellation (recommended policy, 13 Oct 2026; confirm with your lawyer before launch).
+  // Free: before booking, within freeMin of booking, before the tradie sets off, or if the tradie is
+  // more than rules.lateGraceMin late. After the tradie sets off: a flat fee, booking fee included,
+  // most of it paid to the tradie for their travel time. Once they arrive the call-out is payable.
+  // No access: if the tradie arrives, waits noAccessWaitMin and can't reach you, the call-out is payable.
+  // Privacy. Photo ID is deleted when it's checked, and never kept longer than idMaxDays.
+  privacy: { idMaxDays: 30, contact: "privacy@tradetap.com.au" },
+
+  cancellation: {
+    freeMin: 5,
+    fee: 49,
+    tradieGets: 35,
+    noAccessWaitMin: 15
+  },
+
   // Onboarding call booking. Paste your sales rep's Calendly event link (e.g. https://calendly.com/name/tradetap-onboarding).
   // In Calendly, add two invitee questions in this order: "Business name" (a1) and "Mobile" (a2) so they prefill.
   calendly: { url: "" },
@@ -46,7 +61,8 @@ window.TT_CONFIG = {
     tradieApply: "",     // tradie application            -> Make: TT | Tradie Onboarding
     waitlist: "",        // address outside the zone       -> Make: TT | Waitlist
     onboardingBooked: "",// tradie booked the onboarding call (backup to Calendly's own Make trigger)
-    verifyTradie: "/api/verify-tradie"   // Vercel function: ABN + NSW licence lookup
+    verifyTradie: "/api/verify-tradie",  // Vercel function: ABN + NSW licence lookup
+    uploadUrl: "/api/upload-url"     // Vercel: one-time signed URL into private document storage (never Airtable)
   },
 
   // Live Make webhooks (created 10 Oct 2026, Make team 1893600, folder "Tradetap").
@@ -80,4 +96,19 @@ window.TT_tierFor = function (etaMin) {
   var t = window.TT_CONFIG.callOutTiers;
   for (var i = 0; i < t.length; i++) if (etaMin <= t[i].maxMin) return t[i];
   return null; // too far: offer not allowed
+};
+
+// All-in price the customer pays for a call-out. Show this figure first, everywhere a price appears.
+window.TT_total = function (callOut) { return Math.round((callOut + window.TT_CONFIG.fees.booking) * 100) / 100; };
+
+// What it costs to cancel right now. Returns { fee: number|null, why: string }. fee null = can't cancel in app.
+window.TT_cancelTerms = function (job, now) {
+  var C = window.TT_CONFIG, c = C.cancellation, st = job.status;
+  now = now || Date.now();
+  if (st === "requested" || st === "offers" || st === "no_offers") return { fee: 0, why: "You haven't booked anyone yet." };
+  if (st === "arrived" || st === "completed" || st === "confirmed") return { fee: null, why: "Your tradie is already there, so the call-out is payable." };
+  if (job.arrive_by && now > job.arrive_by + C.rules.lateGraceMin * 60000) return { fee: 0, why: "Your tradie is running more than " + C.rules.lateGraceMin + " minutes late." };
+  if (job.booked_at && now - job.booked_at <= c.freeMin * 60000) return { fee: 0, why: "You booked less than " + c.freeMin + " minutes ago." };
+  if (st === "booked") return { fee: 0, why: "Your tradie hasn't set off yet." };
+  return { fee: c.fee, why: "Your tradie is already on the way." };
 };

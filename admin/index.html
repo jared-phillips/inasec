@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>ID check | Tradetap admin</title>
+<link rel="stylesheet" href="../assets/css/site.css">
+<style>
+  body { background: #fff; }
+  .adm { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; display: grid; gap: 20px; }
+  .adm input, .adm textarea { width: 100%; font: inherit; padding: 12px 14px; border: 1px solid #d6d6d6; border-radius: 10px; }
+  .docs { display: grid; gap: 14px; }
+  .doc { border: 1px solid #e5e5e5; border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
+  .doc img { max-width: 100%; border-radius: 8px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .msg { padding: 12px 14px; border-radius: 10px; background: #eef7f2; }
+  .msg.bad { background: #fbeceb; }
+  ol.checks { padding-left: 1.2em; display: grid; gap: 6px; }
+</style>
+</head>
+<body>
+<main class="adm">
+  <h1 style="font-size:2rem">ID check</h1>
+  <p class="small">Open this from the "Check ID" link on the tradie's Airtable record. Links to documents last 5 minutes. Every view is logged. Don't download, screenshot or forward ID.</p>
+
+  <label>Your admin key<input id="key" type="password" autocomplete="off"></label>
+  <div class="row"><label style="flex:1">Application ref<input id="ref"></label><label style="flex:1">Airtable record<input id="rec"></label></div>
+  <div><button class="btn btn-primary" id="load" style="width:auto">Show documents</button></div>
+
+  <div id="out" hidden>
+    <div class="docs" id="docs"></div>
+    <h2 style="font-size:1.3rem">Check</h2>
+    <ol class="checks">
+      <li>The name on the ID matches the application and the licence.</li>
+      <li>The ID is current and looks genuine (no edits, all corners visible).</li>
+      <li>The licence number and expiry match the NSW register result on the record.</li>
+      <li>The certificate of currency names the business and shows at least $5M public liability.</li>
+    </ol>
+    <label>Note <span class="small">(optional, no ID numbers)</span><textarea id="note" rows="2"></textarea></label>
+    <div class="row"><button class="btn btn-primary" data-r="Passed" style="width:auto">Passed, delete ID</button><button class="btn btn-secondary" data-r="Failed" style="width:auto">Failed, delete ID</button></div>
+    <p class="small">Both options delete the photo ID straight away and record the result in Airtable. Licence and insurance files are kept as evidence while the tradie is active.</p>
+  </div>
+  <p class="msg" id="msg" hidden></p>
+</main>
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var q = new URLSearchParams(location.search);
+  $("#ref").value = q.get("ref") || ""; $("#rec").value = q.get("rec") || "";
+  try { $("#key").value = sessionStorage.getItem("tt_admin") || ""; } catch (e) {}
+  // Clear the query string so the ref doesn't sit in history.
+  if (location.search) history.replaceState(null, "", location.pathname);
+
+  function say(t, bad) { var m = $("#msg"); m.hidden = false; m.textContent = t; m.className = "msg" + (bad ? " bad" : ""); }
+  function call(method, body) {
+    var key = $("#key").value.trim();
+    try { sessionStorage.setItem("tt_admin", key); } catch (e) {}
+    var url = "../api/admin/docs" + (method === "GET" ? "?ref=" + encodeURIComponent($("#ref").value.trim()) : "");
+    return fetch(url, { method: method, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); });
+  }
+  $("#load").addEventListener("click", function () {
+    call("GET").then(function (j) {
+      $("#docs").innerHTML = "";
+      j.files.forEach(function (f) {
+        var d = document.createElement("div"); d.className = "doc";
+        var h = document.createElement("b"); h.textContent = f.label; d.appendChild(h);
+        if (/\.pdf\?/.test(f.url)) { var a = document.createElement("a"); a.href = f.url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "Open PDF (5 minutes)"; d.appendChild(a); }
+        else { var i = document.createElement("img"); i.src = f.url; i.alt = f.label; i.referrerPolicy = "no-referrer"; d.appendChild(i); }
+        $("#docs").appendChild(d);
+      });
+      if (!j.files.length) say("No documents found for this ref. They may already have been deleted.");
+      $("#out").hidden = !j.files.length;
+    }).catch(function (e) { say("Couldn't load: " + e.message, true); });
+  });
+  document.querySelectorAll("[data-r]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      call("POST", { ref: $("#ref").value.trim(), record_id: $("#rec").value.trim(), result: b.getAttribute("data-r"), note: $("#note").value })
+        .then(function (j) { $("#docs").innerHTML = ""; $("#out").hidden = true; say("Recorded as " + b.getAttribute("data-r") + ". Photo ID deleted (" + j.deleted + " file)."); })
+        .catch(function (e) { say("Didn't save: " + e.message, true); });
+    });
+  });
+})();
+</script>
+</body>
+</html>

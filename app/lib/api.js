@@ -29,6 +29,7 @@
     j.events.push({ status: status, at: Date.now() });
     var payload = { job_id: id, status: status };
     if (status === "booked" && j.tradie) Object.assign(payload, { tradie_record_id: j.tradie.id, offer_id: j.tradie.offer_id, call_out: j.call_out, arrive_by: new Date(j.arrive_by).toISOString() });
+    if (status === "cancelled") Object.assign(payload, { cancel_fee: j.cancel_fee || 0, cancel_reason: j.cancel_reason || "" });
     post("jobStatus", payload);
     emit(id);
   }
@@ -93,7 +94,15 @@
       return Promise.resolve();
     },
 
-    cancelJob: function (id) { clear(id); set(id, "cancelled"); return Promise.resolve(); },
+    /* LIVE: fee 0 -> cancel the Stripe hold. fee > 0 -> capture only the fee from the hold, release the rest.
+       The fee is worked out again on the server (TT_cancelTerms) so the app can't under or over charge. */
+    cancelJob: function (id, fee) {
+      clear(id);
+      var j = jobs[id], terms = window.TT_cancelTerms(j);
+      fee = terms.fee || 0;
+      set(id, "cancelled", { cancel_fee: fee, cancel_reason: terms.why });
+      return Promise.resolve();
+    },
 
     /* LIVE: POST endpoints.jobConfirm. Make captures the payment and schedules the tradie payout. */
     confirmJob: function (id, stars, note) {
