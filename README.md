@@ -24,6 +24,8 @@ The Airtable base and 13 Make scenarios are built (inactive). See `docs/go-live.
 
 ```
 index.html, tradies.html, apply.html   Marketing pages
+terms.html, tradie-terms.html,          Customer terms, tradie agreement, privacy policy
+  privacy.html                         (DRAFTS for legal review: remove banners once signed off)
 assets/js/config.js                    Prices, tiers, rules, trades, zone, webhook URLs (edit here)
 assets/js/site.js                      Booking form, pricing table, apply form + live ABN/licence check
 app/index.html + app.js                Customer app: problem, details, offers, book, timeline, confirm
@@ -31,6 +33,7 @@ app/pro.html + pro.js                  Tradie app: online, storm alert, offer wi
 app/lib/status.js                      Status keys, timeline and alert text (shared)
 app/lib/api.js                         Data layer. Simulated today; swap in Make/Airtable calls (marked LIVE)
 api/verify-tradie.js                   Vercel function: ABR ABN lookup + NSW Trades Register licence check
+docs/legal/unfair-contract-terms-review.md  Clause-by-clause UCT review, decisions, lawyer questions
 docs/go-live.md                        What's built (Airtable, Make IDs, webhooks), gaps, switch-on order
 docs/automation-map.md                 Every Make scenario, with the rules it enforces
 docs/airtable-model.md                 Airtable tables and fields for the MVP

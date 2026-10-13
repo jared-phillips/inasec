@@ -143,7 +143,7 @@
     if (o === topRated && list.length > 1) tags.push('<span class="tag">Top rated on Google</span>');
     return '<article class="offer-card' + (i === 0 ? " first" : "") + '">' +
       '<div class="offer-top"><div class="offer-eta"><b>' + o.eta_min + ' min</b><span>Arrives by ' + time(Date.now() + o.eta_min * 60000) + '</span></div>' +
-      '<div class="offer-price"><b>' + money(o.call_out) + '</b><span>call-out</span></div></div>' +
+      '<div class="offer-price"><b>' + money(o.call_out) + '</b><span>call-out</span><span>+ ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
       (tags.length ? '<div class="tagline">' + tags.join("") + "</div>" : "") +
       '<div class="who-row"><div class="avatar">' + o.initials + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Licence ' + o.licence + ", " + esc(o.vehicle) + "</div></div></div>" +
       '<div class="ratings"><div><b>' + STAR + o.rating + '</b><span>Tradetap, ' + o.jobs + ' jobs</span></div><div><b>' + STAR + o.google + '</b><span>Google, ' + o.googleCount + " reviews</span></div></div>" +

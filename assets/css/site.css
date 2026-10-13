@@ -170,3 +170,28 @@ input[type=range] { width: 100%; accent-color: var(--black); }
 .slot:hover { border-color: var(--ink); }
 #apply-done h3 { font-size: 1.15rem; }
 .panel h3 { font-size: 1.1rem; }
+
+/* Legal pages */
+.legal { padding-block: clamp(24px, 5vw, 56px) 80px; }
+.legal .wrap { max-width: 760px; }
+.legal h1 { font-size: clamp(2rem, 5vw, 3rem); }
+.legal .meta { color: var(--muted); font-size: .92rem; margin-top: 10px; }
+.legal .draft { margin-top: 20px; padding: 14px 16px; border-radius: var(--r-sm); background: #fdf3e2; font-size: .92rem; }
+.legal .summary { margin-top: 28px; padding: 20px; border-radius: var(--r); background: var(--ground); display: grid; gap: 10px; }
+.legal .summary h2 { font-size: 1.15rem; }
+.legal .summary ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.legal .toc { margin-top: 28px; }
+.legal .toc ol { margin: 8px 0 0; padding-left: 22px; columns: 2 240px; column-gap: 32px; font-size: .95rem; }
+.legal .toc li { padding: 3px 0; break-inside: avoid; }
+.legal .toc a { color: var(--ink-2); }
+.legal section { margin-top: 36px; scroll-margin-top: 24px; }
+.legal section h2 { font-size: 1.35rem; margin-bottom: 12px; }
+.legal section p, .legal section li { color: var(--ink-2); max-width: 68ch; }
+.legal section p + p { margin-top: 10px; }
+.legal section ol, .legal section ul { padding-left: 22px; display: grid; gap: 8px; margin: 10px 0 0; }
+.legal table { width: 100%; border-collapse: collapse; font-size: .92rem; margin-top: 10px; }
+.legal th, .legal td { text-align: left; padding: 10px 10px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.legal th { font-weight: 600; color: var(--ink); }
+.legal .tbl { overflow-x: auto; }
+.legal .decide { background: #fdf3e2; padding: 0 4px; border-radius: 4px; }
+.legal-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 18px; font-size: .92rem; }

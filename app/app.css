@@ -205,7 +205,7 @@ textarea.input { min-height: 88px; resize: vertical; }
 .offer-eta span { font-size: .88rem; color: var(--muted); }
 .offer-price { text-align: right; }
 .offer-price b { display: block; font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.offer-price span { font-size: .82rem; color: var(--muted); }
+.offer-price span { display: block; white-space: nowrap; font-size: .82rem; color: var(--muted); }
 .tagline { display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { font-size: .78rem; font-weight: 600; padding: 4px 8px; border-radius: 999px; background: var(--ground); }
 .tag.go { background: var(--go-soft); color: var(--go); }
