@@ -60,7 +60,7 @@ npm test        # 33 tests: prices, cancellation, privacy, API, sheet sync and a
 2. **Connect** > Get started > **Platform or marketplace** > account type **Express**. Platform profile: you collect payments and pay out sellers ("separate charges and transfers").
 3. Connect > Settings > Branding: logo, colour `#174BFF`, name WizzRepairs.
 4. Developers > API keys: copy the **publishable** and **secret** keys (test mode first).
-5. Developers > Webhooks > add **two** endpoints, both to `https://wizzrepairs.com.au/api/stripe-webhook`:
+5. Developers > Webhooks > add **two** endpoints, both to `https://wizzrepairs.com/api/stripe-webhook`:
    - Events on **your account**: `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `charge.dispute.created`.
    - Events on **connected accounts**: `account.updated`.
    Copy both signing secrets and put them in `STRIPE_WEBHOOK_SECRET` separated by a comma.
@@ -89,7 +89,7 @@ Vercel > Project > Settings > Environment Variables (Production and Preview):
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...,whsec_...` (both endpoints) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | from step 5 |
 | `VAPID_SUBJECT` | `mailto:ops@wizzrepairs.com` |
-| `APP_URL` | `https://wizzrepairs.com.au` |
+| `APP_URL` | `https://wizzrepairs.com` |
 | `OPS_SHARED_SECRET` | 40+ random characters. The **same** value goes in Apps Script (step 7) |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DOCS_BUCKET` | private document storage (already designed, see `api/_lib/docs.js`) |
 | `ABR_GUID`, `NSW_API_KEY`, `NSW_API_SECRET` | ABN and licence checks. Without them, every application is marked "needs review" |
@@ -102,7 +102,7 @@ Then deploy (`git push` triggers it).
 1. Open **WizzRepairs Ops** > Extensions > Apps Script. Replace everything in `Code.gs` with `ops/apps-script/Code.gs` from the repo. Save.
 2. Project settings > Script properties: make sure `OPS_SHARED_SECRET` matches Vercel exactly.
 3. Back in the sheet: WizzRepairs menu > **1. Set up or repair the sheet**. This adds the new columns (postcodes, payouts_enabled, quote_total, ops_action...) and the **Quotes**, **Payments** and **Payouts** tabs. Nothing you've typed is lost.
-4. Config tab: set `app_api_url` to `https://wizzrepairs.com.au/api/v1`.
+4. Config tab: set `app_api_url` to `https://wizzrepairs.com/api/v1`.
 5. WizzRepairs menu > **3. Install automations** (adds the 1-minute sync and the edit trigger). Approve the permissions prompt.
 6. WizzRepairs menu > **Sync from the app now**. The Log tab shows any error.
 
