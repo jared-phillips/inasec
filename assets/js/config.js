@@ -20,6 +20,7 @@ window.TT_CONFIG = {
   fees: {
     booking: 6.99,           // paid by the customer, kept by WizzRepairs
     platformShare: 0.30,     // WizzRepairs keeps this share of the call-out; tradie gets the rest (TBC, 30–33%)
+    quoteShare: 0.30,        // WizzRepairs share of on-site repair work quoted and paid in the app (TBC)
     tradieSaas: 99,          // per month, from month 13
     tradieFreeMonths: 12,
     cardPct: 0.0175, cardFixed: 0.30   // Stripe AU domestic card estimate
@@ -30,7 +31,10 @@ window.TT_CONFIG = {
     noTradieMin: 10,         // no offers in 10 min: tell the customer, release the hold
     lateGraceMin: 10,        // tradie more than 10 min late on their own ETA forfeits the call-out payout
     confirmDays: 20,         // customer must confirm the job within 20 business days
-    payoutDays: "1 to 3 business days"
+    payoutDays: "1 to 3 business days",
+    autoReleaseHours: 48,    // payout released this long after "Job complete" if the customer hasn't confirmed or reported a problem (TBC)
+    chooseWindowMin: 30,     // customer has this long to choose an offer before the request closes (free)
+    maxQuoteItem: 20000      // largest single quote line, in dollars
   },
 
   // Cancellation (recommended policy, 13 Oct 2026; confirm with your lawyer before launch).
@@ -68,6 +72,10 @@ window.TT_CONFIG = {
     verifyTradie: "/api/verify-tradie",  // Vercel function: ABN + NSW licence lookup
     uploadUrl: "/api/upload-url"     // Vercel: one-time signed URL into private document storage (never the Ops sheet)
   },
+
+  // Production back end (Vercel functions + Neon Postgres). Used by both apps when live is true.
+  // Keys (Stripe publishable, Google sign-in, push) come from GET {apiBase}/public-config, not this file.
+  apiBase: "/api/v1",
 
   // Google Apps Script web app (the WizzRepairs Ops sheet). Paste the /exec URL here after deploying
   // ops/apps-script/Code.gs. When set and live is true, every event below goes to this one URL

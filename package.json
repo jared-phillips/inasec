@@ -1,0 +1,24 @@
+{
+  "name": "wizzrepairs",
+  "private": true,
+  "description": "WizzRepairs: emergency tradies, fast. Static apps + Vercel functions + Neon Postgres.",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "db:migrate": "node db/migrate.js",
+    "vapid": "web-push generate-vapid-keys"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.0",
+    "jose": "^6.2.0",
+    "pg": "^8.23.0",
+    "stripe": "^23.0.0",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.11",
+    "jsdom": "^26.1.0"
+  }
+}

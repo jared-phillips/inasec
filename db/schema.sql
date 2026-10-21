@@ -1,0 +1,252 @@
+-- WizzRepairs production schema (Postgres 16+, hosted on Neon).
+-- Run once in the Neon SQL editor, or: node db/migrate.js (reads DATABASE_URL).
+-- Safe to re-run: every statement is "if not exists".
+--
+-- The Ops Google Sheet mirrors these tables (ops/apps-script/Code.gs pulls every minute using updated_at).
+-- Money is stored in dollars as numeric(10,2). Stripe amounts are converted to cents at the edge.
+
+-- ---------------------------------------------------------------- people
+create table if not exists users (
+  id                 uuid primary key default gen_random_uuid(),
+  firebase_uid       text unique not null,          -- Google Identity Platform (phone sign-in)
+  phone              text unique not null,          -- E.164, e.g. +61400000000
+  first_name         text,
+  email              text,
+  role               text not null default 'customer' check (role in ('customer','tradie','ops')),
+  stripe_customer_id text,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+create table if not exists tradies (
+  id                 text primary key,              -- WR-T-XXXXX, same key as the Ops sheet
+  user_id            uuid unique not null references users(id),
+  status             text not null default 'applied'
+                     check (status in ('applied','verifying','active','suspended','rejected','left')),
+  first_name         text not null,
+  last_name          text not null,
+  email              text not null,
+  business_name      text not null,
+  abn                text not null,
+  business_type      text,
+  years_operating    text,
+  team_size          text,
+  website            text,
+  google_profile     text,
+  trades             text[] not null default '{}',  -- TT_CONFIG.trades[].id
+  postcodes          text[] not null default '{}',  -- postcodes they cover (empty = whole zone)
+  base_postcode      text,
+  work_days          text[] not null default '{}',  -- mon..sun, for planning cover
+  vehicle            text,
+  licence_number     text,
+  licence_type       text,
+  licence_expiry     date,
+  insurer            text,
+  insurance_cover    text,
+  insurance_expiry   date,
+  wc_policy          text,
+  wc_expiry          date,
+  referral           text,
+  docs_ref           uuid,                          -- folder in private document storage (never the file)
+  docs_received      text[] not null default '{}',
+  abn_status         text,
+  abn_entity_name    text,
+  licence_status     text,
+  verified           boolean not null default false,
+  needs_review       boolean not null default true,
+  agreed_terms_at    timestamptz,
+  online             boolean not null default false,
+  online_since       timestamptz,
+  last_seen_at       timestamptz,
+  stripe_account_id  text unique,
+  payouts_enabled    boolean not null default false,
+  approved_at        timestamptz,
+  saas_free_until    date,                          -- 12 months free from approval
+  google_rating      numeric(2,1),
+  google_count       int,
+  rating             numeric(3,2),
+  rating_count       int not null default 0,
+  jobs_done          int not null default 0,
+  late_count         int not null default 0,
+  ops_notes          text,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------- jobs
+create table if not exists jobs (
+  id                 text primary key,              -- WR-XXXXX
+  customer_id        uuid not null references users(id),
+  status             text not null default 'offers'
+                     check (status in ('offers','booked','on_way','close_by','arrived','completed','confirmed',
+                                       'cancelled','no_offers','disputed')),
+  trade              text not null,
+  issue              text not null,
+  description        text,
+  when_wanted        text not null default 'now',
+  address            text not null,
+  postcode           text not null,
+  access             text,
+  customer_name      text,
+  customer_phone     text,
+  tradie_id          text references tradies(id),
+  offer_id           uuid,
+  call_out           numeric(10,2),
+  booking_fee        numeric(10,2) not null,
+  eta_min            int,
+  arrive_by          timestamptz,
+  booked_at          timestamptz,
+  on_way_at          timestamptz,
+  close_by_at        timestamptz,
+  arrived_at         timestamptz,
+  completed_at       timestamptz,
+  confirmed_at       timestamptz,
+  cancelled_at       timestamptz,
+  cancel_fee         numeric(10,2),
+  cancel_reason      text,
+  cancelled_by       text,
+  late               boolean,
+  no_access_at       timestamptz,
+  handed_back_by     text[] not null default '{}',  -- tradies who handed this job back
+  offers_open_at     timestamptz not null default now(), -- when the job last opened for offers (reset on hand-back)
+  rating             int check (rating between 1 and 5),
+  review             text,
+  customer_rating    int check (customer_rating between 1 and 5),  -- given by the tradie
+  problem            text,
+  problem_at         timestamptz,
+  payout_hold        boolean not null default false,
+  ops_notes          text,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+create index if not exists jobs_status_idx on jobs (status);
+create index if not exists jobs_tradie_idx on jobs (tradie_id);
+create index if not exists jobs_customer_idx on jobs (customer_id);
+
+-- Which online tradies were shown a job, and until when they can respond.
+create table if not exists dispatches (
+  job_id             text not null references jobs(id) on delete cascade,
+  tradie_id          text not null references tradies(id),
+  notified_at        timestamptz not null default now(),
+  expires_at         timestamptz not null,
+  response           text check (response in ('offered','passed')),
+  primary key (job_id, tradie_id)
+);
+
+create table if not exists offers (
+  id                 uuid primary key default gen_random_uuid(),
+  job_id             text not null references jobs(id) on delete cascade,
+  tradie_id          text not null references tradies(id),
+  status             text not null default 'sent'
+                     check (status in ('sent','chosen','not_chosen','withdrawn','expired','handed_back')),
+  eta_min            int not null,
+  call_out           numeric(10,2) not null,       -- priced on the server from the tier, never from the app
+  licence_number     text,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+  unique (job_id, tradie_id)
+);
+
+-- On-site quotes for work beyond the call-out. Approved and paid in the app.
+create table if not exists quotes (
+  id                 uuid primary key default gen_random_uuid(),
+  job_id             text not null references jobs(id) on delete cascade,
+  tradie_id          text not null references tradies(id),
+  items              jsonb not null,                -- [{ desc, amount }]
+  total              numeric(10,2) not null,
+  note               text,
+  status             text not null default 'sent'
+                     check (status in ('sent','approved','declined','paid','failed','withdrawn')),
+  decided_at         timestamptz,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------- money
+create table if not exists payments (
+  id                 uuid primary key default gen_random_uuid(),
+  job_id             text not null references jobs(id),
+  kind               text not null check (kind in ('call_out','quote')),
+  quote_id           uuid references quotes(id),
+  stripe_payment_intent text unique,
+  stripe_charge      text,
+  amount             numeric(10,2) not null,       -- what the customer was asked to pay
+  amount_captured    numeric(10,2) not null default 0,
+  amount_refunded    numeric(10,2) not null default 0,
+  status             text not null default 'pending'
+                     check (status in ('pending','held','captured','cancelled','failed','refunded')),
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+create table if not exists payouts (
+  id                 uuid primary key default gen_random_uuid(),
+  tradie_id          text not null references tradies(id),
+  job_id             text not null references jobs(id),
+  kind               text not null check (kind in ('call_out','quote','cancel_fee')),
+  payment_id         uuid references payments(id),
+  gross              numeric(10,2) not null,
+  platform_fee       numeric(10,2) not null,
+  amount             numeric(10,2) not null,       -- what the tradie receives
+  status             text not null default 'pending'
+                     check (status in ('pending','held','released','forfeited','failed','reversed')),
+  release_after      timestamptz,
+  released_at        timestamptz,
+  stripe_transfer_id text unique,
+  note               text,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+  unique (job_id, kind, payment_id)
+);
+create index if not exists payouts_tradie_idx on payouts (tradie_id, status);
+
+-- ---------------------------------------------------------------- audit, alerts, misc
+create table if not exists job_events (
+  id                 bigint generated always as identity primary key,
+  job_id             text references jobs(id) on delete cascade,
+  tradie_id          text,
+  kind               text not null,                 -- status name or event (offer, quote_sent, payout_released...)
+  actor              text not null check (actor in ('customer','tradie','system','ops')),
+  detail             jsonb,
+  alert              boolean not null default false, -- emailed to ops by the sheet sync
+  created_at         timestamptz not null default now()
+);
+create index if not exists job_events_created_idx on job_events (created_at);
+
+create table if not exists push_subscriptions (
+  endpoint           text primary key,
+  user_id            uuid not null references users(id) on delete cascade,
+  keys               jsonb not null,
+  created_at         timestamptz not null default now()
+);
+
+create table if not exists waitlist (
+  id                 bigint generated always as identity primary key,
+  phone              text,
+  postcode           text,
+  trade              text,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+-- Stripe webhook events already handled (idempotency).
+create table if not exists stripe_events (
+  id                 text primary key,
+  type               text not null,
+  created_at         timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------- updated_at, used by the sheet sync
+create or replace function touch_updated_at() returns trigger language plpgsql as $$
+begin new.updated_at = now(); return new; end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['users','tradies','jobs','offers','quotes','payments','payouts','waitlist'] loop
+    if not exists (select 1 from pg_trigger where tgname = t || '_touch') then
+      execute format('create trigger %I before update on %I for each row execute function touch_updated_at()', t || '_touch', t);
+    end if;
+    execute format('create index if not exists %I on %I (updated_at)', t || '_updated_idx', t);
+  end loop;
+end $$;

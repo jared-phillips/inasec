@@ -1,0 +1,116 @@
+/*
+  WizzRepairs API (one Vercel function, so we stay inside the Hobby plan's function limit).
+  vercel.json rewrites /api/v1/<anything> here. Every route returns JSON.
+
+  Customer:  POST /jobs, GET /jobs/current, GET /jobs/:id, POST /jobs/:id/book, POST /jobs/:id/booked,
+             POST /jobs/:id/cancel, POST /jobs/:id/quotes/:qid/approve|decline|paid, POST /jobs/:id/confirm, POST /jobs/:id/problem
+  Tradie:    GET /tradie/me, POST /tradie/apply, PATCH /tradie/me, POST /tradie/online, GET /tradie/feed,
+             POST /tradie/offers/:jobId, POST /tradie/offers/:jobId/pass, POST /tradie/offers/:jobId/withdraw,
+             POST /tradie/jobs/:id/status, /no-access, /hand-back, /quote, /rate-customer,
+             GET /tradie/earnings, GET /tradie/history, POST /tradie/payouts/setup, GET /tradie/payouts/status, POST /tradie/payouts/dashboard
+  Anyone:    GET /public-config, POST /waitlist, POST /push/subscribe (signed in)
+  Ops sheet: GET /ops/export?since=, POST /ops/tick, POST /ops/action   (Authorization: Bearer OPS_SHARED_SECRET)
+*/
+const { send, readJson, fail, HttpError, timingSafeEqual } = require("./_lib/http");
+const { currentUser } = require("./_lib/auth");
+const customer = require("./_lib/customer");
+const tradie = require("./_lib/tradie");
+const ops = require("./_lib/ops");
+const db = require("./_lib/db");
+
+const JOB = "(WR-[A-Z0-9]{5})", ID = "([0-9a-f-]{36})";
+
+function opsOnly(req) {
+  const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const secret = process.env.OPS_SHARED_SECRET || "";
+  if (secret.length < 32 || !timingSafeEqual(got, secret)) fail(401, "not_allowed");
+}
+function origin(req) {
+  if (process.env.APP_URL) return process.env.APP_URL;
+  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  return host ? `https://${host}` : "";
+}
+
+const routes = [
+  ["GET", "public-config", async () => ({
+    stripe_pk: process.env.STRIPE_PUBLISHABLE_KEY || null,
+    firebase: process.env.FIREBASE_API_KEY ? { apiKey: process.env.FIREBASE_API_KEY, authDomain: process.env.FIREBASE_AUTH_DOMAIN || `${process.env.FIREBASE_PROJECT_ID}.firebaseapp.com`, projectId: process.env.FIREBASE_PROJECT_ID } : null,
+    vapid_public_key: process.env.VAPID_PUBLIC_KEY || null,
+  })],
+  ["POST", "waitlist", async (req, b) => customer.waitlist(b)],
+  ["POST", "push/subscribe", async (req, b) => {
+    const u = await currentUser(req);
+    const s = b.subscription || {};
+    if (!s.endpoint || !s.keys || !/^https:\/\//.test(s.endpoint)) fail(400, "bad_subscription");
+    await db.q(`insert into push_subscriptions (endpoint, user_id, keys) values ($1, $2, $3)
+      on conflict (endpoint) do update set user_id = excluded.user_id, keys = excluded.keys`, [s.endpoint, u.id, JSON.stringify(s.keys)]);
+    return { ok: true };
+  }],
+
+  // customer
+  ["POST", "jobs", async (req, b) => customer.createJob(await currentUser(req), b)],
+  ["GET", "jobs/current", async (req) => ({ job: await customer.currentJob(await currentUser(req)) })],
+  ["GET", `jobs/${JOB}`, async (req, b, m) => customer.getJob(await currentUser(req), m[1])],
+  ["POST", `jobs/${JOB}/book`, async (req, b, m) => customer.book(await currentUser(req), m[1], b.offer_id)],
+  ["POST", `jobs/${JOB}/booked`, async (req, b, m) => customer.confirmBooking(await currentUser(req), m[1], b.payment_intent)],
+  ["POST", `jobs/${JOB}/cancel`, async (req, b, m) => customer.cancel(await currentUser(req), m[1])],
+  ["POST", `jobs/${JOB}/quotes/${ID}/approve`, async (req, b, m) => customer.decideQuote(await currentUser(req), m[1], m[2], true)],
+  ["POST", `jobs/${JOB}/quotes/${ID}/decline`, async (req, b, m) => customer.decideQuote(await currentUser(req), m[1], m[2], false)],
+  ["POST", `jobs/${JOB}/quotes/${ID}/paid`, async (req, b, m) => customer.quotePaid(await currentUser(req), m[1], m[2], b.payment_intent)],
+  ["POST", `jobs/${JOB}/confirm`, async (req, b, m) => customer.confirm(await currentUser(req), m[1], b)],
+  ["POST", `jobs/${JOB}/problem`, async (req, b, m) => customer.problem(await currentUser(req), m[1], b)],
+
+  // tradie
+  ["GET", "tradie/me", async (req) => tradie.me(await currentUser(req))],
+  ["POST", "tradie/apply", async (req, b) => tradie.apply(await currentUser(req), b)],
+  ["PATCH", "tradie/me", async (req, b) => tradie.update(await currentUser(req), b)],
+  ["POST", "tradie/online", async (req, b) => tradie.setOnline(await currentUser(req), !!b.online)],
+  ["GET", "tradie/feed", async (req) => tradie.feed(await currentUser(req))],
+  ["POST", `tradie/offers/${JOB}`, async (req, b, m) => tradie.sendOffer(await currentUser(req), m[1], b)],
+  ["POST", `tradie/offers/${JOB}/pass`, async (req, b, m) => tradie.pass(await currentUser(req), m[1])],
+  ["POST", `tradie/offers/${JOB}/withdraw`, async (req, b, m) => tradie.withdraw(await currentUser(req), m[1])],
+  ["POST", `tradie/jobs/${JOB}/status`, async (req, b, m) => tradie.setStatus(await currentUser(req), m[1], b.status)],
+  ["POST", `tradie/jobs/${JOB}/no-access`, async (req, b, m) => tradie.noAccess(await currentUser(req), m[1])],
+  ["POST", `tradie/jobs/${JOB}/hand-back`, async (req, b, m) => tradie.handBack(await currentUser(req), m[1])],
+  ["POST", `tradie/jobs/${JOB}/quote`, async (req, b, m) => tradie.sendQuote(await currentUser(req), m[1], b)],
+  ["POST", `tradie/jobs/${JOB}/rate-customer`, async (req, b, m) => tradie.rateCustomer(await currentUser(req), m[1], b)],
+  ["GET", "tradie/earnings", async (req) => tradie.earnings(await currentUser(req))],
+  ["GET", "tradie/history", async (req) => tradie.history(await currentUser(req))],
+  ["POST", "tradie/payouts/setup", async (req) => tradie.stripeOnboard(await currentUser(req), origin(req))],
+  ["GET", "tradie/payouts/status", async (req) => tradie.stripeStatus(await currentUser(req))],
+  ["POST", "tradie/payouts/dashboard", async (req) => tradie.stripeDashboard(await currentUser(req))],
+
+  // ops sheet
+  ["GET", "ops/export", async (req) => { opsOnly(req); const t = await ops.tick(); return Object.assign(await ops.exportSince(qs(req).get("since")), { tick: t }); }],
+  ["POST", "ops/tick", async (req) => { opsOnly(req); return ops.tick(); }],
+  ["POST", "ops/action", async (req, b) => { opsOnly(req); return ops.action(b, b.by); }],
+];
+
+function qs(req) { return new URL(req.url, "http://x").searchParams; }
+
+function routeOf(req) {
+  const u = new URL(req.url, "http://x");
+  let p = u.pathname.replace(/^\/api\/v1\/?/, "").replace(/\/+$/, "");
+  if (!p || p === "api/v1") p = u.searchParams.get("path") || u.searchParams.get("route") || ""; // Vercel rewrite passes :path* as ?path=
+  return p.replace(/^\/+/, "");
+}
+
+module.exports = async (req, res) => {
+  try {
+    const path = routeOf(req);
+    for (const [method, pattern, fn] of routes) {
+      const m = path.match(new RegExp("^" + pattern + "$"));
+      if (!m) continue;
+      if (req.method !== method) continue;
+      const body = method === "GET" ? {} : await readJson(req);
+      return send(res, 200, await fn(req, body, m));
+    }
+    return send(res, 404, { error: "not_found", message: "No such endpoint." });
+  } catch (e) {
+    if (e instanceof HttpError) return send(res, e.status, Object.assign({ error: e.code, message: e.message }, e.data || {}));
+    if (e && e.type && /^Stripe/.test(e.type)) { console.error("stripe", e.type, e.message); return send(res, 402, { error: "payment_error", message: e.message }); }
+    console.error(e);
+    return send(res, 500, { error: "server_error", message: "Something went wrong on our side. Try again." });
+  }
+};
+module.exports.routes = routes;

@@ -1,3 +1,4 @@
+-- SUPERSEDED 22 Oct 2026 by db/schema.sql (the production schema on Neon). Kept for history.
 -- Tradetap core schema (Supabase / Postgres).
 -- Live tracking needs realtime + row-level security, which is why jobs live here rather than Airtable.
 -- Airtable can mirror tradies/jobs for ops views via a Make scenario.

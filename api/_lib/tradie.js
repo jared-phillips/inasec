@@ -1,0 +1,384 @@
+/* Tradie actions: application, profile, Stripe payouts, going online, offers, the job itself, quotes and earnings. */
+const db = require("./db");
+const R = require("./rules");
+const J = require("./jobs");
+const M = require("./money");
+const push = require("./push");
+const { stripe } = require("./pay");
+const { fail, text } = require("./http");
+const { event } = require("./events");
+const { tradieId } = require("./ids");
+
+const num = db.num;
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function mine(user, required = true) {
+  const t = await db.one("select * from tradies where user_id = $1", [user.id]);
+  if (!t && required) fail(404, "not_a_tradie", "Apply first.");
+  return t;
+}
+async function activeTradie(user) {
+  const t = await mine(user);
+  if (t.status !== "active") fail(403, "not_active", "Your account isn't approved yet.");
+  return t;
+}
+
+function parseDate(v) {
+  if (!v) return null;
+  const s = String(v).trim();
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? s : null;
+}
+
+function profileFields(b) {
+  const C = R.C();
+  const out = {};
+  const T = (k, max) => { if (b[k] !== undefined) out[k] = text(b[k], max); };
+  ["first_name", "last_name", "business_name", "business_type", "years_operating", "team_size", "licence_type", "insurer", "insurance_cover", "referral"].forEach((k) => T(k, 120));
+  ["website", "google_profile", "vehicle", "licence_number", "wc_policy"].forEach((k) => T(k, 300));
+  if (b.email !== undefined) { const e = String(b.email || "").trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) fail(400, "bad_email", "Check your email address."); out.email = e; }
+  if (b.abn !== undefined) { const a = String(b.abn).replace(/\s/g, ""); if (!/^\d{11}$/.test(a)) fail(400, "bad_abn", "An ABN is 11 digits."); out.abn = a; }
+  if (b.trades !== undefined) out.trades = [].concat(b.trades).filter((x) => C.trades.some((t) => t.id === x));
+  if (b.postcodes !== undefined) out.postcodes = [].concat(b.postcodes).map(String).filter((p) => C.zonePostcodes.includes(p));
+  if (b.base_postcode !== undefined) out.base_postcode = /^\d{4}$/.test(String(b.base_postcode)) ? String(b.base_postcode) : null;
+  if (b.work_days !== undefined) out.work_days = [].concat(b.work_days).filter((d) => DAYS.includes(d));
+  ["licence_expiry", "insurance_expiry", "wc_expiry"].forEach((k) => { if (b[k] !== undefined) out[k] = parseDate(b[k]); });
+  if (b.docs_ref !== undefined && UUID.test(String(b.docs_ref))) out.docs_ref = String(b.docs_ref);
+  if (b.docs_received !== undefined) out.docs_received = [].concat(b.docs_received).filter((k) => ["id", "licence", "insurance"].includes(k));
+  return out;
+}
+
+async function verify(t) {
+  // Reuses the ABR and NSW Trades Register checks. Missing API keys = mark for manual review.
+  if (!process.env.ABR_GUID || !process.env.NSW_API_KEY) return { needs_review: true };
+  const { checkAbn, checkLicence } = require("../verify-tradie");
+  const [a, l] = await Promise.allSettled([checkAbn(t.abn), checkLicence(t.licence_number || "")]);
+  const abn = a.status === "fulfilled" ? a.value : { ok: false, status: "Lookup failed" };
+  const lic = l.status === "fulfilled" ? l.value : { ok: false, status: "Lookup failed" };
+  return { abn_status: abn.status, abn_entity_name: abn.name || null, licence_status: lic.status, verified: !!(abn.ok && lic.ok), needs_review: !(abn.ok && lic.ok),
+    licence_expiry: lic.expiry ? String(lic.expiry).slice(0, 10) : undefined };
+}
+
+async function apply(user, b) {
+  const f = profileFields(b);
+  const need = ["first_name", "last_name", "email", "business_name", "abn", "licence_number"];
+  const missing = need.find((k) => !f[k]);
+  if (missing) fail(400, "missing_" + missing, "Add your " + missing.replace(/_/g, " ") + ".");
+  if (!f.trades || !f.trades.length) fail(400, "missing_trades", "Choose at least one trade.");
+  if (!(b.terms && b.code_of_conduct && b.on_platform)) fail(400, "terms", "Agree to the terms to apply.");
+  const existing = await mine(user, false);
+  if (existing && !["applied", "verifying", "rejected"].includes(existing.status)) fail(409, "already_applied", "You already have an account.");
+  const cols = Object.keys(f);
+  let t;
+  if (existing) {
+    const sets = cols.map((k, i) => `${k} = $${i + 2}`).join(", ");
+    t = await db.one(`update tradies set ${sets}, status = 'verifying', agreed_terms_at = now() where id = $1 returning *`, [existing.id, ...cols.map((k) => f[k])]);
+  } else {
+    t = await db.one(`insert into tradies (id, user_id, ${cols.join(", ")}, status, agreed_terms_at)
+      values ($1, $2, ${cols.map((_, i) => "$" + (i + 3)).join(", ")}, 'verifying', now()) returning *`, [tradieId(), user.id, ...cols.map((k) => f[k])]);
+  }
+  await db.q("update users set role = 'tradie', first_name = coalesce(first_name, $2), email = coalesce(email, $3) where id = $1", [user.id, f.first_name, f.email]);
+  const v = await verify(t);
+  const vk = Object.keys(v).filter((k) => v[k] !== undefined);
+  if (vk.length) t = await db.one(`update tradies set ${vk.map((k, i) => `${k} = $${i + 2}`).join(", ")} where id = $1 returning *`, [t.id, ...vk.map((k) => v[k])]);
+  await event(db, null, "tradie_applied", "tradie", { tradie_id: t.id, business: t.business_name, trades: t.trades, verified: t.verified }, { alert: true, tradie_id: t.id });
+  return me(user);
+}
+
+async function update(user, b) {
+  const t = await mine(user);
+  const f = profileFields(b);
+  delete f.abn; delete f.licence_number; delete f.first_name; delete f.last_name; // identity changes go through support
+  const cols = Object.keys(f);
+  if (!cols.length) return me(user);
+  await db.q(`update tradies set ${cols.map((k, i) => `${k} = $${i + 2}`).join(", ")} where id = $1`, [t.id, ...cols.map((k) => f[k])]);
+  if (f.docs_received) await event(db, null, "tradie_docs", "tradie", { tradie_id: t.id, docs: f.docs_received }, { alert: true, tradie_id: t.id });
+  return me(user);
+}
+
+async function me(user) {
+  const t = await mine(user, false);
+  if (!t) return { tradie: null, phone: user.phone };
+  const today = await db.one(`select coalesce(sum(amount) filter (where created_at::date = (now() at time zone 'Australia/Sydney')::date), 0) as today,
+    coalesce(sum(amount) filter (where status in ('pending','held')), 0) as pending from payouts where tradie_id = $1 and status <> 'forfeited'`, [t.id]);
+  const ontime = await db.one(`select count(*) filter (where late is not true)::int as ok, count(*)::int as n from jobs where tradie_id = $1 and arrived_at is not null`, [t.id]);
+  return {
+    phone: user.phone,
+    tradie: {
+      id: t.id, status: t.status, first_name: t.first_name, last_name: t.last_name, email: t.email, business_name: t.business_name,
+      abn: t.abn, business_type: t.business_type, years_operating: t.years_operating, team_size: t.team_size, website: t.website,
+      google_profile: t.google_profile, trades: t.trades, postcodes: t.postcodes, base_postcode: t.base_postcode, work_days: t.work_days,
+      vehicle: t.vehicle, licence_number: t.licence_number, licence_type: t.licence_type, licence_expiry: t.licence_expiry,
+      insurer: t.insurer, insurance_cover: t.insurance_cover, insurance_expiry: t.insurance_expiry, wc_policy: t.wc_policy, wc_expiry: t.wc_expiry,
+      docs_ref: t.docs_ref, docs_received: t.docs_received, abn_status: t.abn_status, licence_status: t.licence_status,
+      verified: t.verified, needs_review: t.needs_review, online: t.online, payouts_enabled: t.payouts_enabled, has_stripe: !!t.stripe_account_id,
+      saas_free_until: t.saas_free_until, rating: num(t.rating), rating_count: t.rating_count, jobs_done: t.jobs_done,
+      google_rating: num(t.google_rating), google_count: t.google_count,
+    },
+    stats: { today: num(today.today), pending: num(today.pending), on_time: ontime.n ? Math.round((ontime.ok / ontime.n) * 100) : 100, jobs: t.jobs_done },
+  };
+}
+
+// ---------------------------------------------------------------- Stripe payouts account
+async function stripeOnboard(user, origin) {
+  const t = await mine(user);
+  let acct = t.stripe_account_id;
+  if (!acct) {
+    const a = await stripe().accounts.create({
+      type: "express", country: "AU", email: t.email,
+      capabilities: { transfers: { requested: true } },
+      business_profile: { name: t.business_name, mcc: "1711", product_description: "Emergency trade call-outs booked through WizzRepairs" },
+      metadata: { tradie_id: t.id },
+    }, { idempotencyKey: "acct-" + t.id });
+    acct = a.id;
+    await db.q("update tradies set stripe_account_id = $2 where id = $1", [t.id, acct]);
+  }
+  const base = (origin || process.env.APP_URL || "").replace(/\/$/, "");
+  const link = await stripe().accountLinks.create({ account: acct, type: "account_onboarding",
+    refresh_url: base + "/app/pro.html#payouts-retry", return_url: base + "/app/pro.html#payouts-done" });
+  return { url: link.url };
+}
+
+async function syncStripeAccount(accountId) {
+  const a = await stripe().accounts.retrieve(accountId);
+  const t = await db.one("update tradies set payouts_enabled = $2 where stripe_account_id = $1 returning id, payouts_enabled", [accountId, !!a.payouts_enabled]);
+  return t;
+}
+
+async function stripeStatus(user) {
+  const t = await mine(user);
+  if (t.stripe_account_id) await syncStripeAccount(t.stripe_account_id);
+  return me(user);
+}
+
+async function stripeDashboard(user) {
+  const t = await mine(user);
+  if (!t.stripe_account_id) fail(409, "no_account", "Set up payouts first.");
+  const l = await stripe().accounts.createLoginLink(t.stripe_account_id);
+  return { url: l.url };
+}
+
+// ---------------------------------------------------------------- online and offers
+async function setOnline(user, on) {
+  const t = await mine(user);
+  if (on) {
+    if (t.status !== "active") fail(403, "not_active", "You can go online once your account is approved.");
+    if (!t.payouts_enabled) fail(403, "payouts_needed", "Set up payouts first so we can pay you.");
+  }
+  await db.q("update tradies set online = $2, online_since = case when $2 then now() else null end, last_seen_at = now() where id = $1", [t.id, !!on]);
+  if (on) await J.dispatchOpenJobsTo({ ...t, online: true });
+  return feed(user);
+}
+
+// Polled every few seconds by the open app. Also counts as "still here".
+async function feed(user) {
+  const t = await mine(user);
+  await db.q("update tradies set last_seen_at = now() where id = $1", [t.id]);
+  const active = await db.one("select * from jobs where tradie_id = $1 and status = any($2::text[]) order by booked_at desc limit 1", [t.id, J.ACTIVE]);
+  const waitingOn = await db.q(`select * from jobs where tradie_id = $1 and status in ('completed','disputed') order by completed_at desc limit 5`, [t.id]);
+  const offersOpen = active ? [] : await db.q(`select j.*, d.expires_at from dispatches d join jobs j on j.id = d.job_id
+      where d.tradie_id = $1 and d.response is null and d.expires_at > now() and j.status = 'offers' order by d.notified_at`, [t.id]);
+  const sent = await db.q(`select o.*, j.issue, j.address, j.postcode, j.trade, j.status as job_status from offers o join jobs j on j.id = o.job_id
+      where o.tradie_id = $1 and o.status = 'sent' and j.status = 'offers'`, [t.id]);
+  for (const j of offersOpen) await J.sweepJob(j);
+  const view = async (j) => Object.assign(await J.tradieJobView(j, t.id), { expires_at: J.ms(j.expires_at) });
+  return {
+    online: t.online, status: t.status,
+    job: active ? await J.tradieJobView(active, t.id) : null,
+    offers: await Promise.all(offersOpen.filter((j) => j.status === "offers").map(view)),
+    sent: sent.map((o) => ({ job_id: o.job_id, issue: o.issue, suburb: J.suburb(o.address, o.postcode), eta_min: o.eta_min, call_out: num(o.call_out), sent_at: J.ms(o.created_at) })),
+    waiting: await Promise.all(waitingOn.map((j) => J.tradieJobView(j, t.id))),
+  };
+}
+
+async function sendOffer(user, jobId, b) {
+  const C = R.C();
+  const t = await activeTradie(user);
+  const eta = parseInt(b.eta_min, 10);
+  const tier = R.tierFor(eta);
+  if (!eta || eta < 5 || !tier) fail(400, "bad_eta", "Choose an arrival time within 2 hours.");
+  const busy = await db.one("select 1 from jobs where tradie_id = $1 and status = any($2::text[])", [t.id, J.ACTIVE]);
+  if (busy) fail(409, "busy", "Finish your current job first.");
+  const out = await db.tx(async (x) => {
+    const job = await x.one("select * from jobs where id = $1 for update", [jobId]);
+    if (!job || job.status !== "offers") return { err: "job_closed" };
+    const d = await x.one("select * from dispatches where job_id = $1 and tradie_id = $2", [jobId, t.id]);
+    if (!d) return { err: "not_offered" };
+    if (new Date(d.expires_at) < new Date()) return { err: "expired" };
+    const n = await x.one("select count(*)::int as n from offers where job_id = $1 and status = 'sent'", [jobId]);
+    if (n.n >= C.rules.maxOffers) return { err: "job_full" };
+    const o = await x.one(`insert into offers (job_id, tradie_id, eta_min, call_out, licence_number) values ($1,$2,$3,$4,$5)
+      on conflict (job_id, tradie_id) do update set status = 'sent', eta_min = excluded.eta_min, call_out = excluded.call_out, created_at = now()
+      where offers.status in ('withdrawn') returning *`, [jobId, t.id, eta, tier.price, t.licence_number]);
+    if (!o) return { err: "already_sent" };
+    await x.q("update dispatches set response = 'offered' where job_id = $1 and tradie_id = $2", [jobId, t.id]);
+    await event(x, jobId, "offer", "tradie", { eta_min: eta, call_out: tier.price }, { tradie_id: t.id });
+    return { job, offer: o };
+  });
+  const why = { job_closed: "This job has closed.", not_offered: "This job wasn't sent to you.", expired: "Time's up for this job.", job_full: "The customer already has enough offers.", already_sent: "You've already sent an offer." };
+  if (out.err) fail(409, out.err, why[out.err]);
+  await push.notify(out.job.customer_id, { title: "New offer", body: `${t.first_name} can be there in ${eta} min.`, url: "/app/", tag: "job-" + jobId });
+  return { ok: true, offer: { job_id: jobId, eta_min: eta, call_out: tier.price, you_get: R.split(tier.price, "call_out").amount } };
+}
+
+async function pass(user, jobId) {
+  const t = await mine(user);
+  await db.q("update dispatches set response = 'passed' where job_id = $1 and tradie_id = $2 and response is null", [jobId, t.id]);
+  return { ok: true };
+}
+
+async function withdraw(user, jobId) {
+  const t = await mine(user);
+  const o = await db.one("update offers set status = 'withdrawn' where job_id = $1 and tradie_id = $2 and status = 'sent' returning *", [jobId, t.id]);
+  if (o) await event(db, jobId, "offer_withdrawn", "tradie", null, { tradie_id: t.id });
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- the job
+async function myJob(t, jobId) {
+  const job = await db.one("select * from jobs where id = $1", [jobId]);
+  if (!job || job.tradie_id !== t.id) fail(404, "not_found", "That job isn't yours.");
+  return job;
+}
+
+const NEXT = { booked: ["on_way"], on_way: ["close_by", "arrived"], close_by: ["arrived"], arrived: ["completed"] };
+const COPY = {
+  on_way: (n, j) => ({ title: `${n} is on the way`, body: "Arriving by " + new Date(j.arrive_by).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: "Australia/Sydney" }) + "." }),
+  close_by: (n) => ({ title: `${n} is close by`, body: "Make sure they can get in." }),
+  arrived: (n) => ({ title: `${n} has arrived`, body: "They're at the door." }),
+  completed: () => ({ title: "Is the job done?", body: "Confirm to release payment, or tell us if something's wrong." }),
+};
+
+async function setStatus(user, jobId, status) {
+  const C = R.C();
+  const t = await mine(user);
+  const job = await myJob(t, jobId);
+  if (!(NEXT[job.status] || []).includes(status)) fail(409, "bad_step", "That step doesn't apply right now.");
+  if (status === "completed") {
+    const pending = await db.one("select 1 from quotes where job_id = $1 and status in ('sent','approved')", [jobId]);
+    if (pending) fail(409, "quote_pending", "Wait for the customer to approve or decline your quote.");
+  }
+  if (status === "arrived") await M.captureCallOut(jobId);
+  const updated = await db.tx(async (x) => {
+    let extra = "";
+    if (status === "on_way") extra = ", on_way_at = now()";
+    if (status === "close_by") extra = ", close_by_at = now()";
+    if (status === "arrived") extra = `, arrived_at = now(), late = now() > arrive_by + make_interval(mins => ${Number(C.rules.lateGraceMin)})`;
+    if (status === "completed") extra = ", completed_at = now()";
+    const j = await x.one(`update jobs set status = $2${extra} where id = $1 and status = $3 returning *`, [jobId, status, job.status]);
+    if (!j) return null;
+    if (status === "arrived" && j.late) await x.q("update tradies set late_count = late_count + 1 where id = $1", [t.id]);
+    if (status === "completed") {
+      await M.createPayouts(x, j);
+      await x.q("update tradies set jobs_done = jobs_done + 1 where id = $1", [t.id]);
+    }
+    await event(x, jobId, status, "tradie", status === "arrived" ? { late: j.late } : null, { tradie_id: t.id });
+    return j;
+  });
+  if (!updated) fail(409, "bad_step", "That step doesn't apply right now.");
+  await push.notify(updated.customer_id, Object.assign(COPY[status](t.first_name, updated), { url: "/app/", tag: "job-" + jobId }));
+  return feed(user);
+}
+
+// Arrived but can't get in. First tap logs it and tells the customer; after the wait, the call-out is payable.
+async function noAccess(user, jobId) {
+  const C = R.C();
+  const t = await mine(user);
+  const job = await myJob(t, jobId);
+  if (job.status !== "arrived") fail(409, "bad_step", "Tap \"I've arrived\" first.");
+  const wait = C.cancellation.noAccessWaitMin;
+  if (!job.no_access_at) {
+    await db.q("update jobs set no_access_at = now() where id = $1", [jobId]);
+    await event(db, jobId, "no_access", "tradie", null, { tradie_id: t.id, alert: true });
+    await push.notify(job.customer_id, { title: `${t.first_name} can't get in`, body: `They're at the door. Let them in or call them within ${wait} minutes.`, url: "/app/", tag: "job-" + jobId });
+    return Object.assign(await feed(user), { wait_min: wait });
+  }
+  const left = Math.ceil(wait - (Date.now() - new Date(job.no_access_at).getTime()) / 60000);
+  if (left > 0) fail(409, "wait", `Wait ${left} more minute${left === 1 ? "" : "s"} and try calling again.`);
+  await db.q("update quotes set status = 'withdrawn' where job_id = $1 and status = 'sent'", [jobId]);
+  await db.tx(async (x) => {
+    const j = await x.one("update jobs set status = 'completed', completed_at = now() where id = $1 and status = 'arrived' returning *", [jobId]);
+    if (j) { await M.createPayouts(x, j); await event(x, jobId, "no_access_complete", "tradie", null, { tradie_id: t.id, alert: true }); }
+  });
+  return feed(user);
+}
+
+async function handBack(user, jobId) {
+  const t = await mine(user);
+  const job = await myJob(t, jobId);
+  if (!["booked", "on_way", "close_by"].includes(job.status)) fail(409, "bad_step", "Call us if you can't finish this job.");
+  await M.releaseHold(jobId);
+  const j = await db.tx(async (x) => {
+    const j2 = await x.one(`update jobs set status = 'offers', tradie_id = null, offer_id = null, call_out = null, eta_min = null, arrive_by = null,
+      booked_at = null, on_way_at = null, close_by_at = null, offers_open_at = now(), handed_back_by = array_append(handed_back_by, $2)
+      where id = $1 returning *`, [jobId, t.id]);
+    await x.q("update offers set status = 'handed_back' where job_id = $1 and tradie_id = $2", [jobId, t.id]);
+    // Other offers come back so the customer can choose again (if those tradies are still free).
+    await x.q(`update offers o set status = 'sent', created_at = now() where o.job_id = $1 and o.status = 'not_chosen'
+      and not exists (select 1 from jobs b where b.tradie_id = o.tradie_id and b.status = any($2::text[]))`, [jobId, J.ACTIVE]);
+    await event(x, jobId, "handed_back", "tradie", null, { tradie_id: t.id, alert: true });
+    return j2;
+  });
+  await J.dispatch(j);
+  await push.notify(job.customer_id, { title: `${t.first_name} can't make it`, body: "You haven't been charged. Choose another tradie or wait for more offers.", url: "/app/", tag: "job-" + jobId });
+  return feed(user);
+}
+
+async function sendQuote(user, jobId, b) {
+  const C = R.C();
+  const t = await mine(user);
+  const job = await myJob(t, jobId);
+  if (job.status !== "arrived") fail(409, "bad_step", "You can quote once you've arrived.");
+  const items = [].concat(b.items || []).slice(0, 20).map((i) => ({ desc: text(i.desc, 120), amount: R.round2(i.amount) }))
+    .filter((i) => i.desc && i.amount > 0 && i.amount <= C.rules.maxQuoteItem);
+  if (!items.length) fail(400, "no_items", "Add at least one item with a price.");
+  const total = R.round2(items.reduce((s, i) => s + i.amount, 0));
+  const busy = await db.one("select 1 from quotes where job_id = $1 and status = 'approved'", [jobId]);
+  if (busy) fail(409, "quote_processing", "The last quote is being paid. Wait a moment.");
+  await db.q("update quotes set status = 'withdrawn' where job_id = $1 and status in ('sent','failed')", [jobId]);
+  const q = await db.one("insert into quotes (job_id, tradie_id, items, total, note) values ($1,$2,$3,$4,$5) returning *",
+    [jobId, t.id, JSON.stringify(items), total, text(b.note, 500)]);
+  await event(db, jobId, "quote_sent", "tradie", { quote_id: q.id, total }, { tradie_id: t.id });
+  await push.notify(job.customer_id, { title: `Quote from ${t.first_name}: $${total.toFixed(2)}`, body: "Review and approve it in the app before work starts.", url: "/app/", tag: "job-" + jobId });
+  return feed(user);
+}
+
+async function rateCustomer(user, jobId, b) {
+  const t = await mine(user);
+  const job = await myJob(t, jobId);
+  const stars = Math.max(1, Math.min(5, parseInt(b.rating, 10) || 5));
+  await db.q("update jobs set customer_rating = $2 where id = $1", [job.id, stars]);
+  return { ok: true };
+}
+
+async function earnings(user) {
+  const t = await mine(user);
+  const rows = await db.q(`select p.*, j.issue, j.address, j.postcode, j.trade, j.completed_at, j.status as job_status from payouts p
+    join jobs j on j.id = p.job_id where p.tradie_id = $1 order by p.created_at desc limit 100`, [t.id]);
+  const sum = await db.one(`select
+      coalesce(sum(amount) filter (where status in ('pending','held')), 0) as pending,
+      coalesce(sum(amount) filter (where status = 'released' and released_at > now() - interval '7 days'), 0) as week,
+      coalesce(sum(amount) filter (where status = 'released' and date_trunc('month', released_at at time zone 'Australia/Sydney') = date_trunc('month', now() at time zone 'Australia/Sydney')), 0) as month,
+      coalesce(sum(amount) filter (where status = 'released'), 0) as all_time,
+      coalesce(sum(platform_fee) filter (where status = 'released'), 0) as fees
+    from payouts where tradie_id = $1`, [t.id]);
+  return {
+    totals: { pending: num(sum.pending), week: num(sum.week), month: num(sum.month), all_time: num(sum.all_time), fees: num(sum.fees) },
+    payouts: rows.map((p) => ({ id: p.id, job_id: p.job_id, kind: p.kind, issue: p.issue, suburb: J.suburb(p.address, p.postcode), gross: num(p.gross),
+      platform_fee: num(p.platform_fee), amount: num(p.amount), status: p.status, release_after: J.ms(p.release_after), released_at: J.ms(p.released_at),
+      note: p.note, job_status: p.job_status, created_at: J.ms(p.created_at) })),
+    payouts_enabled: t.payouts_enabled, saas_free_until: t.saas_free_until,
+  };
+}
+
+async function history(user) {
+  const t = await mine(user);
+  const rows = await db.q("select * from jobs where tradie_id = $1 order by booked_at desc nulls last limit 50", [t.id]);
+  return { jobs: await Promise.all(rows.map((j) => J.tradieJobView(j, t.id))) };
+}
+
+module.exports = { apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
+  setStatus, noAccess, handBack, sendQuote, rateCustomer, earnings, history };

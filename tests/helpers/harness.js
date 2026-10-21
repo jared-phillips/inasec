@@ -1,0 +1,80 @@
+/*
+  Test harness: a real Postgres (PGlite, in process), a fake Stripe that behaves like the real API for the calls we make,
+  fake phone sign-in tokens ("test:<uid>:<phone>") and a recording push sender. No network.
+*/
+const fs = require("fs"), path = require("path");
+const root = path.join(__dirname, "..", "..");
+
+async function makeDb() {
+  const { PGlite } = require("@electric-sql/pglite");
+  const pg = new PGlite();
+  await pg.exec(fs.readFileSync(path.join(root, "db/schema.sql"), "utf8"));
+  let chain = Promise.resolve();
+  // node-postgres-like pool over one PGlite connection. Transactions are serialised so tests can't interleave them.
+  const run = (text, params) => pg.query(text, params || []);
+  const pool = {
+    query: run,
+    connect: async () => {
+      let release;
+      const ready = chain; chain = new Promise((r) => (release = r)); await ready;
+      return { query: run, release: () => release() };
+    },
+    end: () => pg.close(),
+    _pg: pg,
+  };
+  return pool;
+}
+
+function fakeStripe() {
+  let n = 0;
+  const id = (p) => `${p}_${++n}`;
+  const S = { intents: {}, transfers: [], refunds: [], accounts: {}, reversals: [], customers: [], declineNext: null, authNext: false };
+  const err = (code, msg, raw) => Object.assign(new Error(msg), { type: "StripeCardError", code, raw });
+  S.customers = { create: async (o) => ({ id: id("cus"), ...o }) };
+  S.paymentIntents = {
+    create: async (o) => {
+      const pi = { id: id("pi"), object: "payment_intent", amount: o.amount, currency: o.currency, customer: o.customer, metadata: o.metadata || {},
+        capture_method: o.capture_method || "automatic", payment_method: o.payment_method || null, client_secret: "secret_" + n, status: "requires_payment_method",
+        latest_charge: null, amount_received: 0 };
+      S.intents[pi.id] = pi;
+      if (o.confirm) {
+        if (S.authNext) { S.authNext = false; pi.status = "requires_action"; throw err("authentication_required", "auth needed", { payment_intent: pi }); }
+        if (S.declineNext) { S.declineNext = null; pi.status = "requires_payment_method"; throw err("card_declined", "declined", { payment_intent: pi }); }
+        pi.status = "succeeded"; pi.latest_charge = id("ch"); pi.amount_received = pi.amount;
+      }
+      return { ...pi };
+    },
+    retrieve: async (pid) => ({ ...S.intents[pid] }),
+    capture: async (pid, o = {}) => {
+      const pi = S.intents[pid];
+      if (pi.status !== "requires_capture") throw err("bad_state", "not capturable");
+      pi.status = "succeeded"; pi.amount_received = o.amount_to_capture || pi.amount;
+      return { ...pi };
+    },
+    cancel: async (pid) => { const pi = S.intents[pid]; if (pi.status === "succeeded") throw err("bad_state", "already succeeded"); pi.status = "canceled"; return { ...pi }; },
+  };
+  // What Stripe.js does in the browser when the customer enters a card.
+  S.authorise = (pid) => { const pi = S.intents[pid]; pi.status = pi.capture_method === "manual" ? "requires_capture" : "succeeded"; pi.latest_charge = id("ch"); pi.payment_method = id("pm"); if (pi.status === "succeeded") pi.amount_received = pi.amount; };
+  S.transfers = Object.assign([], {
+    create: async (o) => { const t = { id: id("tr"), ...o }; S.transfers.push(t); return t; },
+    createReversal: async (tid) => { S.reversals.push(tid); return { id: id("trr") }; },
+  });
+  S.refunds = Object.assign([], { create: async (o) => { const r = { id: id("re"), ...o }; S.refunds.push(r); return r; } });
+  S.accounts = { create: async (o) => { const a = { id: id("acct"), payouts_enabled: false, ...o }; S.accounts[a.id] = a; return a; },
+    retrieve: async (aid) => ({ ...S.accounts[aid] }), createLoginLink: async () => ({ url: "https://connect.stripe.test/login" }) };
+  S.accountLinks = { create: async () => ({ url: "https://connect.stripe.test/onboard" }) };
+  return S;
+}
+
+// Calls the real router with a fake request/response.
+function client(handler) {
+  return async (method, url, body, token) => {
+    const req = { method, url: "/api/v1/" + url.replace(/^\//, ""), headers: token ? { authorization: "Bearer " + token, host: "test.local" } : { host: "test.local" }, body: body || (method === "GET" ? undefined : {}) };
+    let status = 200, out = "";
+    const res = { statusCode: 200, setHeader() {}, end(s) { status = this.statusCode; out = s; } };
+    await handler(req, res);
+    return { status, body: out ? JSON.parse(out) : null };
+  };
+}
+
+module.exports = { makeDb, fakeStripe, client };

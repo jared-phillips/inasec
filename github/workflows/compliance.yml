@@ -1,4 +1,4 @@
-name: Compliance checks
+name: Compliance and app tests
 on: [push, pull_request]
 jobs:
   checks:
@@ -6,8 +6,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - name: Price display, cancellation and privacy checks
+        with: { node-version: 22 }
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Prices, cancellation, privacy, API, sheet sync and app click-through
         run: node --test tests/*.test.js
       - name: Release gate (release branch only)
         if: github.ref == 'refs/heads/release'

@@ -1,0 +1,164 @@
+/*
+  The Ops Google Sheet's side door. Called by Apps Script (ops/apps-script/Code.gs) with OPS_SHARED_SECRET:
+   - tick():   time-based housekeeping (closes stale requests, releases due payouts). Runs every minute.
+   - exportSince(): every row changed since the last sync, already shaped to the sheet's column names.
+   - action(): changes ops make in the sheet (approve a tradie, hold a payout, refund a job, notes).
+*/
+const db = require("./db");
+const R = require("./rules");
+const J = require("./jobs");
+const M = require("./money");
+const push = require("./push");
+const { fail, text } = require("./http");
+const { event } = require("./events");
+
+const num = db.num;
+const iso = (d) => (d ? new Date(d).toISOString() : "");
+const day = (d) => (d ? new Date(d).toISOString().slice(0, 10) : "");
+const list = (a) => (a || []).join(", ");
+
+async function tick() {
+  const waiting = await db.q("select * from jobs where status = 'offers'");
+  let closed = 0;
+  for (const j of waiting) { const after = await J.sweepJob(j); if (after && after.status !== "offers") closed++; }
+  const released = await M.releaseDuePayouts();
+  // Tradies who closed the app hours ago aren't really available.
+  const stale = await db.q("update tradies set online = false where online and last_seen_at < now() - interval '3 hours' returning id");
+  return { closed, released, went_offline: stale.length };
+}
+
+function payoutState(job, payouts) {
+  if (!payouts.length) return job.status === "completed" || job.status === "confirmed" ? "waiting_confirmation" : "";
+  if (payouts.some((p) => p.status === "held")) return "held";
+  if (payouts.some((p) => p.status === "failed")) return "failed";
+  if (payouts.every((p) => p.status === "forfeited")) return "forfeited";
+  if (payouts.every((p) => ["released", "forfeited", "reversed"].includes(p.status))) return "paid";
+  return job.status === "confirmed" ? "scheduled" : "waiting_confirmation";
+}
+
+async function exportSince(sinceIso, limit = 500) {
+  const since = sinceIso ? new Date(new Date(sinceIso).getTime() - 2000) : new Date(0);
+  const pick = (table) => db.q(`select * from ${table} where updated_at >= $1 order by updated_at limit ${Number(limit)}`, [since]);
+  const tradies = await db.q(`select t.*, u.phone from tradies t join users u on u.id = t.user_id where t.updated_at >= $1 order by t.updated_at limit ${Number(limit)}`, [since]);
+  const jobs = await pick("jobs");
+  const offers = await pick("offers");
+  const quotes = await pick("quotes");
+  const payments = await pick("payments");
+  const payouts = await pick("payouts");
+  const waitlist = await pick("waitlist");
+  const alerts = await db.q("select * from job_events where alert and created_at >= $1 order by id limit 200", [since]);
+
+  const jobIds = jobs.map((j) => j.id);
+  const jobPayouts = jobIds.length ? await db.q("select job_id, status from payouts where job_id = any($1::text[])", [jobIds]) : [];
+  const jobQuotes = jobIds.length ? await db.q("select distinct on (job_id) job_id, total, status from quotes where job_id = any($1::text[]) and status <> 'withdrawn' order by job_id, created_at desc", [jobIds]) : [];
+  const jobPays = jobIds.length ? await db.q("select distinct on (job_id) job_id, stripe_payment_intent from payments where job_id = any($1::text[]) and kind = 'call_out' order by job_id, created_at desc", [jobIds]) : [];
+
+  const stamps = [tradies, jobs, offers, quotes, payments, payouts, waitlist].flat().map((r) => new Date(r.updated_at).getTime());
+  const cursor = stamps.length ? new Date(Math.max(...stamps)).toISOString() : (sinceIso || new Date(0).toISOString());
+  const more = [tradies, jobs, offers, quotes, payments, payouts, waitlist].some((r) => r.length >= limit);
+
+  return {
+    cursor, more,
+    tables: {
+      Tradies: tradies.map((t) => ({
+        tradie_id: t.id, applied_at: iso(t.created_at), status: t.status, business_name: t.business_name, first_name: t.first_name,
+        last_name: t.last_name, mobile: t.phone, email: t.email, abn: t.abn, business_type: t.business_type, years_operating: t.years_operating,
+        team_size: t.team_size, website: t.website, google_profile: t.google_profile, trades: list(t.trades), postcodes: list(t.postcodes),
+        base_postcode: t.base_postcode, availability: list(t.work_days), vehicle: t.vehicle, licence_number: t.licence_number,
+        licence_type: t.licence_type, licence_status: t.licence_status, licence_expiry: day(t.licence_expiry), abn_status: t.abn_status,
+        abn_entity_name: t.abn_entity_name, insurer: t.insurer, insurance_cover: t.insurance_cover, insurance_expiry: day(t.insurance_expiry),
+        wc_policy: t.wc_policy, wc_expiry: day(t.wc_expiry), code_of_conduct: !!t.agreed_terms_at, on_platform: !!t.agreed_terms_at,
+        terms: !!t.agreed_terms_at, verified: t.verified, needs_review: t.needs_review, online: t.online, stripe_account_id: t.stripe_account_id || "",
+        payouts_enabled: t.payouts_enabled, approved_at: iso(t.approved_at), saas_free_until: day(t.saas_free_until),
+        google_rating: num(t.google_rating) ?? "", google_count: t.google_count ?? "", app_rating: num(t.rating) ?? "", referral: t.referral,
+        docs_ref: t.docs_ref || "", docs_received: list(t.docs_received), last_seen_at: iso(t.last_seen_at), notes: t.ops_notes || "",
+      })),
+      Jobs: jobs.map((j) => {
+        const q = jobQuotes.find((x) => x.job_id === j.id), p = jobPays.find((x) => x.job_id === j.id);
+        return {
+          job_id: j.id, requested_at: iso(j.created_at), status: j.status, trade: j.trade, issue: j.issue, description: j.description,
+          when: j.when_wanted, address: j.address, postcode: j.postcode, access: j.access, customer_name: j.customer_name,
+          customer_mobile: j.customer_phone, tradie_id: j.tradie_id || "", offer_ref: j.offer_id || "", call_out: num(j.call_out) ?? "",
+          booking_fee: num(j.booking_fee), arrive_by: iso(j.arrive_by), booked_at: iso(j.booked_at), arrived_at: iso(j.arrived_at),
+          completed_at: iso(j.completed_at), confirmed_at: iso(j.confirmed_at), cancelled_at: iso(j.cancelled_at), cancel_fee: num(j.cancel_fee) ?? "",
+          cancel_reason: j.cancel_reason || "", stripe_payment_intent: p ? p.stripe_payment_intent : "", rating: j.rating ?? "", review: j.review || "",
+          tradie_rating_of_customer: j.customer_rating ?? "", problem: j.problem || "", payout_status: payoutState(j, jobPayouts.filter((x) => x.job_id === j.id)),
+          payout_hold: j.payout_hold, quote_total: q ? num(q.total) : "", quote_status: q ? q.status : "", handed_back_by: list(j.handed_back_by),
+          notes: j.ops_notes || "",
+        };
+      }),
+      Offers: offers.map((o) => ({ offer_ref: o.id, sent_at: iso(o.created_at), job_id: o.job_id, tradie_id: o.tradie_id, eta_min: o.eta_min,
+        call_out: num(o.call_out), licence_number: o.licence_number || "", status: o.status })),
+      Quotes: quotes.map((q) => ({ quote_id: q.id, sent_at: iso(q.created_at), job_id: q.job_id, tradie_id: q.tradie_id,
+        items: (q.items || []).map((i) => `${i.desc} $${Number(i.amount).toFixed(2)}`).join("; "), total: num(q.total), status: q.status,
+        decided_at: iso(q.decided_at), note: q.note || "" })),
+      Payments: payments.map((p) => ({ payment_id: p.id, created_at: iso(p.created_at), job_id: p.job_id, kind: p.kind, amount: num(p.amount),
+        captured: num(p.amount_captured), refunded: num(p.amount_refunded), status: p.status, stripe_payment_intent: p.stripe_payment_intent || "" })),
+      Payouts: payouts.map((p) => ({ payout_id: p.id, created_at: iso(p.created_at), tradie_id: p.tradie_id, job_id: p.job_id, kind: p.kind,
+        gross: num(p.gross), platform_fee: num(p.platform_fee), amount: num(p.amount), status: p.status, release_after: iso(p.release_after),
+        released_at: iso(p.released_at), stripe_transfer_id: p.stripe_transfer_id || "", note: p.note || "" })),
+      Waitlist: waitlist.map((w) => ({ created: iso(w.created_at), mobile: w.phone, postcode: w.postcode, trade: w.trade || "" })),
+    },
+    alerts: alerts.map((a) => ({ at: iso(a.created_at), kind: a.kind, job_id: a.job_id || "", tradie_id: a.tradie_id || "", detail: a.detail || {} })),
+  };
+}
+
+// ---------------------------------------------------------------- actions from the sheet
+const TRADIE_STATUS = ["applied", "verifying", "active", "suspended", "rejected", "left"];
+
+async function action(b, by) {
+  const who = text(by, 60) || "ops";
+  switch (b.action) {
+    case "tradie_status": {
+      if (!TRADIE_STATUS.includes(b.status)) fail(400, "bad_status");
+      const t = await db.one(`update tradies set status = $2,
+          approved_at = case when $2 = 'active' and approved_at is null then now() else approved_at end,
+          saas_free_until = case when $2 = 'active' and saas_free_until is null then (now() + make_interval(months => $3))::date else saas_free_until end,
+          online = case when $2 = 'active' then online else false end
+        where id = $1 returning *`, [b.tradie_id, b.status, R.C().fees.tradieFreeMonths]);
+      if (!t) fail(404, "not_found");
+      await event(db, null, "tradie_status", "ops", { tradie_id: t.id, status: b.status, by: who }, { tradie_id: t.id });
+      if (b.status === "active") await push.notify(t.user_id, { title: "You're approved", body: "Set up payouts, then go online to get jobs.", url: "/app/pro.html" });
+      return { ok: true, tradie_id: t.id, status: t.status };
+    }
+    case "tradie_notes":
+      await db.q("update tradies set ops_notes = $2 where id = $1", [b.tradie_id, text(b.notes, 2000)]);
+      return { ok: true };
+    case "tradie_google": {
+      const r = b.google_rating === "" || b.google_rating === null ? null : Math.max(0, Math.min(5, Number(b.google_rating)));
+      const c = b.google_count === "" || b.google_count === null ? null : Math.max(0, parseInt(b.google_count, 10) || 0);
+      await db.q("update tradies set google_rating = $2, google_count = $3 where id = $1", [b.tradie_id, r, c]);
+      return { ok: true };
+    }
+    case "job_notes":
+      await db.q("update jobs set ops_notes = $2 where id = $1", [b.job_id, text(b.notes, 2000)]);
+      return { ok: true };
+    case "hold_payout":
+      await db.q("update jobs set payout_hold = true where id = $1", [b.job_id]);
+      await db.q("update payouts set status = 'held' where job_id = $1 and status = 'pending'", [b.job_id]);
+      await event(db, b.job_id, "payout_held", "ops", { by: who });
+      return { ok: true };
+    case "release_payout": {
+      await db.q("update jobs set payout_hold = false, status = case when status = 'disputed' then 'confirmed' else status end where id = $1", [b.job_id]);
+      const n = await M.releaseJobPayouts(b.job_id);
+      await event(db, b.job_id, "payout_released_by_ops", "ops", { by: who, payouts: n });
+      return { ok: true, released: n };
+    }
+    case "cancel_and_refund": {
+      const job = await db.one("select * from jobs where id = $1", [b.job_id]);
+      if (!job) fail(404, "not_found");
+      await M.refundJob(job.id);
+      await db.q(`update jobs set status = 'cancelled', cancelled_at = coalesce(cancelled_at, now()), cancelled_by = 'ops',
+        cancel_reason = coalesce(cancel_reason, 'Cancelled and refunded by WizzRepairs'), payout_hold = true where id = $1`, [job.id]);
+      await db.q("update offers set status = 'expired' where job_id = $1 and status = 'sent'", [job.id]);
+      await event(db, job.id, "refunded", "ops", { by: who }, { tradie_id: job.tradie_id });
+      await push.notify(job.customer_id, { title: "Your job was cancelled and refunded", body: "Any charge for this job has been refunded to your card.", url: "/app/" });
+      if (job.tradie_id) await push.notifyTradies(job.tradie_id, { title: "Job cancelled by WizzRepairs", body: `Job ${job.id} was cancelled. We'll be in touch.`, url: "/app/pro.html" });
+      return { ok: true };
+    }
+    default:
+      fail(400, "bad_action");
+  }
+}
+
+module.exports = { tick, exportSince, action };

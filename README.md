@@ -8,7 +8,7 @@ Plain HTML/CSS/JS, no build step. The marketing pages go into Webflow, and `app/
 
 - **Trades:** plumber, electrician, locksmith, glazier, roofer, flood and water extraction. One zone (Eastern Suburbs), 7am to 10pm.
 - **Offers:** the job is broadcast to tradies in range. Each has 2 minutes to send an offer with their arrival time. The customer sees up to 3 offers, ranked by arrival time, then rating.
-- **Pricing:** the call-out is tiered by arrival time: under 30 min $190, under 1 hr $150, under 2 hrs $120. A $6.99 booking fee is added. Tradetap keeps 30% of the call-out (TBC). Repair work is agreed and paid directly between the customer and the tradie; Tradetap isn't involved.
+- **Pricing:** the call-out is tiered by arrival time: under 30 min $190, under 1 hr $150, under 2 hrs $120. A $6.99 booking fee is added. Tradetap keeps 30% of the call-out (TBC). Extra work is quoted by the tradie in the app, approved and paid by the customer in the app, and WizzRepairs keeps the same share (production build, 22 Oct 2026).
 - **Accountability:** the tradie's licence number is attached to every offer. Arriving more than 10 minutes late forfeits the call-out payout.
 - **Tracking:** a status timeline (accepted, on their way, close by, arrived, completed) with in-app alerts. No GPS map and no SMS in the MVP.
 - **Completion:** the customer confirms the job is done, which releases the payout (1 to 3 business days). If they don't confirm within 20 business days, the account may be closed.
@@ -16,9 +16,9 @@ Plain HTML/CSS/JS, no build step. The marketing pages go into Webflow, and `app/
 - **Tradie onboarding:** a 4-step application (business, trades and area, licence and insurance, agreements). ABN and NSW licence are checked automatically on submit, then the tradie books a 15-minute call with your sales rep on an embedded Calendly calendar. No police check. Free for 12 months, then $99/month.
 - **Storms:** tradies get alerted when the Bureau of Meteorology (BOM) issues storm warnings, and can set the days they usually work.
 
-## Status
+## Status (22 Oct 2026)
 
-The Airtable base and 14 Make scenarios are built (inactive). See `docs/go-live.md` for IDs, what's still missing and the switch-on order.
+Production build done: Vercel functions + Neon Postgres + Google phone sign-in + Stripe Connect, with the Ops Google Sheet as a live mirror and ops console. **Setup steps: `docs/production-setup.md`.** Keep `live: false` in `config.js` until those are done and tested in Stripe test mode. The Airtable/Make notes in `docs/go-live.md` are historical.
 
 ## Files
 
@@ -29,7 +29,12 @@ terms.html, tradie-terms.html,          Customer terms, tradie agreement, privac
 assets/js/config.js                    Prices, tiers, rules, trades, zone, webhook URLs (edit here)
 assets/js/site.js                      Booking form, pricing table, apply form + live ABN/licence check
 app/index.html + app.js                Customer app: problem, details, offers, book, timeline, confirm
-app/pro.html + pro.js                  Tradie app: online, storm alert, offer with ETA, status buttons, payout
+app/pro.html + pro.js                  Tradie app (production): sign-in, apply, documents, payouts, online, offers, job, quotes, earnings
+app/pro-demo.html + pro-demo.js        Tradie app prototype (opens while live is false)
+app/lib/live.js, api-live.js, sw.js    Sign-in, API calls, push and Stripe for both apps (live mode)
+api/v1.js + api/_lib/*                 Production API (customer, tradie, money, ops sheet sync)
+api/stripe-webhook.js                  Stripe webhook (backup for bookings, quotes, payout accounts, disputes)
+db/schema.sql                          Production Postgres schema (Neon)
 app/lib/status.js                      Status keys, timeline and alert text (shared)
 app/lib/api.js                         Data layer. Simulated today; swap in Make/Airtable calls (marked LIVE)
 api/verify-tradie.js                   Vercel function: ABR ABN lookup + NSW Trades Register licence check

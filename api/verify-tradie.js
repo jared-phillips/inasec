@@ -83,3 +83,6 @@ module.exports = async (req, res) => {
   out.needs_review = !out.verified || (out.abn.name && out.licence.name && !out.abn.name.toLowerCase().includes(String(out.licence.name).split(" ").pop().toLowerCase()));
   res.status(200).json(out);
 };
+
+module.exports.checkAbn = checkAbn;
+module.exports.checkLicence = checkLicence;

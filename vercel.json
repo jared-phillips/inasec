@@ -1,13 +1,52 @@
 {
   "version": 2,
   "crons": [
-    { "path": "/api/cron/purge-ids", "schedule": "0 17 * * *" }
+    {
+      "path": "/api/cron/purge-ids",
+      "schedule": "0 17 * * *"
+    }
   ],
   "headers": [
-    { "source": "/admin/(.*)", "headers": [
-      { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-      { "key": "Cache-Control", "value": "no-store" },
-      { "key": "Referrer-Policy", "value": "no-referrer" }
-    ] }
-  ]
+    {
+      "source": "/admin/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
+      ]
+    },
+    {
+      "source": "/app/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/app/"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/v1/:path*",
+      "destination": "/api/v1"
+    }
+  ],
+  "functions": {
+    "api/**/*.js": {
+      "includeFiles": "assets/js/config.js"
+    }
+  }
 }

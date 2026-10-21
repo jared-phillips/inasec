@@ -7,8 +7,11 @@
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../assets/brand/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="app.css">
+<script src="../assets/js/config.js"></script>
+<script>if (!window.TT_CONFIG.live) location.replace("pro-demo.html" + location.hash);</script>
 </head>
 <body>
 <div class="shell" id="shell">
@@ -18,100 +21,217 @@
     <div><b id="toast-t"></b><span id="toast-b"></span></div>
   </div>
 
+  <!-- Loading -->
+  <section class="screen" data-screen="loading">
+    <div class="scroll" style="justify-content:center;align-items:center;text-align:center">
+      <div class="pulse small-pulse" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+      <p class="muted" id="load-msg">Loading</p>
+    </div>
+  </section>
+
+  <!-- Welcome / sign in -->
+  <section class="screen" data-screen="welcome" hidden>
+    <header class="bar"><span class="logo"><img class="mark" src="../assets/brand/wizzrepairs-mark.svg" alt="WizzRepairs" width="49" height="24">Pro</span></header>
+    <div class="scroll">
+      <div style="padding-top:12px;display:grid;gap:10px">
+        <h1>Paid emergency jobs, near you</h1>
+        <p class="muted">Go online when you have a gap. Send an offer with your arrival time. Get paid through the app. No lead fees, no bidding.</p>
+      </div>
+      <ul class="ticks">
+        <li>Keep 70% of every call-out and quote</li>
+        <li>Free for your first 12 months</li>
+        <li>Paid to your bank within days of each job</li>
+      </ul>
+    </div>
+    <div class="foot">
+      <button class="btn btn-primary" id="signin">Sign in or apply with your mobile</button>
+      <p class="small muted" style="text-align:center">Looking for a tradie? <a href="index.html">Open the customer app</a></p>
+    </div>
+  </section>
+
+  <!-- Apply -->
+  <section class="screen" data-screen="apply" hidden>
+    <header class="bar"><span class="bar-title">Apply to WizzRepairs</span><span class="stepcount" id="ap-step">1 of 4</span></header>
+    <div class="progress4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
+    <form class="scroll" id="ap-form" novalidate>
+      <div class="ap-panel" data-step="0">
+        <h2>Your business</h2>
+        <div class="row2"><label class="field"><span>First name</span><input class="input" name="first_name" autocomplete="given-name" required data-label="your first name"></label>
+          <label class="field"><span>Last name</span><input class="input" name="last_name" autocomplete="family-name" required data-label="your last name"></label></div>
+        <label class="field"><span>Email</span><input class="input" name="email" type="email" autocomplete="email" required data-label="your email"></label>
+        <label class="field"><span>Business name</span><input class="input" name="business_name" autocomplete="organization" required data-label="your business name"></label>
+        <label class="field"><span>ABN</span><input class="input" name="abn" inputmode="numeric" required data-label="your ABN"></label>
+        <label class="field"><span>Business type</span><select class="input" name="business_type" required data-label="your business type"><option value="">Choose one</option><option>Sole trader</option><option>Company</option><option>Partnership</option><option>Trust</option></select></label>
+        <div class="row2"><label class="field"><span>Years in business</span><select class="input" name="years_operating"><option>Less than 1</option><option>1 to 3</option><option selected>3 to 5</option><option>5 to 10</option><option>10+</option></select></label>
+          <label class="field"><span>Team size</span><select class="input" name="team_size" id="ap-team"><option>Just me</option><option>2 to 5</option><option>6 to 20</option><option>20+</option></select></label></div>
+        <label class="field"><span>Google Business Profile link <small>(optional)</small></span><input class="input" name="google_profile" inputmode="url" placeholder="Share link from Google Maps"><small>We show your Google rating to customers.</small></label>
+      </div>
+      <div class="ap-panel" data-step="1" hidden>
+        <h2>Trades and area</h2>
+        <div class="field"><span>Your trades</span><div class="chips" id="ap-trades"></div></div>
+        <div class="field"><span>Postcodes you'll cover</span><div class="chips" id="ap-postcodes"></div><small>All of the <span data-zone></span> is selected. Untick any you won't travel to.</small></div>
+        <div class="field"><span>Days you usually work <small>(for planning, you still choose by going online)</small></span><div class="days" id="ap-days"></div></div>
+        <label class="field"><span>Vehicle and rego <small>(shown to customers)</small></span><input class="input" name="vehicle" placeholder="White HiAce, ABC12D" required data-label="your vehicle"></label>
+      </div>
+      <div class="ap-panel" data-step="2" hidden>
+        <h2>Licence and insurance</h2>
+        <label class="field"><span>Licence type</span><select class="input" name="licence_type" required data-label="your licence type"><option value="">Choose one</option><option>Contractor</option><option>Qualified supervisor</option><option>Endorsed contractor</option></select></label>
+        <div class="row2"><label class="field"><span>NSW licence number</span><input class="input" name="licence_number" required data-label="your licence number"></label>
+          <label class="field"><span>Expiry</span><input class="input" name="licence_expiry" type="date" required data-label="your licence expiry"></label></div>
+        <div class="upload-row" data-kind="licence"><span><b>Copy of licence</b><small>Photo or PDF</small></span><label class="btn btn-secondary btn-sm">Upload<input type="file" accept="image/*,.pdf" hidden></label></div>
+        <label class="field"><span>Public liability insurer</span><input class="input" name="insurer" required data-label="your insurer"></label>
+        <div class="row2"><label class="field"><span>Cover</span><select class="input" name="insurance_cover" required data-label="your cover amount"><option value="">Choose</option><option>$5M</option><option>$10M</option><option>$20M</option><option>Other</option></select></label>
+          <label class="field"><span>Expiry</span><input class="input" name="insurance_expiry" type="date" required data-label="your insurance expiry"></label></div>
+        <div class="upload-row" data-kind="insurance"><span><b>Certificate of currency</b><small>Photo or PDF</small></span><label class="btn btn-secondary btn-sm">Upload<input type="file" accept="image/*,.pdf" hidden></label></div>
+        <div id="ap-wc" hidden style="display:grid;gap:16px">
+          <div class="row2"><label class="field"><span>Workers comp policy</span><input class="input" name="wc_policy"></label>
+            <label class="field"><span>Expiry</span><input class="input" name="wc_expiry" type="date"></label></div>
+        </div>
+        <div class="upload-row" data-kind="id"><span><b>Photo ID</b><small>Driver licence or passport. Deleted once we've checked it, within 30 days at most.</small></span><label class="btn btn-secondary btn-sm">Upload<input type="file" accept="image/*,.pdf" hidden></label></div>
+      </div>
+      <div class="ap-panel" data-step="3" hidden>
+        <h2>Agreement</h2>
+        <label class="field"><span>How did you hear about us?</span><select class="input" name="referral"><option value="">Choose one</option><option>Another tradie</option><option>Social media</option><option>Google</option><option>Trade supplier</option><option>We called you</option><option>Other</option></select></label>
+        <label class="toggle-row"><span>I'll arrive by the time I promise, show my licence on request, and treat every home with respect.</span><input type="checkbox" name="code_of_conduct" required data-label="the code of conduct"></label>
+        <label class="toggle-row"><span>Jobs and repair work for customers I meet through WizzRepairs are quoted and paid through WizzRepairs.</span><input type="checkbox" name="on_platform" required data-label="keeping payments on WizzRepairs"></label>
+        <label class="toggle-row"><span>I agree to the <a href="../tradie-terms.html" target="_blank" rel="noopener">tradie terms</a> and <a href="../privacy.html" target="_blank" rel="noopener">privacy policy</a>.</span><input type="checkbox" name="terms" required data-label="the tradie terms"></label>
+      </div>
+      <p class="danger" id="ap-err" role="alert"></p>
+    </form>
+    <div class="foot" style="grid-template-columns:1fr 2fr"><button class="btn btn-secondary" id="ap-back">Back</button><button class="btn btn-primary" id="ap-next">Continue</button></div>
+  </section>
+
+  <!-- Pending approval / setup -->
+  <section class="screen" data-screen="pending" hidden>
+    <header class="bar"><span class="logo"><img class="mark" src="../assets/brand/wizzrepairs-mark.svg" alt="WizzRepairs" width="49" height="24">Pro</span><button class="link" data-signout>Sign out</button></header>
+    <div class="scroll">
+      <div><h1 id="pd-h">Thanks, you're nearly there</h1><p class="muted" id="pd-sub" style="margin-top:6px">Finish these steps and you can start taking jobs.</p></div>
+      <ul class="checklist big" id="pd-list"></ul>
+      <div id="pd-actions" style="display:grid;gap:8px"></div>
+      <p class="small muted">Questions? Email <a data-mail></a>.</p>
+    </div>
+  </section>
+
   <!-- Home -->
-  <section class="screen" data-screen="home">
+  <section class="screen" data-screen="home" hidden>
     <header class="bar">
       <span class="logo"><img class="mark" src="../assets/brand/wizzrepairs-mark.svg" alt="WizzRepairs" width="49" height="24">Pro</span>
-      <span class="avatar" style="width:40px;height:40px;font-size:.9rem" aria-label="Sam Reyes">SR</span>
+      <span class="avatar sm" id="me-init">WR</span>
     </header>
     <div class="scroll">
       <button class="switch" id="online" aria-pressed="false">
         <span><b id="on-h">You're offline</b><small id="on-s">Go online to get jobs nearby</small></span><span class="knob"></span>
       </button>
+      <button class="banner" id="push-nudge" hidden style="border:0;text-align:left;cursor:pointer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span><b>Turn on job alerts</b>So new jobs reach you even when the app is closed.</span>
+      </button>
+      <div class="job-card" id="cur-job" hidden></div>
+      <div id="offers-box" hidden style="display:grid;gap:10px"><h3>New jobs</h3><div class="offer-list" id="offers"></div></div>
       <div class="waiting-row" id="searching" hidden>
         <div class="pulse small-pulse" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
-        <div><b>Looking for jobs within 12 km</b><p class="small muted">Keep this open. You'll get an alert.</p></div>
+        <div><b>Looking for jobs</b><p class="small muted">Keep your phone handy. You'll get an alert.</p></div>
       </div>
-      <div class="banner" id="storm">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 10h-1.3A7 7 0 1 0 9 17h9a4 4 0 0 0 0-8z"/><path d="m13 12-3 5h4l-3 5"/></svg>
-        <div style="display:grid;gap:8px"><span><b>Storm warning for Sydney tonight</b>Expect more urgent jobs from 6pm. Want to be online?</span><button class="btn btn-secondary btn-sm" id="storm-yes" style="width:auto;justify-self:start;background:var(--paper)">Add 6pm to 10pm to my plan</button></div>
-      </div>
-      <div class="stats3"><div><b id="st-earn">$0</b><span>Today</span></div><div><b id="st-jobs">0</b><span>Jobs</span></div><div><b>100%</b><span>On time</span></div></div>
-      <div>
-        <h3 style="margin-bottom:4px">Waiting on customers</h3>
-        <div class="lines">
-          <div class="line"><span>Blocked drain<small>Thu, Randwick. Customer hasn't confirmed yet.</small></span><span class="amt">$105.00</span></div>
-        </div>
-      </div>
-      <div style="display:grid;gap:10px">
-        <h3>When you usually work</h3>
-        <div class="days" role="group" aria-label="Days">
-          <label><input type="checkbox" checked>M</label><label><input type="checkbox" checked>T</label><label><input type="checkbox" checked>W</label><label><input type="checkbox" checked>T</label><label><input type="checkbox" checked>F</label><label><input type="checkbox">S</label><label><input type="checkbox">S</label>
-        </div>
-        <p class="small muted">We use this to plan cover. You still choose by going online.</p>
-      </div>
-      <p class="small muted" style="text-align:center"><a href="index.html">Open the customer app</a></p>
+      <div id="sent-box" hidden><h3 style="margin-bottom:4px">Offers you've sent</h3><div class="lines" id="sent"></div></div>
+      <div class="stats3"><div><b id="st-today">$0</b><span>Today</span></div><div><b id="st-pending">$0</b><span>On the way</span></div><div><b id="st-ontime">100%</b><span>On time</span></div></div>
+      <div id="wait-box" hidden><h3 style="margin-bottom:4px">Waiting on customers</h3><div class="lines" id="waiting"></div></div>
     </div>
+    <nav class="tabbar" aria-label="Main"><button data-tab="home" aria-current="page">Jobs</button><button data-tab="earnings">Earnings</button><button data-tab="profile">Profile</button></nav>
   </section>
 
   <!-- Offer -->
   <section class="screen" data-screen="offer" hidden>
     <div class="scroll" style="padding-top:calc(20px + env(safe-area-inset-top, 0px))">
-      <div class="eta-row"><div><p class="muted">New job nearby</p><h2 style="margin-top:4px">Burst pipe</h2></div><span class="cd" id="cd"><span id="cd-n">2:00</span></span></div>
-      <p class="muted">Coogee, 3.1 km away. "Water coming from under the kitchen sink." 1 photo.</p>
-      <div class="field"><span>How soon can you be there?</span>
-        <div class="eta-pick" id="eta-pick"></div>
-      </div>
+      <div class="eta-row"><div><p class="muted" id="of-trade">New job nearby</p><h2 style="margin-top:4px" id="of-issue">Burst pipe</h2></div><span class="cd" id="cd"><span id="cd-n">2:00</span></span></div>
+      <p class="muted" id="of-where"></p>
+      <p id="of-desc" class="quote-desc"></p>
+      <div class="field"><span>How soon can you be there?</span><div class="eta-pick" id="eta-pick"></div></div>
       <div class="lines" id="earn"></div>
-      <label class="field"><span>Your licence number</span><input class="input" id="lic" value="312447C" autocomplete="off"><small>Saved from your profile. Recorded against this job.</small></label>
-      <p class="small muted">If you arrive more than <span data-grace>10</span> minutes after your time, that call-out isn't paid unless the delay was outside your control.</p>
+      <p class="small muted">Your licence number is attached to the offer. If you arrive more than <span data-grace>10</span> minutes after your time, the call-out isn't paid to you.</p>
     </div>
-    <div class="foot" style="grid-template-columns:1fr 2fr">
-      <button class="btn btn-secondary" id="pass">Pass</button>
-      <button class="btn btn-primary" id="send-offer">Send offer</button>
-    </div>
-  </section>
-
-  <!-- Waiting for customer -->
-  <section class="screen" data-screen="sent" hidden>
-    <div class="scroll" style="justify-content:center;text-align:center;align-items:center">
-      <div class="pulse" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
-      <h2>Offer sent</h2>
-      <p class="muted" id="sent-sub">Jane is choosing from up to 3 offers.</p>
-      <button class="link" id="withdraw">Withdraw offer</button>
-    </div>
+    <div class="foot" style="grid-template-columns:1fr 2fr"><button class="btn btn-secondary" id="pass">Pass</button><button class="btn btn-primary" id="send-offer">Send offer</button></div>
   </section>
 
   <!-- Active job -->
   <section class="screen" data-screen="job" hidden>
-    <header class="bar"><span class="bar-title">Current job</span><span class="pill" id="job-pill">TT</span></header>
+    <header class="bar"><button class="icon-btn" data-home aria-label="Back to jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button><span class="bar-title">Current job</span><span class="pill" id="job-pill">WR</span></header>
     <div class="scroll">
-      <div class="steps-mini" id="steps"><span data-k="on_way">On way</span><span data-k="close_by">Close</span><span data-k="arrived">Arrived</span><span data-k="completed">Done</span></div>
-      <div><h2>12 Arden St, Coogee</h2><p class="muted" style="margin-top:4px">Jane. Side gate, friendly dog.</p></div>
-      <div class="arrive" id="j-arrive"><span>Arrive by</span><b id="j-by">3:12pm</b></div>
-      <div class="actions2"><button class="btn btn-secondary btn-sm" data-msg="nav">Directions</button><button class="btn btn-secondary btn-sm" data-msg="chat">Message Jane</button></div>
+      <div class="steps-mini" id="j-steps"><span>On way</span><span>Close</span><span>Arrived</span><span>Done</span></div>
+      <div><h2 id="j-addr"></h2><p class="muted" style="margin-top:4px" id="j-who"></p></div>
+      <p id="j-desc" class="quote-desc"></p>
+      <div class="arrive" id="j-arrive"><span>Arrive by</span><b id="j-by"></b></div>
+      <div class="actions2"><a class="btn btn-secondary btn-sm" id="j-nav" target="_blank" rel="noopener">Directions</a><a class="btn btn-secondary btn-sm" id="j-call">Call</a></div>
+      <div class="note" id="j-quote" hidden></div>
       <p id="j-status" class="muted" aria-live="polite"></p>
       <button class="btn btn-primary big-action" id="primary">On my way</button>
-      <button class="link" id="cant">I can't make it</button>
+      <button class="btn btn-secondary" id="quote-btn" hidden>Quote extra work</button>
       <button class="link" id="no-access" hidden>Can't get in</button>
+      <button class="link" id="cant">I can't make it</button>
     </div>
   </section>
 
-  <!-- Payout -->
-  <section class="screen" data-screen="payout" hidden>
-    <header class="bar"><span class="bar-title">Job done</span><span class="pill" id="pay-id">TT</span></header>
+  <!-- Quote builder -->
+  <section class="screen" data-screen="quote" hidden>
+    <header class="bar"><button class="icon-btn" data-to="job" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button><span class="bar-title">Quote extra work</span><span></span></header>
     <div class="scroll">
-      <div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span id="ontime">You arrived on time.</span></div>
-      <div class="lines" id="pay-lines"></div>
-      <p class="small muted" id="pay-when">Paid 1 to 3 business days after Jane confirms the job is done.</p>
-      <div style="display:grid;gap:8px;justify-items:center"><h3>Rate Jane</h3><div class="stars" id="rate"></div></div>
+      <p class="muted">The customer approves and pays in the app before you start. The call-out is already paid.</p>
+      <div id="q-items" style="display:grid;gap:8px"></div>
+      <button class="btn btn-secondary btn-sm" id="q-add" style="width:auto;justify-self:start">Add a line</button>
+      <label class="field"><span>Note for the customer <small>(optional)</small></span><textarea class="input" id="q-note" placeholder="What you'll do and how long it takes"></textarea></label>
+      <div class="lines" id="q-sum"></div>
     </div>
-    <div class="foot"><button class="btn btn-primary" id="back-online">Go back online</button></div>
+    <div class="foot"><button class="btn btn-primary" id="q-send">Send quote</button></div>
+  </section>
+
+  <!-- Done -->
+  <section class="screen" data-screen="done" hidden>
+    <header class="bar"><span class="bar-title">Job done</span><span class="pill" id="d-id">WR</span></header>
+    <div class="scroll">
+      <div class="note" id="d-ontime"></div>
+      <div class="lines" id="d-lines"></div>
+      <p class="small muted" id="d-when"></p>
+      <div style="display:grid;gap:8px;justify-items:center"><h3 id="d-rate-h">Rate the customer</h3><div class="stars" id="rate"></div></div>
+    </div>
+    <div class="foot"><button class="btn btn-primary" id="d-back">Back to jobs</button></div>
+  </section>
+
+  <!-- Earnings -->
+  <section class="screen" data-screen="earnings" hidden>
+    <header class="bar"><span class="bar-title">Earnings</span><span></span></header>
+    <div class="scroll">
+      <div class="stats3"><div><b id="e-week">$0</b><span>Last 7 days</span></div><div><b id="e-month">$0</b><span>This month</span></div><div><b id="e-pending">$0</b><span>On the way</span></div></div>
+      <p class="small muted" id="e-note"></p>
+      <div class="lines" id="e-list"></div>
+      <button class="btn btn-secondary" id="e-dash">Bank details and payout history</button>
+    </div>
+    <nav class="tabbar" aria-label="Main"><button data-tab="home">Jobs</button><button data-tab="earnings" aria-current="page">Earnings</button><button data-tab="profile">Profile</button></nav>
+  </section>
+
+  <!-- Profile -->
+  <section class="screen" data-screen="profile" hidden>
+    <header class="bar"><span class="bar-title">Profile</span><button class="link" data-signout>Sign out</button></header>
+    <div class="scroll">
+      <div class="pro"><div class="avatar" id="p-init">WR</div><div><div class="pro-name" id="p-name"></div><div class="pro-meta" id="p-meta"></div></div><div></div></div>
+      <div class="lines" id="p-facts"></div>
+      <div class="field"><span>Trades</span><div class="chips" id="p-trades"></div></div>
+      <div class="field"><span>Postcodes you cover</span><div class="chips" id="p-postcodes"></div></div>
+      <div class="field"><span>Days you usually work</span><div class="days" id="p-days"></div></div>
+      <label class="field"><span>Vehicle and rego</span><input class="input" id="p-vehicle"></label>
+      <label class="field"><span>Email</span><input class="input" id="p-email" type="email"></label>
+      <div class="row2"><label class="field"><span>Licence expiry</span><input class="input" id="p-licexp" type="date"></label>
+        <label class="field"><span>Insurance expiry</span><input class="input" id="p-insexp" type="date"></label></div>
+      <div class="upload-row" data-kind="licence"><span><b>New licence copy</b><small>When you renew</small></span><label class="btn btn-secondary btn-sm">Upload<input type="file" accept="image/*,.pdf" hidden></label></div>
+      <div class="upload-row" data-kind="insurance"><span><b>New certificate of currency</b><small>When you renew</small></span><label class="btn btn-secondary btn-sm">Upload<input type="file" accept="image/*,.pdf" hidden></label></div>
+      <button class="btn btn-primary" id="p-save">Save changes</button>
+      <label class="toggle-row"><span><b>Job alerts</b><small id="p-push-s">Notifications on this phone</small></span><input type="checkbox" id="p-push"></label>
+      <p class="small muted">Need to change your name, ABN or licence number? Email <a data-mail></a>.</p>
+    </div>
+    <nav class="tabbar" aria-label="Main"><button data-tab="home">Jobs</button><button data-tab="earnings">Earnings</button><button data-tab="profile" aria-current="page">Profile</button></nav>
   </section>
 </div>
 
-<script src="../assets/js/config.js"></script>
 <script src="lib/status.js"></script>
+<script src="lib/live.js"></script>
 <script src="pro.js"></script>
 </body>
 </html>

@@ -1,0 +1,142 @@
+/*
+  Click-through of both apps, end to end, in a simulated browser (jsdom) against the real API and a real Postgres.
+  Tradie applies -> ops approves in the sheet -> payouts -> online. Customer books -> tradie offers -> customer pays the hold ->
+  tradie arrives, quotes -> customer approves -> tradie completes -> customer confirms -> tradie sees the payout.
+*/
+const test = require("node:test");
+const assert = require("node:assert");
+const { makeDb, fakeStripe, client } = require("./helpers/harness");
+const { openApp } = require("./helpers/ui");
+
+process.env.WR_IGNORE_HOURS = "1";
+process.env.OPS_SHARED_SECRET = "x".repeat(40);
+const OPS = "x".repeat(40);
+
+test("customer and tradie apps work together end to end", { timeout: 90000 }, async () => {
+  const pool = await makeDb();
+  const db = require("../api/_lib/db"); db.setPool(pool);
+  require("../api/_lib/auth").setVerifier(async (t) => { const [, sub, phone] = t.split(":"); return { sub, phone_number: phone }; });
+  const S = fakeStripe(); require("../api/_lib/pay").setStripe(S);
+  const api = client(require("../api/v1"));
+
+  // ---------- tradie applies in the app
+  const T = await openApp("app/pro.html", { api, S, phone: "+61400000010", uid: "tr1" });
+  await T.until(() => T.screen() === "welcome", "welcome");
+  T.click("#signin");
+  await T.until(() => T.screen() === "apply", "apply form");
+  const f = (n, v) => T.type(T.$(`#ap-form [name="${n}"]`), v);
+  f("first_name", "Sam"); f("last_name", "Reyes"); f("email", "sam@example.com"); f("business_name", "Sam Plumbing"); f("abn", "51 824 753 556"); f("business_type", "Sole trader");
+  T.click("#ap-next");
+  await T.until(() => !T.$('.ap-panel[data-step="1"]').hidden, "step 2");
+  T.click(T.$('#ap-trades input[value="plumber"]')); f("vehicle", "White HiAce, CXY82K");
+  T.click("#ap-next");
+  await T.until(() => !T.$('.ap-panel[data-step="2"]').hidden, "step 3");
+  f("licence_type", "Contractor"); f("licence_number", "312447C"); f("licence_expiry", "2027-06-30"); f("insurer", "QBE"); f("insurance_cover", "$10M"); f("insurance_expiry", "2027-03-01");
+  T.click("#ap-next");
+  assert.match(T.$("#ap-err").textContent, /Upload/, "documents required");
+  for (const kind of ["licence", "insurance", "id"]) {
+    const inp = T.$(`.ap-panel .upload-row[data-kind="${kind}"] input`);
+    Object.defineProperty(inp, "files", { value: [new T.w.File(["x"], kind + ".jpg", { type: "image/jpeg" })] });
+    inp.dispatchEvent(new T.w.Event("change", { bubbles: true }));
+  }
+  await T.until(() => T.d.querySelectorAll(".ap-panel .upload-row.done").length === 3, "uploads");
+  T.click("#ap-next");
+  await T.until(() => !T.$('.ap-panel[data-step="3"]').hidden, "step 4");
+  ["code_of_conduct", "on_platform", "terms"].forEach((n) => T.click(T.$(`#ap-form [name="${n}"]`)));
+  T.click("#ap-next");
+  await T.until(() => T.screen() === "pending", "pending checklist");
+  assert.match(T.$("#pd-list").textContent, /Documents uploaded/);
+  const tr = await db.one("select * from tradies");
+  assert.deepStrictEqual(tr.docs_received.sort(), ["id", "insurance", "licence"]);
+  assert.deepStrictEqual(tr.postcodes, [], "whole zone selected = no postcode limit");
+
+  // ---------- ops approves in the sheet, tradie sets up payouts
+  await api("POST", "ops/action", { action: "tradie_status", tradie_id: tr.id, status: "active" }, OPS);
+  T.click("#pd-refresh");
+  await T.until(() => T.$("#pd-payouts"), "payouts button");
+  T.click("#pd-payouts");
+  await T.until(() => S.accountsCreated || Object.keys(S.accounts).some((k) => k.startsWith("acct_")), "stripe account");
+  const acct = (await db.one("select stripe_account_id from tradies")).stripe_account_id;
+  S.accounts[acct].payouts_enabled = true;
+  T.click("#pd-refresh");
+  await T.until(() => T.screen() === "home", "tradie home");
+  T.click("#online");
+  await T.until(() => T.$("#online").getAttribute("aria-pressed") === "true", "online");
+
+  // ---------- customer books
+  const Cu = await openApp("app/index.html", { api, S, phone: "+61400000001", uid: "c1" });
+  await Cu.until(() => Cu.screen() === "home" && Cu.$("#tiles [data-trade]"), "customer home");
+  Cu.click('#tiles [data-trade="plumber"]');
+  await Cu.until(() => Cu.screen() === "issue", "issue");
+  Cu.click('[data-next="details"]');
+  Cu.type("#addr", "12 Arden St, Coogee NSW 2034"); Cu.type("#access", "Side gate"); Cu.type("#name", "Jane"); Cu.type("#mobile", "0400000001");
+  Cu.click("#send");
+  await Cu.until(() => Cu.screen() === "offers", "waiting for offers");
+
+  // ---------- tradie offers
+  await T.until(() => T.$("#offers [data-offer]"), "job offer on tradie home");
+  T.click(T.$("#offers [data-offer]"));
+  await T.until(() => T.screen() === "offer", "offer screen");
+  assert.match(T.$("#earn").textContent, /You get\$133\.00/, "30 min is the top tier: $190 less 30%");
+  T.click(T.$('#eta-pick input[value="45"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
+  assert.match(T.$("#earn").textContent, /You get\$105\.00/, "45 min: $150 less 30%");
+  T.click(T.$('#eta-pick input[value="20"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
+  T.click("#send-offer");
+  await T.until(() => T.screen() === "home" && !T.$("#sent-box").hidden, "offer sent");
+
+  // ---------- customer chooses and pays
+  await Cu.until(() => Cu.$("#offer-list [data-choose]"), "offer card");
+  assert.match(Cu.$("#offer-list").textContent, /\$196\.99/, "total incl. booking fee");
+  Cu.click(Cu.$("#offer-list [data-choose]"));
+  await Cu.until(() => Cu.screen() === "pay" && !Cu.$("#book").disabled, "pay screen ready");
+  assert.match(Cu.$("#pay-element").textContent, /card form/);
+  Cu.click("#book");
+  await Cu.until(() => Cu.screen() === "track", "tracking");
+
+  // ---------- tradie runs the job
+  await T.until(() => T.screen() === "job", "tradie jumps to the job");
+  assert.strictEqual(T.$("#j-addr").textContent, "12 Arden St, Coogee NSW 2034");
+  assert.strictEqual(T.$("#j-call").getAttribute("href"), "tel:+61400000001");
+  T.click("#primary"); // on my way
+  await Cu.until(() => /on the way/.test(Cu.$("#t-h").textContent), "customer sees on the way");
+  await T.until(() => T.$("#primary").textContent === "I've arrived" && !T.$("#primary").disabled, "arrive button");
+  T.click("#primary");
+  await T.until(() => !T.$("#quote-btn").hidden, "quote button");
+  T.click("#quote-btn");
+  await T.until(() => T.screen() === "quote", "quote builder");
+  const lines = T.d.querySelectorAll("#q-items .qline");
+  T.type(lines[0].querySelectorAll("input")[1], "150"); T.type(lines[1].querySelectorAll("input")[1], "40");
+  assert.match(T.$("#q-sum").textContent, /Customer pays\$190\.00/);
+  T.click("#q-send");
+  await T.until(() => T.screen() === "job" && !T.$("#j-quote").hidden, "quote sent");
+  assert.ok(T.$("#primary").disabled, "can't complete while quote is waiting");
+
+  // ---------- customer approves the quote
+  await Cu.until(() => Cu.screen() === "quote", "customer quote screen");
+  assert.match(Cu.$("#q-lines").textContent, /Total\$190\.00/);
+  Cu.click("#q-approve");
+  await Cu.until(() => Cu.screen() === "track", "back to tracking after paying");
+
+  // ---------- tradie completes
+  await T.until(() => /paid/.test(T.$("#j-quote").textContent) && !T.$("#primary").disabled, "quote paid on tradie side");
+  T.click("#primary");
+  await T.until(() => T.screen() === "done", "done screen");
+  assert.match(T.$("#d-lines").textContent, /You get\$266\.00/, "133 + 133 (190 less 30%)");
+
+  // ---------- customer confirms
+  await Cu.until(() => Cu.screen() === "confirm", "confirm screen");
+  assert.match(Cu.$("#receipt").textContent, /Charged\$386\.99/, "196.99 + 190");
+  Cu.click(Cu.$('#stars [data-s="5"]'));
+  Cu.click("#confirm");
+  await Cu.until(() => Cu.screen() === "final", "final");
+
+  // ---------- tradie sees the money
+  T.click("#d-back");
+  T.click(T.$('[data-screen="home"] [data-tab="earnings"]'));
+  await T.until(() => T.screen() === "earnings" && /Paid/.test(T.$("#e-list").textContent), "earnings list");
+  assert.strictEqual(S.transfers.reduce((s, t) => s + t.amount, 0), 26600);
+
+  const errs = T.errors.concat(Cu.errors).filter((e) => !/Could not load|navigation|not implemented/i.test(e));
+  assert.deepStrictEqual(errs, [], "no script errors");
+  T.close(); Cu.close(); await pool.end();
+});

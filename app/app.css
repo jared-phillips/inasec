@@ -249,3 +249,45 @@ textarea.input { min-height: 88px; resize: vertical; }
 .cancel-box { display: grid; gap: 10px; padding: 16px; border-radius: var(--r-sm); background: var(--ground); }
 .cancel-box b { font-size: 1.05rem; }
 .offer-price b { font-size: 1.35rem; }
+
+/* ---------- Production tradie app ---------- */
+.avatar.sm { width: 40px; height: 40px; font-size: .9rem; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 36px; }
+.ticks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.ticks li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; font-weight: 500; }
+.ticks li::before { content: ""; width: 20px; height: 20px; border-radius: 50%; background: var(--go) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='m6 12 4 4 8-8'/%3E%3C/svg%3E") center/14px no-repeat; margin-top: 2px; }
+.progress4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 0 20px; }
+.progress4 i { height: 4px; border-radius: 2px; background: var(--line); }
+.progress4 i.on { background: var(--action); }
+.ap-panel { display: grid; gap: 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips label { padding: 9px 12px; border-radius: 999px; background: var(--ground); font-size: .9rem; font-weight: 500; cursor: pointer; border: 2px solid transparent; }
+.chips input { position: absolute; opacity: 0; pointer-events: none; }
+.chips label:has(input:checked) { border-color: var(--action); background: var(--paper); }
+.upload-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--ground); }
+.upload-row b { display: block; font-weight: 600; }
+.upload-row small { display: block; color: var(--muted); font-size: .84rem; }
+.upload-row .btn { width: auto; flex: none; background: var(--paper); }
+.upload-row.done small { color: var(--go); font-weight: 600; }
+.checklist.big li { font-size: 1rem; align-items: start; }
+.checklist.big li small { display: block; color: var(--muted); font-size: .86rem; }
+.checklist li.warn i { border-color: var(--warn); }
+.tabbar { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); background: var(--paper); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.tabbar button { border: 0; background: none; padding: 14px 4px 12px; font-weight: 600; font-size: .9rem; color: var(--muted); cursor: pointer; }
+.tabbar button[aria-current="page"] { color: var(--action); box-shadow: inset 0 3px 0 var(--action); }
+.job-card { display: grid; gap: 8px; padding: 16px; border-radius: var(--r); background: var(--navy); color: #fff; cursor: pointer; border: 0; text-align: left; }
+.job-card small { color: #c9d3e6; }
+.job-card b { font-size: 1.2rem; }
+.offer-row { display: grid; gap: 6px; padding: 14px 16px; border-radius: var(--r); border: 1.5px solid var(--ink); background: var(--paper); cursor: pointer; text-align: left; animation: in .35s ease; }
+.offer-row .top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.offer-row b { font-size: 1.05rem; }
+.offer-row .cdown { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--action); }
+.quote-desc:empty { display: none; }
+.quote-desc { background: var(--ground); border-radius: var(--r-sm); padding: 12px 14px; font-size: .95rem; }
+.qline { display: grid; grid-template-columns: minmax(0, 1fr) 104px 40px; gap: 6px; align-items: center; }
+.qline .icon-btn { width: 40px; height: 40px; background: transparent; color: var(--muted); }
+.pay-el { padding: 4px 0; min-height: 60px; }
+.status-tag { font-size: .78rem; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--ground); white-space: nowrap; }
+.status-tag.ok { background: var(--go-soft); color: var(--go); }
+.status-tag.bad { background: var(--warn-soft); color: var(--warn); }

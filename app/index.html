@@ -67,7 +67,7 @@
       </div>
       <label class="field"><span>How do they get in?</span><input class="input" id="access" placeholder="Unit number, gate code, pets" value="Side gate, friendly dog"></label>
       <label class="field"><span>First name</span><input class="input" id="name" autocomplete="given-name" value="Jane"></label>
-      <label class="field"><span>Mobile</span><input class="input" id="mobile" type="tel" autocomplete="tel" value="0400 000 000"><small>Only shared with the tradie you choose, through a private number.</small></label>
+      <label class="field"><span>Mobile</span><input class="input" id="mobile" type="tel" autocomplete="tel" value="0400 000 000"><small>Only shared with the tradie you book.</small></label>
       <label class="toggle-row"><span><b>Turn on alerts</b><small>So you know when offers arrive and when they're close.</small></span><input type="checkbox" id="alerts" checked></label>
     </div>
     <div class="foot"><button class="btn btn-primary" id="send">Get offers</button><p class="small muted" style="text-align:center">You'll see prices before you pay anything. By continuing you agree to our <a href="../terms.html" target="_blank" rel="noopener">terms</a> and <a href="../privacy.html" target="_blank" rel="noopener">privacy policy</a>.</p></div>
@@ -101,8 +101,9 @@
         <div class="line total"><span>Total</span><span class="amt" id="pay-total">$196.99</span></div>
       </div>
       <div class="note" id="pay-cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="pay-cancel-t">Free to cancel until your tradie sets off.</span></div>
-      <div class="pay-opt"><span>Apple Pay</span><span>Change</span></div>
-      <p class="small muted" id="pay-note">We hold this on your card and charge it when Sam arrives. Any repair work is agreed and paid directly with Sam.</p>
+      <div class="pay-opt" id="pay-demo"><span>Apple Pay</span><span>Change</span></div>
+      <div id="pay-element" class="pay-el" hidden></div>
+      <p class="small muted" id="pay-note">We hold this on your card and charge it when Sam arrives. If Sam quotes extra work, you approve and pay for it in the app.</p>
     </div>
     <div class="foot"><button class="btn btn-primary" id="book">Book Sam</button></div>
   </section>
@@ -129,6 +130,21 @@
         <p class="small" id="cx-why"></p>
         <div class="actions2"><button class="btn btn-secondary btn-sm" id="cx-keep">Keep booking</button><button class="btn btn-primary btn-sm" id="cx-go">Cancel job</button></div>
       </div>
+    </div>
+  </section>
+
+  <!-- Quote from the tradie (live) -->
+  <section class="screen" data-screen="quote" hidden>
+    <header class="bar"><span class="bar-title">Quote for extra work</span><span class="pill" id="q-id">WR</span></header>
+    <div class="scroll">
+      <div><h2 id="q-h">Sam has sent a quote</h2><p class="muted" style="margin-top:6px">Only charged if you approve. Your call-out is already paid.</p></div>
+      <div class="lines" id="q-lines"></div>
+      <p class="quote-desc" id="q-note"></p>
+      <p class="small muted">We'll charge the card you booked with. Talk to your tradie first if anything isn't clear.</p>
+    </div>
+    <div class="foot">
+      <button class="btn btn-primary" id="q-approve">Approve and pay</button>
+      <button class="btn btn-secondary" id="q-decline">Decline</button>
     </div>
   </section>
 
@@ -169,6 +185,8 @@
 <script src="../assets/js/config.js"></script>
 <script src="lib/status.js"></script>
 <script src="lib/api.js"></script>
+<script src="lib/live.js"></script>
+<script src="lib/api-live.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

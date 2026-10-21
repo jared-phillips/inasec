@@ -11,6 +11,14 @@
  * Then Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone) and put the
  * /exec URL in the site's config.js (appsScriptUrl).
  *
+ * Production (22 Oct 2026): the apps run on Vercel + Neon Postgres. Put the API URL in Config > app_api_url and
+ * the shared secret in Script properties > OPS_SHARED_SECRET, then re-run "3. Install automations". From then on:
+ *  - every minute, syncFromApp() copies every change (tradies, jobs, offers, quotes, payments, payouts) into the tabs
+ *    and emails ops about anything that needs a person (new applications, no offers, problems, failed payouts);
+ *  - edits ops make here go back to the app: Tradies.status (approve/suspend), notes, Google rating,
+ *    and the Jobs.ops_action dropdown (hold_payout, release_payout, cancel_and_refund);
+ *  - the old web endpoints for jobs and applications are switched off so nothing is recorded twice.
+ *
  * Rules kept here:
  *  - No documents or ID numbers ever reach this script. Payload keys that look like files are dropped.
  *  - Prices are worked out here from the Config tab, never taken from the browser.
@@ -37,8 +45,12 @@ const LISTS = {
   job_status: ['requested', 'offers', 'booked', 'on_way', 'close_by', 'arrived', 'completed', 'confirmed',
     'cancelled', 'no_offers', 'handed_back', 'disputed', 'no_access'],
   when: ['now', 'today', 'schedule'],
-  payout_status: ['waiting_confirmation', 'scheduled', 'paid', 'forfeited'],
-  offer_status: ['sent', 'chosen', 'not_chosen', 'withdrawn', 'expired'],
+  payout_status: ['waiting_confirmation', 'scheduled', 'paid', 'forfeited', 'held', 'failed'],
+  offer_status: ['sent', 'chosen', 'not_chosen', 'withdrawn', 'expired', 'handed_back'],
+  ops_action: ['hold_payout', 'release_payout', 'cancel_and_refund'],
+  quote_status: ['sent', 'approved', 'declined', 'paid', 'failed', 'withdrawn'],
+  payment_status: ['pending', 'held', 'captured', 'cancelled', 'failed', 'refunded'],
+  payout_state: ['pending', 'held', 'released', 'forfeited', 'failed', 'reversed'],
   request_type: ['Complaint', 'Cancellation fee dispute', 'Privacy: access', 'Privacy: correction',
     'Privacy: deletion', 'Privacy: marketing opt-out', 'Privacy: complaint', 'Other'],
   request_status: ['open', 'acknowledged', 'waiting on customer', 'closed'],
@@ -59,6 +71,7 @@ const SCHEMA = {
       ['code_of_conduct', 'b'], ['on_platform', 'b'], ['terms', 'b'], ['verified', 'b'],
       ['needs_review', 'b'], ['onboarding_call', 'dt'], ['onboarding_rep', 't'], ['online', 'b'], ['stripe_account_id', 't'],
       ['saas_free_until', 'd'], ['google_place_id', 't'], ['google_rating', 'n'], ['google_count', 'n'], ['referral', 't'],
+      ['postcodes', 't'], ['payouts_enabled', 'b'], ['approved_at', 'dt'], ['app_rating', 'n'], ['last_seen_at', 'dt'],
       ['docs_ref', 't'], ['docs_received', 't'], ['id_check', 't', 'id_check'], ['id_checked_at', 'dt'], ['id_checked_by', 't'],
       ['id_deleted_at', 'dt'], ['id_check_note', 't'], ['privacy_flag', 't'], ['last_chased_at', 'dt'], ['notes', 't']],
     fx: ['jobs_done', 'wizz_rating', 'late_count', 'licence_expiring_soon', 'insurance_expiring_soon', 'check_id_link']
@@ -71,7 +84,9 @@ const SCHEMA = {
       ['booking_fee', 'cur'], ['arrive_by', 'dt'], ['booked_at', 'dt'], ['arrived_at', 'dt'], ['completed_at', 'dt'],
       ['confirmed_at', 'dt'], ['cancelled_at', 'dt'], ['cancel_fee', 'cur'], ['cancel_reason', 't'],
       ['stripe_payment_intent', 't'], ['rating', 'n'], ['review', 't'], ['tradie_rating_of_customer', 'n'], ['problem', 't'],
-      ['payout_status', 't', 'payout_status'], ['photos_ref', 't'], ['job_token_hash', 't'], ['last_chased_at', 'dt'], ['notes', 't']],
+      ['payout_status', 't', 'payout_status'], ['payout_hold', 'b'], ['quote_total', 'cur'], ['quote_status', 't', 'quote_status'],
+      ['handed_back_by', 't'], ['ops_action', 't', 'ops_action'],
+      ['photos_ref', 't'], ['job_token_hash', 't'], ['last_chased_at', 'dt'], ['notes', 't']],
     fx: ['customer_total', 'late', 'wizz_share', 'tradie_payout', 'confirm_overdue']
   },
   Offers: {
@@ -79,6 +94,22 @@ const SCHEMA = {
     cols: [['offer_ref', 't'], ['sent_at', 'dt'], ['job_id', 't'], ['tradie_id', 't'], ['eta_min', 'n'], ['call_out', 'cur'],
       ['licence_number', 't'], ['status', 't', 'offer_status'], ['notes', 't']],
     fx: ['tradie_name']
+  },
+  Quotes: {
+    key: 'quote_id',
+    cols: [['quote_id', 't'], ['sent_at', 'dt'], ['job_id', 't'], ['tradie_id', 't'], ['items', 't'], ['total', 'cur'],
+      ['status', 't', 'quote_status'], ['decided_at', 'dt'], ['note', 't']], fx: []
+  },
+  Payments: {
+    key: 'payment_id',
+    cols: [['payment_id', 't'], ['created_at', 'dt'], ['job_id', 't'], ['kind', 't'], ['amount', 'cur'], ['captured', 'cur'],
+      ['refunded', 'cur'], ['status', 't', 'payment_status'], ['stripe_payment_intent', 't']], fx: []
+  },
+  Payouts: {
+    key: 'payout_id',
+    cols: [['payout_id', 't'], ['created_at', 'dt'], ['tradie_id', 't'], ['job_id', 't'], ['kind', 't'], ['gross', 'cur'],
+      ['platform_fee', 'cur'], ['amount', 'cur'], ['status', 't', 'payout_state'], ['release_after', 'dt'], ['released_at', 'dt'],
+      ['stripe_transfer_id', 't'], ['note', 't']], fx: []
   },
   Waitlist: {
     key: 'created',
@@ -138,6 +169,7 @@ const CONFIG_DEFAULTS = [
   ['storm_keywords', 'Severe Thunderstorm,Flood,Damaging Winds', ''],
   ['site_url', 'https://wizzrepairs.com.au', ''],
   ['admin_url', 'https://wizzrepairs.com.au/admin/', 'ID check screen on Vercel. Used by the check_id_link column.'],
+  ['app_api_url', '', 'Production API, e.g. https://wizzrepairs.com.au/api/v1. When set: this sheet mirrors the app every minute, ops edits go back to the app, and the old web endpoints are off.'],
   ['intake_paused', false, 'TRUE = the web endpoint turns away new job requests (use in an outage)'],
   ['require_job_token', false, 'TRUE once the customer app sends job_token with status and confirm events'],
   ['complaint_form_url', '', 'Filled by Create the forms'],
@@ -156,6 +188,8 @@ function onOpen() {
     .addItem('Run daily jobs now', 'dailyJobs')
     .addItem('Run privacy monitor now', 'privacyMonitorManual')
     .addItem('Sync onboarding bookings now', 'syncOnboardingBookings')
+    .addItem('Sync from the app now', 'syncFromApp')
+    .addItem('Re-sync everything from the app', 'resyncAllFromApp')
     .addToUi();
 }
 
@@ -384,6 +418,8 @@ function buildReadme_(sh) {
     ['Tradies: one row per application or tradie. Key: tradie_id.', ''],
     ['Jobs: one row per customer request. Key: job_id. tradie_id points at the Tradies tab.', ''],
     ['Offers: one row per tradie offer on a job.', ''],
+    ['Quotes, Payments, Payouts: on-site quotes, card payments and tradie payouts, copied from the app every minute.', ''],
+    ['Working from this sheet: change Tradies > status to approve (active) or pause (suspended) a tradie. Use Jobs > ops_action to hold or release a payout, or cancel and refund a job. Notes save back to the app.', ''],
     ['Waitlist: people outside the launch zone.', ''],
     ['Requests: complaints, cancellation-fee disputes and privacy requests. The public forms write here.', ''],
     ['Incidents: possible data breaches and safety incidents. The internal form writes here.', ''],
@@ -556,6 +592,7 @@ function table_(rows) {
 function doGet(e) {
   const q = (e && e.parameter) || {};
   if (!q.job_id) return json_({ ok: true, service: 'WizzRepairs ops', time: new Date().toISOString() });
+  if (appMode_()) return json_({ ok: false, error: 'use_app' });
   try {
     if (!rateOk_({ event: 'jobRead', job_id: q.job_id })) return json_({ ok: false, error: 'rate_limited' });
     const job = find_('Jobs', 'job_id', q.job_id);
@@ -587,6 +624,7 @@ function doPost(e) {
     if (p._hp) return json_({ ok: true }); // honeypot field filled: a bot. Pretend it worked.
     const h = HANDLERS[p.event];
     if (!h) return json_({ ok: false, error: 'unknown_event' });
+    if (appMode_() && p.event !== 'serverAction' && p.event !== 'onboardingBooked') return json_({ ok: false, error: 'use_app', why: 'Jobs and applications now go through the WizzRepairs app.' });
     if (!rateOk_(p)) return json_({ ok: false, error: 'rate_limited' });
     const out = withLock_(() => h(p)) || {};
     return json_(Object.assign({ ok: true }, out));
@@ -913,6 +951,7 @@ function parseDate_(v) {
 function every5Minutes() { withLock_(noOffersCheck_); }
 
 function noOffersCheck_() {
+  if (appMode_()) return; // the app closes stale requests itself (ops/tick) and alerts through syncFromApp
   const limit = Number(cfg_('no_tradie_min')) * 60000, now = Date.now();
   const offers = rows_('Offers');
   rows_('Jobs').filter(j => (j.status === 'requested' || j.status === 'offers') && now - new Date(j.requested_at).getTime() > limit)
@@ -983,7 +1022,7 @@ function daysSince_(d) { return d ? (Date.now() - new Date(d).getTime()) / 86400
 
 function chaseOnboarding_() {
   const book = cfg_('booking_page_url');
-  rows_('Tradies').filter(t => t.status === 'applied' && !t.onboarding_call).forEach(t => {
+  rows_('Tradies').filter(t => (t.status === 'applied' || t.status === 'verifying') && !t.onboarding_call).forEach(t => {
     const age = daysSince_(t.applied_at);
     if (age >= 2 && age < 7 && daysSince_(t.last_chased_at) >= 3 && book) {
       mail_(t.email, 'Book your WizzRepairs onboarding call', ['Hi ' + (t.first_name || 'there') + ',',
@@ -1107,6 +1146,168 @@ function periodicReminders_(d) {
     'Log each one on the Evidence log tab when it\'s done.']);
 }
 
+
+// ---------------------------------------------------------------- app sync (production back end)
+// The app (Vercel + Neon) is the source of truth. This sheet is its mirror and the ops console.
+function appMode_() { return !!String(cfg_('app_api_url') || '').trim(); }
+
+function appCall_(method, path, body) {
+  const secret = PropertiesService.getScriptProperties().getProperty('OPS_SHARED_SECRET');
+  if (!secret) throw new Error('Script property OPS_SHARED_SECRET is missing');
+  const url = String(cfg_('app_api_url')).trim().replace(/\/$/, '') + '/' + path;
+  const r = UrlFetchApp.fetch(url, { method: method, contentType: 'application/json', payload: body ? JSON.stringify(body) : undefined,
+    headers: { Authorization: 'Bearer ' + secret }, muteHttpExceptions: true, followRedirects: true });
+  let j = {};
+  try { j = JSON.parse(r.getContentText()); } catch (e) { /* not JSON */ }
+  if (r.getResponseCode() !== 200) throw new Error(j.message || j.error || ('HTTP ' + r.getResponseCode()));
+  return j;
+}
+
+function syncFromApp() {
+  if (!appMode_()) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;
+  const props = PropertiesService.getScriptProperties();
+  try {
+    HDR_CACHE = {}; CFG = null;
+    let since = props.getProperty('APP_SYNC_CURSOR') || '';
+    for (let page = 0; page < 5; page++) {
+      const out = appCall_('get', 'ops/export?since=' + encodeURIComponent(since));
+      Object.keys(out.tables || {}).forEach(tab => { if (SCHEMA[tab] && out.tables[tab].length) upsertRows_(tab, out.tables[tab]); });
+      (out.alerts || []).forEach(alertOps_);
+      since = out.cursor || since;
+      props.setProperty('APP_SYNC_CURSOR', since);
+      if (!out.more) break;
+    }
+    props.setProperty('APP_SYNC_OK_AT', new Date().toISOString());
+    props.deleteProperty('APP_SYNC_FAILS');
+  } catch (e) {
+    const fails = Number(props.getProperty('APP_SYNC_FAILS') || 0) + 1;
+    props.setProperty('APP_SYNC_FAILS', String(fails));
+    log_('error', 'syncFromApp', e.message);
+    if (fails === 10) ops_('The Ops sheet can\'t reach the app', ['syncFromApp has failed 10 times in a row: ' + e.message,
+      'Check Config > app_api_url, the OPS_SHARED_SECRET script property (same value as in Vercel), and that the site is up.']);
+  } finally {
+    SpreadsheetApp.flush();
+    lock.releaseLock();
+  }
+}
+
+function resyncAllFromApp() {
+  PropertiesService.getScriptProperties().deleteProperty('APP_SYNC_CURSOR');
+  syncFromApp();
+  toast_('Re-synced from the app.');
+}
+
+function keyOf_(v) {
+  if (v instanceof Date) return v.toISOString();
+  const s = String(v === null || v === undefined ? '' : v).trim();
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) { const d = new Date(s); if (!isNaN(d.getTime())) return d.toISOString(); }
+  return s;
+}
+
+function toCell_(v, kind) {
+  if (v === null || v === undefined || v === '') return '';
+  if (kind === 'dt' || kind === 'd') { const d = new Date(v); return isNaN(d.getTime()) ? '' : d; }
+  if (kind === 'b') return v === true || v === 'true' || v === 1;
+  if (kind === 'n' || kind === 'cur') { const n = Number(v); return isNaN(n) ? '' : n; }
+  return clean_(v);
+}
+
+// Insert or update rows by the tab's key. Only input columns are written; formula columns and
+// sheet-only columns (id_check, onboarding_call, privacy_flag...) keep what's there.
+function upsertRows_(tab, rows) {
+  const sh = sheet_(tab), h = headers_(tab), w = inputWidth_(tab), spec = SCHEMA[tab];
+  const kinds = {};
+  spec.cols.forEach(c => { kinds[c[0]] = c[1]; });
+  const last = nextRow_(sh) - 1;
+  const data = last >= 2 ? sh.getRange(2, 1, last - 1, w).getValues() : [];
+  const keyCol = h[spec.key] - 1, index = {};
+  data.forEach((r, i) => { const k = keyOf_(r[keyCol]); if (k) index[k] = i; });
+  let lo = Infinity, hi = -1;
+  rows.forEach(obj => {
+    const k = keyOf_(obj[spec.key]);
+    if (!k) return;
+    let i = index[k];
+    if (i === undefined) { i = data.length; data.push(new Array(w).fill('')); index[k] = i; }
+    Object.keys(obj).forEach(name => { const c = h[name]; if (c && c <= w) data[i][c - 1] = toCell_(obj[name], kinds[name]); });
+    lo = Math.min(lo, i); hi = Math.max(hi, i);
+  });
+  if (hi < 0) return;
+  if (data.length + 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), data.length + 500 - sh.getMaxRows());
+  sh.getRange(2 + lo, 1, hi - lo + 1, w).setValues(data.slice(lo, hi + 1));
+}
+
+const ALERT_TITLES = {
+  tradie_applied: 'New tradie application', tradie_docs: 'Tradie uploaded documents',
+  no_tradie_online: 'URGENT: job request and no tradie online', no_offers: 'No offers: call the customer',
+  handed_back: 'A tradie handed a job back', no_access: 'Tradie at the door and can\'t get in', no_access_complete: 'Job finished as no-access',
+  problem_reported: 'Customer reported a problem (payout held)', payout_failed: 'Payout to a tradie failed', bank_dispute: 'Bank dispute (chargeback) opened'
+};
+
+function alertOps_(a) {
+  const title = ALERT_TITLES[a.kind];
+  if (!title) return;
+  const cache = CacheService.getScriptCache(), k = 'al:' + sha_(a.kind + '|' + a.job_id + '|' + a.tradie_id + '|' + a.at).slice(0, 40);
+  if (cache.get(k)) return;
+  cache.put(k, '1', 21600);
+  const rows = [['When', fmtDate_(new Date(a.at))]];
+  if (a.job_id) {
+    const j = find_('Jobs', 'job_id', a.job_id);
+    rows.push(['Job', a.job_id]);
+    if (j) rows.push(['Customer', j.customer_name], ['Mobile', j.customer_mobile], ['Trade', j.trade], ['Issue', j.issue], ['Address', j.address]);
+  }
+  if (a.tradie_id) {
+    const t = find_('Tradies', 'tradie_id', a.tradie_id);
+    rows.push(['Tradie', a.tradie_id]);
+    if (t) rows.push(['Tradie name', (t.first_name || '') + ' ' + (t.last_name || '') + ', ' + (t.business_name || '')], ['Tradie mobile', t.mobile]);
+  }
+  Object.keys(a.detail || {}).forEach(key => rows.push([key, typeof a.detail[key] === 'object' ? JSON.stringify(a.detail[key]) : a.detail[key]]));
+  ops_(title + (a.job_id ? ' (' + a.job_id + ')' : ''), [table_(rows)]);
+}
+
+// Edits ops make in the sheet go back to the app (installable onEdit trigger, created by installTriggers).
+function onOpsEdit(e) {
+  if (!e || !e.range || !appMode_()) return;
+  const r = e.range, sh = r.getSheet(), tab = sh.getName();
+  if (['Tradies', 'Jobs'].indexOf(tab) === -1 || r.getNumRows() !== 1 || r.getNumColumns() !== 1 || r.getRow() < 2) return;
+  HDR_CACHE = {};
+  const h = headers_(tab), col = r.getColumn(), name = Object.keys(h).find(n => h[n] === col), row = r.getRow();
+  const cell = k => sh.getRange(row, h[k]).getValue();
+  let body = null;
+  if (tab === 'Tradies') {
+    const id = cell('tradie_id');
+    if (!id) return;
+    if (name === 'status') body = { action: 'tradie_status', tradie_id: id, status: String(e.value || '') };
+    if (name === 'notes') body = { action: 'tradie_notes', tradie_id: id, notes: String(r.getValue() || '') };
+    if (name === 'google_rating' || name === 'google_count') body = { action: 'tradie_google', tradie_id: id, google_rating: cell('google_rating'), google_count: cell('google_count') };
+  } else {
+    const id = cell('job_id');
+    if (!id) return;
+    if (name === 'notes') body = { action: 'job_notes', job_id: id, notes: String(r.getValue() || '') };
+    if (name === 'ops_action' && e.value) {
+      if (e.value === 'cancel_and_refund') {
+        const ui = SpreadsheetApp.getUi();
+        if (ui.alert('Cancel job ' + id + ' and refund the customer in full?', ui.ButtonSet.YES_NO) !== ui.Button.YES) { r.clearContent(); return; }
+      }
+      body = { action: String(e.value), job_id: id };
+    }
+  }
+  if (!body) return;
+  body.by = Session.getActiveUser().getEmail() || 'ops';
+  try {
+    appCall_('post', 'ops/action', body);
+    log_('info', 'onOpsEdit', JSON.stringify(body).slice(0, 400));
+    toast_('Saved to the app: ' + body.action.replace(/_/g, ' '));
+    if (name === 'ops_action') { r.setNote('Done ' + fmtDate_(new Date()) + ' by ' + body.by + ': ' + body.action); r.clearContent(); }
+  } catch (err) {
+    log_('error', 'onOpsEdit', err.message + ' ' + JSON.stringify(body).slice(0, 300));
+    toast_('Not saved to the app: ' + err.message);
+    r.setNote('Not saved to the app (' + fmtDate_(new Date()) + '): ' + err.message);
+    if (name !== 'notes') r.setValue(e.oldValue === undefined ? '' : e.oldValue);
+  }
+}
+
 // ---------------------------------------------------------------- triggers
 function installTriggers() {
   const keep = ['onComplaintForm', 'onPrivacyForm', 'onIncidentForm'];
@@ -1115,6 +1316,8 @@ function installTriggers() {
   ScriptApp.newTrigger('syncOnboardingBookings').timeBased().everyMinutes(15).create();
   ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
   ScriptApp.newTrigger('dailyJobs').timeBased().everyDays(1).atHour(7).inTimezone(TZ).create();
+  ScriptApp.newTrigger('syncFromApp').timeBased().everyMinutes(1).create();
+  ScriptApp.newTrigger('onOpsEdit').forSpreadsheet(SpreadsheetApp.getActive()).onEdit().create();
   log_('info', 'installTriggers', 'Scheduled jobs installed');
   toast_('Automations on. Next: WizzRepairs > 4. Run self-test.');
 }

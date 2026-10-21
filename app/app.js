@@ -30,6 +30,7 @@
   };
   var STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>';
 
+  var LIVE = api.mode === "live";
   var state = { trade: "plumber", issue: null, photos: [], jobId: null, history: [], stars: 0, job: null, chosen: null, alerts: true };
   var unwatch = null, seen = {};
 
@@ -48,7 +49,7 @@
     var cur = current();
     if (cur && cur !== name && !(opts && opts.replace)) state.history.push(cur);
     $$(".screen").forEach(function (s) { s.hidden = s.getAttribute("data-screen") !== name; });
-    $("#demo").hidden = ["offers", "track"].indexOf(name) === -1;
+    $("#demo").hidden = LIVE || ["offers", "track"].indexOf(name) === -1;
     $("#hb").hidden = name !== "track";
     var sc = $('[data-screen="' + name + '"] .scroll'); if (sc) sc.scrollTop = 0;
   }
@@ -103,7 +104,8 @@
   $("#join-waitlist").addEventListener("click", function () {
     var payload = { postcode: postcode(), trade: state.trade, mobile: $("#mobile").value };
     var url = C.endpoints.waitlist;
-    if (url) window.TT_send(url, Object.assign({ event: "waitlist" }, payload)).catch(function () {}); else console.info("[WizzRepairs demo] waitlist", payload);
+    if (LIVE) api.waitlist(payload).catch(function () {});
+    else if (url) window.TT_send(url, Object.assign({ event: "waitlist" }, payload)).catch(function () {}); else console.info("[WizzRepairs demo] waitlist", payload);
     this.textContent = "You're on the waitlist"; this.disabled = true;
   });
   $("#alerts").addEventListener("change", function () {
@@ -121,7 +123,13 @@
       trade: state.trade, issue: state.issue, description: $("#desc").value, photos: state.photos,
       when: ($('input[name="when"]:checked') || {}).value, address: $("#addr").value, access: $("#access").value,
       postcode: postcode(), name: $("#name").value, mobile: $("#mobile").value, alerts: state.alerts
-    }).then(function (job) { b.disabled = false; watch(job.id); go("offers"); });
+    }).then(function (job) {
+      b.disabled = false; watch(job.id); go("offers");
+      if (LIVE && state.alerts) api.enableAlerts();
+    }).catch(function (e) {
+      b.disabled = false;
+      if (e.code !== "cancelled") toast(e.code === "outside_zone" ? "Not in your area yet" : e.code === "closed" ? "We're closed right now" : "Request not sent", e.message);
+    });
   });
   function watch(id) { if (unwatch) unwatch(); state.jobId = id; unwatch = api.watchJob(id, render); }
 
@@ -130,7 +138,9 @@
     state.job = job;
     var st = job.status;
     if (st === "requested" || st === "offers") renderOffers(job);
-    if (["booked", "on_way", "close_by", "arrived"].indexOf(st) > -1) renderTrack(job);
+    if (st === "arrived" && job.quote && (job.quote.status === "sent" || job.quote.status === "failed")) renderQuote(job);
+    else if (["booked", "on_way", "close_by", "arrived"].indexOf(st) > -1) renderTrack(job);
+    if (st === "disputed") toFinal("We're looking into it", "Thanks for telling us. We've held the payment and will contact you shortly.");
     if (st === "completed") toConfirm(job);
     if (st === "cancelled" && job.cancel_fee) toFinal("Job cancelled", "We've charged the " + money(job.cancel_fee) + " cancellation fee instead of the call-out. Most of it goes to " + job.tradie.name + " for their travel time.");
     else if (st === "cancelled" || st === "no_offers") toFinal(S.customer[st].h, S.customer[st].sub, st === "no_offers");
@@ -138,16 +148,16 @@
   }
 
   function offerCard(o, i, list) {
-    var topRated = list.reduce(function (a, b) { return b.google > a.google ? b : a; }, list[0]);
+    var topRated = list.reduce(function (a, b) { return (b.google || 0) > (a.google || 0) ? b : a; }, list[0]);
     var tags = [];
     if (i === 0) tags.push('<span class="tag go">Fastest</span>');
-    if (o === topRated && list.length > 1) tags.push('<span class="tag">Top rated on Google</span>');
+    if (o === topRated && list.length > 1 && o.google) tags.push('<span class="tag">Top rated on Google</span>');
     return '<article class="offer-card' + (i === 0 ? " first" : "") + '">' +
       '<div class="offer-top"><div class="offer-eta"><b>' + o.eta_min + ' min</b><span>Arrives by ' + time(Date.now() + o.eta_min * 60000) + '</span></div>' +
       '<div class="offer-price"><b>' + money(window.TT_total(o.call_out)) + '</b><span>total</span><span>incl. ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
       (tags.length ? '<div class="tagline">' + tags.join("") + "</div>" : "") +
       '<div class="who-row"><div class="avatar">' + o.initials + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Licence ' + o.licence + ", " + esc(o.vehicle) + "</div></div></div>" +
-      '<div class="ratings"><div><b>' + STAR + o.rating + '</b><span>WizzRepairs, ' + o.jobs + ' jobs</span></div><div><b>' + STAR + o.google + '</b><span>Google, ' + o.googleCount + " reviews</span></div></div>" +
+      '<div class="ratings"><div><b>' + (o.rating ? STAR + o.rating : "New") + '</b><span>WizzRepairs, ' + o.jobs + ' jobs</span></div><div><b>' + (o.google ? STAR + o.google : "–") + '</b><span>Google' + (o.google ? ", " + o.googleCount + " reviews" : "") + "</span></div></div>" +
       '<button class="btn btn-primary" data-choose="' + o.offer_id + '">Choose ' + esc(o.name) + "</button></article>";
   }
   function renderOffers(job) {
@@ -172,11 +182,22 @@
     $("#pay-total").textContent = money(window.TT_total(o.call_out));
     var cx = C.cancellation;
     $("#pay-cancel-t").textContent = "Free to cancel until " + o.name + " sets off, in the first " + cx.freeMin + " minutes, or if they're more than " + C.rules.lateGraceMin + " minutes late. After that it's " + money(cx.fee) + ".";
-    $("#pay-note").textContent = "We hold " + money(window.TT_total(o.call_out)) + " on your card and charge it when " + o.name + " arrives. Any repair work is agreed and paid directly with " + o.name + ".";
+    $("#pay-note").textContent = "We hold " + money(window.TT_total(o.call_out)) + " on your card and charge it when " + o.name + " arrives. If " + o.name + " quotes extra work, you approve and pay for it in the app.";
     $("#book").textContent = "Book " + o.name + " for " + money(window.TT_total(o.call_out));
     go("pay");
+    if (LIVE) {
+      var el = $("#pay-element"); $("#pay-demo").hidden = true; el.hidden = false; el.innerHTML = '<p class="small muted">Loading secure card form</p>';
+      $("#book").disabled = true;
+      api.prepareBooking(state.jobId, o.offer_id, el).then(function () { $("#book").disabled = false; })
+        .catch(function (e) { el.innerHTML = ""; toast("Can't book right now", e.message); go("offers", { replace: true }); });
+    }
   });
-  $("#book").addEventListener("click", function () { api.chooseOffer(state.jobId, state.chosen.offer_id); });
+  $("#book").addEventListener("click", function () {
+    var b = this, label = b.textContent;
+    if (LIVE) { b.disabled = true; b.textContent = "Booking"; }
+    Promise.resolve(api.chooseOffer(state.jobId, state.chosen.offer_id)).catch(function (e) { toast("Not booked", e.message); })
+      .then(function () { b.disabled = false; b.textContent = label; });
+  });
 
   function renderTrack(job) {
     if (current() !== "track") go("track", { replace: true });
@@ -199,6 +220,25 @@
     if (st !== "booked") alertOnce(st, job);
   }
 
+  // ---------- quote (live) ----------
+  function renderQuote(job) {
+    var q = job.quote, t = job.tradie;
+    if (current() !== "quote") { go("quote", { replace: true }); alertOnce("quote:" + q.id, job); }
+    $("#q-id").textContent = job.id;
+    $("#q-h").textContent = q.status === "failed" ? "Your card was declined for this quote" : t.name + " has quoted for extra work";
+    $("#q-lines").innerHTML = q.items.map(function (i) { return '<div class="line"><span>' + esc(i.desc) + '</span><span class="amt">' + money(i.amount) + "</span></div>"; }).join("") +
+      '<div class="line total"><span>Total</span><span class="amt">' + money(q.total) + "</span></div>";
+    $("#q-note").textContent = q.note || "";
+    $("#q-approve").textContent = (q.status === "failed" ? "Try again: pay " : "Approve and pay ") + money(q.total);
+  }
+  function decide(approve, btn) {
+    var q = state.job.quote, label = btn.textContent; btn.disabled = true; btn.textContent = approve ? "Paying" : "Declining";
+    api.decideQuote(state.jobId, q.id, approve).then(function () { toast(approve ? "Approved and paid" : "Quote declined", approve ? state.job.tradie.name + " can go ahead." : state.job.tradie.name + " has been told."); go("track", { replace: true }); renderTrack(state.job); })
+      .catch(function (e) { toast("That didn't go through", e.message); }).then(function () { btn.disabled = false; btn.textContent = label; });
+  }
+  $("#q-approve").addEventListener("click", function () { decide(true, this); });
+  $("#q-decline").addEventListener("click", function () { decide(false, this); });
+
   // ---------- confirm ----------
   function toConfirm(job) {
     if (current() === "confirm") return;
@@ -210,7 +250,8 @@
     $("#receipt").innerHTML =
       '<div class="line"><span>Call-out<small>' + t.tier + "</small></span><span class=\"amt\">" + money(job.call_out) + "</span></div>" +
       '<div class="line"><span>Booking fee</span><span class="amt">' + money(job.booking_fee) + "</span></div>" +
-      '<div class="line total"><span>Charged</span><span class="amt">' + money(window.TT_total(job.call_out)) + "</span></div>";
+      (job.paid && job.paid.quote ? '<div class="line"><span>Extra work</span><span class="amt">' + money(job.paid.quote) + "</span></div>" : "") +
+      '<div class="line total"><span>Charged</span><span class="amt">' + money(window.TT_total(job.call_out) + ((job.paid && job.paid.quote) || 0)) + "</span></div>";
     $("#problem-box").hidden = true; $("#not-done").hidden = false;
     go("confirm", { replace: true });
   }
@@ -219,10 +260,10 @@
     var b = e.target.closest("[data-s]"); if (!b) return; state.stars = +b.getAttribute("data-s");
     $$("#stars button").forEach(function (x) { x.classList.toggle("on", +x.getAttribute("data-s") <= state.stars); });
   });
-  $("#confirm").addEventListener("click", function () { api.confirmJob(state.jobId, state.stars, $("#review").value); });
+  $("#confirm").addEventListener("click", function () { Promise.resolve(api.confirmJob(state.jobId, state.stars, $("#review").value)).catch(function (e) { toast("Not sent", e.message); }); });
   $("#not-done").addEventListener("click", function () { $("#problem-box").hidden = false; this.hidden = true; $("#problem").focus(); });
   $("#send-problem").addEventListener("click", function () {
-    api.reportProblem(state.jobId, $("#problem").value);
+    Promise.resolve(api.reportProblem(state.jobId, $("#problem").value)).catch(function (e) { toast("Not sent", e.message); });
     toast("Sent to WizzRepairs", "We'll contact you and hold the payment until it's sorted.");
     $("#problem-box").hidden = true;
   });
@@ -242,7 +283,7 @@
   });
 
   // ---------- misc ----------
-  $("#cancel-req").addEventListener("click", function () { api.cancelJob(state.jobId); });
+  $("#cancel-req").addEventListener("click", function () { Promise.resolve(api.cancelJob(state.jobId)).catch(function (e) { toast("Not cancelled", e.message); }); });
   // Cancelling a booked job: state the fee (or that it's free) before anything is charged.
   $("#cancel-job").addEventListener("click", function () {
     var t = window.TT_cancelTerms(state.job);
@@ -255,12 +296,13 @@
     $("#cancel-box").scrollIntoView({ behavior: "smooth", block: "center" });
   });
   $("#cx-keep").addEventListener("click", function () { $("#cancel-box").hidden = true; $("#cancel-job").hidden = false; });
-  $("#cx-go").addEventListener("click", function () { $("#cancel-box").hidden = true; api.cancelJob(state.jobId, state.cancelFee || 0); });
+  $("#cx-go").addEventListener("click", function () { $("#cancel-box").hidden = true; Promise.resolve(api.cancelJob(state.jobId, state.cancelFee || 0)).catch(function (e) { toast("Not cancelled", e.message); }); });
   $("#ff").addEventListener("click", function () { api.fastForward(state.jobId); });
   $("#hb").addEventListener("click", function () { api.handBack(state.jobId); });
   document.addEventListener("click", function (e) {
     var a = e.target.closest("[data-act]"); if (!a) return;
     var t = (state.job && state.job.tradie) || {};
+    if (LIVE && t.phone) { location.href = (a.getAttribute("data-act") === "msg" ? "sms:" : "tel:") + t.phone; return; }
     if (a.getAttribute("data-act") === "msg") toast("Message " + t.name, "Your number stays private."); else toast("Calling " + t.name, "Your number stays private.");
   });
 
@@ -276,5 +318,10 @@
     api.seed("plumber", target).then(function (id) { watch(id); });
   }
   window.addEventListener("hashchange", route);
-  route();
+  if (LIVE) {
+    // Real bookings: no example values, and pick up a job already in progress on this phone.
+    ["#addr", "#access", "#name", "#mobile"].forEach(function (s) { $(s).value = ""; });
+    $("#cancel-box").hidden = true;
+    api.ready().then(function () { return api.current(); }).then(function (job) { if (job) { watch(job.id); } else route(); }).catch(function () { route(); });
+  } else route();
 })();

@@ -1,0 +1,158 @@
+# Going live: production setup
+
+*Written 22 October 2026 with the production build of both apps.*
+
+The apps are built and tested. What's left is creating the accounts and keys, which only you can do. Do the steps in order. Use Stripe **test mode** for everything until step 9.
+
+## How it fits together
+
+```
+Customer app (app/index.html)  ─┐
+Tradie app   (app/pro.html)    ─┼─>  Vercel: api/v1.js  ──>  Neon Postgres (source of truth)
+Marketing pages                ─┘         │   │   │
+                                          │   │   └─> Stripe (card holds, quote payments, payouts to tradies)
+                                          │   └─────> Google Identity Platform (SMS sign-in)
+                                          └─────────> Web push (job alerts)
+Ops Google Sheet  <── every minute ── /api/v1/ops/export   (rows + alerts emailed to ops@)
+                  ── your edits ────> /api/v1/ops/action   (approve/suspend tradies, hold/release payouts, refunds, notes)
+```
+
+You run the business from the **WizzRepairs Ops** sheet. You shouldn't need to open Neon, Vercel or Stripe day to day.
+
+## Monthly cost at pilot scale
+
+| Service | Plan | Cost |
+|---|---|---|
+| Vercel | **Pro** (Hobby doesn't allow commercial use) | US$20 |
+| Neon Postgres | Free (1 GB, never pauses) | $0 |
+| Google Identity Platform | First 10 SMS a day free, then $0.02 per SMS (AU) | ~$5 |
+| Stripe | 1.75% + 30c per domestic card, no monthly fee. Connect Express payouts | per transaction |
+| Supabase Storage (tradie documents) | Free | $0 |
+| Google Workspace | Already paid | $0 |
+
+## 1. Install and test locally (5 minutes)
+
+```
+cd tradetap-web
+npm install
+npm test        # 33 tests: prices, cancellation, privacy, API, sheet sync and an app click-through
+```
+
+## 2. Database: Neon through Vercel (10 minutes)
+
+1. Vercel > your project > **Storage** > Create > **Neon** (Marketplace). Region: **Sydney (ap-southeast-2)**.
+2. That adds `DATABASE_URL` to the project's environment variables automatically.
+3. Neon console > SQL editor > paste `db/schema.sql` > Run. (Or `DATABASE_URL=... npm run db:migrate` from your laptop.)
+
+## 3. SMS sign-in: Google Identity Platform (20 minutes)
+
+1. console.firebase.google.com > Add project > name it `wizzrepairs`. Use hello@wizzrepairs.com.
+2. Upgrade the project to the pay-as-you-go (Blaze) plan. SMS sign-in needs billing on. Set a budget alert at $20.
+3. Authentication > Sign-in method > **Phone** > Enable.
+4. Authentication > Settings > **SMS region policy** > Allow only **Australia**. This blocks SMS fraud from overseas numbers.
+5. Authentication > Settings > **Authorised domains** > add `wizzrepairs.com.au`, `wizzrepairs.com` and your `*.vercel.app` domain.
+6. Project settings > General > Your apps > **Web app** > Register. Copy `apiKey`, `authDomain` and `projectId` into Vercel (step 6). These are public keys; it's fine that the browser sees them.
+7. For testing without real texts: Authentication > Sign-in method > Phone > **Phone numbers for testing** > add `+61 400 000 001` with code `123456`.
+
+## 4. Payments: Stripe Connect (30 minutes, plus Stripe's review)
+
+1. dashboard.stripe.com > create the WizzRepairs account (Australia). Until the Pty Ltd is registered, Stripe accepts a sole trader, but switch to the company before taking real money.
+2. **Connect** > Get started > **Platform or marketplace** > account type **Express**. Platform profile: you collect payments and pay out sellers ("separate charges and transfers").
+3. Connect > Settings > Branding: logo, colour `#174BFF`, name WizzRepairs.
+4. Developers > API keys: copy the **publishable** and **secret** keys (test mode first).
+5. Developers > Webhooks > add **two** endpoints, both to `https://wizzrepairs.com.au/api/stripe-webhook`:
+   - Events on **your account**: `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `charge.dispute.created`.
+   - Events on **connected accounts**: `account.updated`.
+   Copy both signing secrets and put them in `STRIPE_WEBHOOK_SECRET` separated by a comma.
+6. Settings > Payment methods: turn on Cards, Apple Pay and Google Pay. Register the domain for Apple Pay.
+7. If Stripe rejects tradie accounts that only ask for `transfers`, add `card_payments` to `capabilities` in `api/_lib/tradie.js` (`stripeOnboard`). Australian Express accounts normally accept transfers only.
+
+## 5. Push notifications (2 minutes)
+
+```
+npm run vapid
+```
+Copy the public and private keys into Vercel (step 6). On iPhone, tradies must **Add to Home Screen** for alerts to work. The app reminds them.
+
+## 6. Vercel environment variables
+
+Vercel > Project > Settings > Environment Variables (Production and Preview):
+
+| Name | Value |
+|---|---|
+| `DATABASE_URL` | added by the Neon integration |
+| `FIREBASE_PROJECT_ID` | from step 3 |
+| `FIREBASE_API_KEY` | from step 3 |
+| `FIREBASE_AUTH_DOMAIN` | from step 3 (usually `<project>.firebaseapp.com`) |
+| `STRIPE_SECRET_KEY` | `sk_test_...` then `sk_live_...` |
+| `STRIPE_PUBLISHABLE_KEY` | `pk_test_...` then `pk_live_...` |
+| `STRIPE_WEBHOOK_SECRET` | `whsec_...,whsec_...` (both endpoints) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | from step 5 |
+| `VAPID_SUBJECT` | `mailto:ops@wizzrepairs.com` |
+| `APP_URL` | `https://wizzrepairs.com.au` |
+| `OPS_SHARED_SECRET` | 40+ random characters. The **same** value goes in Apps Script (step 7) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DOCS_BUCKET` | private document storage (already designed, see `api/_lib/docs.js`) |
+| `ABR_GUID`, `NSW_API_KEY`, `NSW_API_SECRET` | ABN and licence checks. Without them, every application is marked "needs review" |
+| `ADMIN_TOKEN`, `CRON_SECRET` | ID check screen and the daily ID purge (unchanged) |
+
+Then deploy (`git push` triggers it).
+
+## 7. Ops sheet sync (10 minutes)
+
+1. Open **WizzRepairs Ops** > Extensions > Apps Script. Replace everything in `Code.gs` with `ops/apps-script/Code.gs` from the repo. Save.
+2. Project settings > Script properties: make sure `OPS_SHARED_SECRET` matches Vercel exactly.
+3. Back in the sheet: WizzRepairs menu > **1. Set up or repair the sheet**. This adds the new columns (postcodes, payouts_enabled, quote_total, ops_action...) and the **Quotes**, **Payments** and **Payouts** tabs. Nothing you've typed is lost.
+4. Config tab: set `app_api_url` to `https://wizzrepairs.com.au/api/v1`.
+5. WizzRepairs menu > **3. Install automations** (adds the 1-minute sync and the edit trigger). Approve the permissions prompt.
+6. WizzRepairs menu > **Sync from the app now**. The Log tab shows any error.
+
+How you work from the sheet:
+
+| To do this | Do this in the sheet |
+|---|---|
+| Approve a tradie after their call | Tradies > `status` > **active** (starts their 12 free months) |
+| Pause or remove a tradie | Tradies > `status` > **suspended** or **left** (takes them offline straight away) |
+| Show a tradie's Google rating | Tradies > `google_rating` and `google_count` |
+| Hold a payout while you look into something | Jobs > `ops_action` > **hold_payout** |
+| Release a held payout | Jobs > `ops_action` > **release_payout** |
+| Cancel a job and refund the customer in full | Jobs > `ops_action` > **cancel_and_refund** (asks you to confirm) |
+| Leave a note | `notes` on Tradies or Jobs |
+
+Everything else in those tabs is overwritten by the app every minute, so change it in the app rather than the sheet. If an edit can't reach the app, the cell goes back to what it was and gets a note saying why.
+
+Ops gets an email (to ops@) for: new applications, documents uploaded, a job with **no tradie online** (call the customer), no offers, a hand-back, a tradie who can't get in, a customer problem, a failed payout and a bank dispute.
+
+## 8. Test the whole thing in Stripe test mode
+
+1. In `assets/js/config.js` set `live: true`, deploy to a **Preview** URL (not production).
+2. Tradie: open `/app/pro.html` on your phone, sign in with a test number, apply, upload anything.
+3. Sheet: set the tradie to **active**. Tradie: Set up payouts (Stripe test onboarding: use the test data Stripe suggests).
+4. Tradie: go online. Customer (another phone or browser): `/app/`, book, pay with card `4242 4242 4242 4242`.
+5. Run the job through: offer, book, on my way, arrived, quote (approve with `4000 0027 6000 3184` to see 3-D Secure), complete, confirm.
+6. Check: Stripe shows the hold, the capture, the quote charge and two transfers. The sheet shows every row within a minute.
+
+## 9. Go live
+
+1. Swap the Stripe keys and webhook secret for live ones in Vercel. Re-create the webhook in live mode.
+2. Remove the Firebase test phone numbers.
+3. Merge to `main` with `live: true`. The preview banner disappears.
+4. Lawyer review of the updated terms first (see below). Supply before demand: tradies online in each postcode before any customer ads.
+
+## Decisions to confirm (marked TBC in config.js and in the terms)
+
+1. **Payout auto-release: 48 hours** after "Job complete" if the customer doesn't confirm or report a problem (was 20 business days in the old drafts). Shorter keeps tradies happy; the customer can still complain after that and you can refund from the sheet.
+2. **Share of quoted repair work: 30%**, same as call-outs (`fees.quoteShare`). Repairs are now quoted and paid in the app, which keeps money on-platform. The terms drafts were updated to match and flagged for the lawyer.
+3. **Late arrival:** the customer still pays the call-out and the tradie's share is forfeited (WizzRepairs keeps it). Consider refunding the customer instead.
+4. **Phone numbers:** once booked, the customer sees the tradie's mobile and the tradie sees the customer's, so they can call. There's no number masking yet.
+5. **Prices live in `config.js`** (one place for the apps, the server and the tests). The Config tab in the sheet is now for the sheet's own formulas and emails.
+
+## What changed in the code
+
+- `db/schema.sql`: production schema (users, tradies, jobs, dispatches, offers, quotes, payments, payouts, events, push).
+- `api/v1.js`: the whole API in one function. Logic in `api/_lib/` (`customer.js`, `tradie.js`, `jobs.js`, `money.js`, `ops.js`).
+- `api/stripe-webhook.js`: the backup path for bookings, 3-D Secure quotes, payout accounts and chargebacks.
+- `app/pro.html` + `pro.js`: the production tradie app (sign-in, application, documents, payouts setup, online, offers, job, quotes, earnings, profile). The old prototype is `app/pro-demo.html` and still opens while `live` is false.
+- `app/lib/live.js` + `api-live.js`: sign-in, API, push and Stripe for both apps. `app/sw.js`: notifications.
+- `ops/apps-script/Code.gs`: sync from the app, ops edits back to the app, alerts. The old web endpoints switch off once `app_api_url` is set.
+- `apply.html` now sends tradies into the app to apply, so there's one tradie record.
+- Tests: `tests/api.test.js`, `tests/sheet-sync.test.js`, `tests/ui.test.js` (both apps clicked through end to end).
