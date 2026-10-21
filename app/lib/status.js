@@ -1,5 +1,5 @@
-/* Job status machine, shared by the customer app, tradie app, Airtable and Make.
-   Keep these keys identical in the Airtable "Jobs.status" single select and in Make filters. */
+/* Job status machine, shared by the customer app, tradie app and the Ops sheet (Apps Script).
+   Keep these keys identical to the job_status list in ops/apps-script/Code.gs. */
 window.TT_STATUS = {
   order: ["requested", "offers", "booked", "on_way", "close_by", "arrived", "completed", "confirmed"],
   terminal: ["confirmed", "cancelled", "no_offers"],

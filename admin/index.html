@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<title>ID check | Tradetap admin</title>
+<title>ID check | WizzRepairs admin</title>
 <link rel="stylesheet" href="../assets/css/site.css">
 <style>
   body { background: #fff; }
@@ -23,10 +23,10 @@
 <body>
 <main class="adm">
   <h1 style="font-size:2rem">ID check</h1>
-  <p class="small">Open this from the "Check ID" link on the tradie's Airtable record. Links to documents last 5 minutes. Every view is logged. Don't download, screenshot or forward ID.</p>
+  <p class="small">Open this from the "Check ID" link on the tradie's row in the Ops sheet. Links to documents last 5 minutes. Every view is logged. Don't download, screenshot or forward ID.</p>
 
   <label>Your admin key<input id="key" type="password" autocomplete="off"></label>
-  <div class="row"><label style="flex:1">Application ref<input id="ref"></label><label style="flex:1">Airtable record<input id="rec"></label></div>
+  <div class="row"><label style="flex:1">Application ref<input id="ref"></label><label style="flex:1">Tradie ID<input id="rec" placeholder="WR-T-"></label></div>
   <div><button class="btn btn-primary" id="load" style="width:auto">Show documents</button></div>
 
   <div id="out" hidden>
@@ -40,7 +40,7 @@
     </ol>
     <label>Note <span class="small">(optional, no ID numbers)</span><textarea id="note" rows="2"></textarea></label>
     <div class="row"><button class="btn btn-primary" data-r="Passed" style="width:auto">Passed, delete ID</button><button class="btn btn-secondary" data-r="Failed" style="width:auto">Failed, delete ID</button></div>
-    <p class="small">Both options delete the photo ID straight away and record the result in Airtable. Licence and insurance files are kept as evidence while the tradie is active.</p>
+    <p class="small">Both options delete the photo ID straight away and record the result in the Ops sheet. Licence and insurance files are kept as evidence while the tradie is active.</p>
   </div>
   <p class="msg" id="msg" hidden></p>
 </main>

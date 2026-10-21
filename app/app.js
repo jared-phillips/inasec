@@ -1,4 +1,4 @@
-/* Tradetap customer web-app (prototype). Screens are sections toggled by data-screen. */
+/* WizzRepairs customer web-app (prototype). Screens are sections toggled by data-screen. */
 (function () {
   var C = window.TT_CONFIG, S = window.TT_STATUS, api = window.TT_api;
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -103,7 +103,7 @@
   $("#join-waitlist").addEventListener("click", function () {
     var payload = { postcode: postcode(), trade: state.trade, mobile: $("#mobile").value };
     var url = C.endpoints.waitlist;
-    if (url) fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); else console.info("[Tradetap demo] waitlist", payload);
+    if (url) window.TT_send(url, Object.assign({ event: "waitlist" }, payload)).catch(function () {}); else console.info("[WizzRepairs demo] waitlist", payload);
     this.textContent = "You're on the waitlist"; this.disabled = true;
   });
   $("#alerts").addEventListener("change", function () {
@@ -147,7 +147,7 @@
       '<div class="offer-price"><b>' + money(window.TT_total(o.call_out)) + '</b><span>total</span><span>incl. ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
       (tags.length ? '<div class="tagline">' + tags.join("") + "</div>" : "") +
       '<div class="who-row"><div class="avatar">' + o.initials + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Licence ' + o.licence + ", " + esc(o.vehicle) + "</div></div></div>" +
-      '<div class="ratings"><div><b>' + STAR + o.rating + '</b><span>Tradetap, ' + o.jobs + ' jobs</span></div><div><b>' + STAR + o.google + '</b><span>Google, ' + o.googleCount + " reviews</span></div></div>" +
+      '<div class="ratings"><div><b>' + STAR + o.rating + '</b><span>WizzRepairs, ' + o.jobs + ' jobs</span></div><div><b>' + STAR + o.google + '</b><span>Google, ' + o.googleCount + " reviews</span></div></div>" +
       '<button class="btn btn-primary" data-choose="' + o.offer_id + '">Choose ' + esc(o.name) + "</button></article>";
   }
   function renderOffers(job) {
@@ -191,7 +191,7 @@
       var cls = i < idx ? "done" : i === idx ? "now" : "";
       return '<li class="' + cls + '"><i></i><span>' + s.label + "</span><time>" + (times[s.key] && i <= idx ? time(times[s.key]) : "") + "</time></li>";
     }).join("");
-    $("#t-pro").innerHTML = '<div class="avatar">' + t.initials + '</div><div><div class="pro-name">' + esc(t.full) + '</div><div class="pro-meta">' + STAR + t.rating + " Tradetap, " + t.google + " Google</div><div class=\"pro-meta\">Licence " + t.licence + '</div></div><div style="text-align:right"><div class="plate">' + t.plate + '</div><div class="pro-meta" style="margin-top:6px;justify-content:flex-end">' + esc(t.vehicle) + "</div></div>";
+    $("#t-pro").innerHTML = '<div class="avatar">' + t.initials + '</div><div><div class="pro-name">' + esc(t.full) + '</div><div class="pro-meta">' + STAR + t.rating + " WizzRepairs, " + t.google + " Google</div><div class=\"pro-meta\">Licence " + t.licence + '</div></div><div style="text-align:right"><div class="plate">' + t.plate + '</div><div class="pro-meta" style="margin-top:6px;justify-content:flex-end">' + esc(t.vehicle) + "</div></div>";
     $("#wait-tip").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>' + WAIT[job.trade] + "</span>";
     $("#wait-tip").hidden = st === "arrived";
     $("#cancel-job").hidden = st === "arrived" || !$("#cancel-box").hidden;
@@ -223,7 +223,7 @@
   $("#not-done").addEventListener("click", function () { $("#problem-box").hidden = false; this.hidden = true; $("#problem").focus(); });
   $("#send-problem").addEventListener("click", function () {
     api.reportProblem(state.jobId, $("#problem").value);
-    toast("Sent to Tradetap", "We'll contact you and hold the payment until it's sorted.");
+    toast("Sent to WizzRepairs", "We'll contact you and hold the payment until it's sorted.");
     $("#problem-box").hidden = true;
   });
 

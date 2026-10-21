@@ -1,10 +1,10 @@
 /*
-  Tradetap: single source of truth for brand, pricing, rules and integration endpoints.
+  WizzRepairs: single source of truth for brand, pricing, rules and integration endpoints.
   Site and both apps read window.TT_CONFIG. Decisions from the journey board (10 Oct 2026) are noted inline.
 */
 window.TT_CONFIG = {
-  brand: "Tradetap",
-  domain: "tradetap.com.au",
+  brand: "WizzRepairs",
+  domain: "wizzrepairs.com",
   supportPhone: "1300 000 000",      // placeholder
   launchZone: "Eastern Suburbs",     // start in one zone, branch out later
   zonePostcodes: ["2021", "2022", "2024", "2025", "2026", "2027", "2028", "2029", "2031", "2032", "2033", "2034", "2035", "2036"],
@@ -18,8 +18,8 @@ window.TT_CONFIG = {
     { maxMin: 120, price: 120, label: "Under 2 hours" }
   ],
   fees: {
-    booking: 6.99,           // paid by the customer, kept by Tradetap
-    platformShare: 0.30,     // Tradetap keeps this share of the call-out; tradie gets the rest (TBC, 30–33%)
+    booking: 6.99,           // paid by the customer, kept by WizzRepairs
+    platformShare: 0.30,     // WizzRepairs keeps this share of the call-out; tradie gets the rest (TBC, 30–33%)
     tradieSaas: 99,          // per month, from month 13
     tradieFreeMonths: 12,
     cardPct: 0.0175, cardFixed: 0.30   // Stripe AU domestic card estimate
@@ -39,7 +39,7 @@ window.TT_CONFIG = {
   // most of it paid to the tradie for their travel time. Once they arrive the call-out is payable.
   // No access: if the tradie arrives, waits noAccessWaitMin and can't reach you, the call-out is payable.
   // Privacy. Photo ID is deleted when it's checked, and never kept longer than idMaxDays.
-  privacy: { idMaxDays: 30, contact: "privacy@tradetap.com.au" },
+  privacy: { idMaxDays: 30, contact: "hello@wizzrepairs.com" },
 
   cancellation: {
     freeMin: 5,
@@ -48,9 +48,13 @@ window.TT_CONFIG = {
     noAccessWaitMin: 15
   },
 
-  // Onboarding call booking. Paste your sales rep's Calendly event link (e.g. https://calendly.com/name/tradetap-onboarding).
+  // Onboarding call booking. Paste your sales rep's Calendly event link (e.g. https://calendly.com/name/wizzrepairs-onboarding).
   // In Calendly, add two invitee questions in this order: "Business name" (a1) and "Mobile" (a2) so they prefill.
   calendly: { url: "" },
+  // Google Calendar appointment schedule (replaces Calendly; free on Google Workspace Business Starter).
+  // Calendar > Create > Appointment schedule > title containing "Onboarding" > Share > copy the booking page link.
+  // When set, the apply page shows this instead of Calendly.
+  bookingPageUrl: "https://calendar.google.com/calendar/appointments/schedules/AcZssZ0kPWCWBSUEZ8KR7seahuhu8ivzNqEV441GhAeBIqKae8fai3ZPFUCfiJXhmz6gWQcJ7xdPsd8B?gv=true",
 
   // Make.com custom-webhook URLs. Empty = demo mode (payload logged to console only).
   endpoints: {
@@ -62,10 +66,15 @@ window.TT_CONFIG = {
     waitlist: "",        // address outside the zone       -> Make: TT | Waitlist
     onboardingBooked: "",// tradie booked the onboarding call (backup to Calendly's own Make trigger)
     verifyTradie: "/api/verify-tradie",  // Vercel function: ABN + NSW licence lookup
-    uploadUrl: "/api/upload-url"     // Vercel: one-time signed URL into private document storage (never Airtable)
+    uploadUrl: "/api/upload-url"     // Vercel: one-time signed URL into private document storage (never the Ops sheet)
   },
 
-  // Live Make webhooks (created 10 Oct 2026, Make team 1893600, folder "Tradetap").
+  // Google Apps Script web app (the WizzRepairs Ops sheet). Paste the /exec URL here after deploying
+  // ops/apps-script/Code.gs. When set and live is true, every event below goes to this one URL
+  // (the script routes on the "event" field) and the Make webhooks are no longer used.
+  appsScriptUrl: "https://script.google.com/macros/s/AKfycbyGem6IqSmQEsmWsIDEdpOB-uyXNZGWND76hwSX6za2PVj7zjTbEvHEjieAaSkkHSk/exec",
+
+  // Live Make webhooks (created 10 Oct 2026, Make team 1893600, folder "Tradetap"). Superseded by appsScriptUrl.
   // Leave live: false while prototyping so demo clicks don't land in Make. Set true once scenarios are switched on.
   live: false,
   liveEndpoints: {
@@ -90,7 +99,24 @@ window.TT_CONFIG = {
   ]
 };
 
-if (window.TT_CONFIG.live) Object.assign(window.TT_CONFIG.endpoints, window.TT_CONFIG.liveEndpoints);
+if (window.TT_CONFIG.live) {
+  var _tt = window.TT_CONFIG;
+  if (_tt.appsScriptUrl) {
+    ["jobRequest", "offer", "jobStatus", "jobConfirm", "tradieApply", "waitlist", "onboardingBooked", "tradieOnline"]
+      .forEach(function (k) { _tt.endpoints[k] = _tt.appsScriptUrl; });
+  } else Object.assign(_tt.endpoints, _tt.liveEndpoints);
+}
+
+// POST an event. text/plain avoids a CORS preflight, which Google Apps Script can't answer.
+// Apps Script always replies 200, so a JSON {ok:false} is treated as a failure.
+window.TT_send = function (url, payload) {
+  return fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) })
+    .then(function (r) {
+      if (!r.ok) throw new Error("the server returned " + r.status);
+      return r.json().catch(function () { return { ok: true }; });
+    })
+    .then(function (j) { if (j && j.ok === false) throw new Error(j.why || j.error || "it was rejected"); return j; });
+};
 
 window.TT_tierFor = function (etaMin) {
   var t = window.TT_CONFIG.callOutTiers;
@@ -112,3 +138,18 @@ window.TT_cancelTerms = function (job, now) {
   if (st === "booked") return { fee: 0, why: "Your tradie hasn't set off yet." };
   return { fee: c.fee, why: "Your tradie is already on the way." };
 };
+
+// Preview banner: while live is false, bookings are simulated, so tell visitors before they rely on it.
+(function () {
+  if (window.TT_CONFIG.live || typeof document === "undefined") return;
+  function show() {
+    if (document.getElementById("tt-preview-banner")) return;
+    var b = document.createElement("div");
+    b.id = "tt-preview-banner";
+    b.setAttribute("role", "status");
+    b.style.cssText = "background:#fff4d6;color:#1a1d21;border-bottom:1px solid #e8d48a;padding:10px 16px;font:14px/1.4 system-ui,-apple-system,sans-serif;text-align:center";
+    b.innerHTML = "<strong>Preview:</strong> " + window.TT_CONFIG.brand + " isn't taking real bookings yet, so no tradie will be sent. In an emergency, call a local tradie directly, or 000 if anyone is in danger.";
+    document.body.insertBefore(b, document.body.firstChild);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show); else show();
+})();

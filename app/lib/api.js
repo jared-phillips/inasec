@@ -1,7 +1,7 @@
-/* Tradetap data adapter.
+/* WizzRepairs data adapter.
    The UI only talks to TT_api. Today it runs a local simulation ("demo" mode).
-   MVP backend is Airtable + Make (no live tracking): replace bodies marked LIVE with
-   webhook POSTs and Airtable reads. The UI does not change. See docs/automation-map.md. */
+   MVP backend is the Ops Google Sheet + Apps Script (no live tracking): replace bodies marked LIVE with
+   POSTs to appsScriptUrl and GET ?job_id=&token= reads. The UI does not change. See ops/README.md. */
 (function () {
   var C = window.TT_CONFIG;
 
@@ -21,7 +21,7 @@
   function post(key, payload) {
     var url = (C.endpoints || {})[key];
     payload = Object.assign({ event: key, sent_at: new Date().toISOString() }, payload);
-    if (!url) { console.info("[Tradetap demo] " + key, payload); return Promise.resolve(); }
+    if (!url) { console.info("[WizzRepairs demo] " + key, payload); return Promise.resolve(); }
     return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   }
   function set(id, status, extra) {
@@ -34,7 +34,7 @@
     emit(id);
   }
   function rank(offers) {
-    // Stack rank: arrival time first, then Google rating, then Tradetap rating
+    // Stack rank: arrival time first, then Google rating, then WizzRepairs rating
     return offers.slice().sort(function (a, b) { return a.eta_min - b.eta_min || b.google - a.google || b.rating - a.rating; });
   }
   function makeOffer(t) {
@@ -51,7 +51,7 @@
     mode: "demo",
     setSpeed: function (x) { speed = x; },
 
-    /* LIVE: POST endpoints.jobRequest. Make writes the Airtable Job and broadcasts to tradies in range. */
+    /* LIVE: POST endpoints.jobRequest. Apps Script writes the Jobs row and alerts ops with the online tradies. */
     createJob: function (req) {
       var id = "TT-" + Math.random().toString(36).slice(2, 7).toUpperCase();
       jobs[id] = Object.assign({ id: id, status: "requested", events: [{ status: "requested", at: Date.now() }], offers: [], created_at: Date.now() }, req);
@@ -68,7 +68,7 @@
       return Promise.resolve(clone(jobs[id]));
     },
 
-    /* LIVE: poll Airtable (or a Make "get job" webhook) every few seconds, and listen for web push. */
+    /* LIVE: poll GET appsScriptUrl?job_id=...&token=... every few seconds, and listen for web push. */
     watchJob: function (id, fn) {
       (listeners[id] = listeners[id] || []).push(fn);
       if (jobs[id]) fn(clone(jobs[id]));

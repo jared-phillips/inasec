@@ -1,0 +1,39 @@
+# Ops: Google Sheets + Apps Script
+
+The operations back end moved from Airtable + Make to Google Workspace on 15 October 2026.
+
+| Was | Now |
+|---|---|
+| Airtable base `Tradetap` (appk7kjF6OfE7b6vs) | Google Sheet **WizzRepairs Ops** (Drive: WizzRepairs/02 Operations) |
+| 14 Make scenarios + Privacy Monitor | `apps-script/Code.gs`, pasted into the sheet (Extensions > Apps Script) |
+| Make webhook URLs in `config.js` | One Apps Script web app URL: `appsScriptUrl` in `config.js` |
+| Calendly | Google Calendar appointment schedule: `bookingPageUrl` in `config.js`, `booking_page_url` on the Config tab |
+| Airtable token in Vercel | `OPS_SCRIPT_URL` + `OPS_SHARED_SECRET` in Vercel; same secret in Apps Script script properties |
+
+Step-by-step setup: the **WizzRepairs setup runbook** Google Doc (Drive: WizzRepairs/01 Setup and admin).
+
+## Endpoint contract
+
+`POST appsScriptUrl` with `Content-Type: text/plain` (avoids a CORS preflight) and a JSON body with an `event` field. Always HTTP 200; check `ok` in the JSON.
+
+| event | Body | Returns |
+|---|---|---|
+| tradieApply | `{tradie:{...apply form fields, docs_ref, docs_received}}` | `tradie_id, verified, needs_review` |
+| onboardingBooked | `{email, when}` | |
+| jobRequest | `{trade, issue, description, when, address, postcode, access, customer_name, customer_mobile, customer_email}` | `job_id, job_token, booking_fee, eligible` or `error: outside_zone / closed / paused` |
+| offer | `{job_id, tradie_id, eta_min}` or `{job_id, tradie_id, withdrawn:true}` | `offer_ref, call_out, customer_total` (priced from the Config tab, never from the app) |
+| jobStatus | `{job_id, status, offer_ref?, tradie_id?, job_token?, note?}` | for `cancelled`: `cancel_fee, why` |
+| jobConfirm | `{job_id, rating, review, job_token?}` | |
+| waitlist | `{mobile, postcode, trade}` | |
+| tradieOnline | `{tradie_id, online}` | |
+| serverAction | `{secret, action: getTradie / idCheck / idPurged, ...}` | Vercel only |
+
+`GET appsScriptUrl?job_id=WR-XXXXX&token=...` returns the job's status, up to 3 offers (with totals) and the current cancellation terms, for the customer app to poll.
+
+## Limits to know
+
+- Fine for a pilot: each call takes 1 to 3 seconds and Apps Script runs about 30 at once. When volume grows, move Jobs and Offers to Supabase Postgres (`docs/data-model.sql`) and keep the sheet for back-office work.
+- No push notifications from Apps Script. In the pilot, the new-job email to ops lists the online tradies to phone. OneSignal comes later through Vercel.
+- Stripe stays on Vercel. Secret keys never go in Apps Script.
+- Tradie events trust `tradie_id` until tradie sign-in exists. Keep `live: false` until then.
+- Testing locally: there's a Node harness approach (mocked SpreadsheetApp) used to check `setup()` and `selfTest()` before release; the in-sheet **Run self-test** menu item is the real check.

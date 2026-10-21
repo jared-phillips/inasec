@@ -1,22 +1,34 @@
-/* Tradetap tokens.
-   Direction: plain, fast, phone-first. White ground, black actions, green only means "help is moving".
-   One family (Schibsted Grotesk) with system fallback so the page renders instantly on a bad connection. */
-@import url("https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap");
+/* WizzRepairs tokens, from the brand sheet (assets/brand/wizzrepairs-brand-sheet.png).
+   Palette: Midnight Navy #071A3A, Electric Blue #174BFF, White #FFFFFF, Pale Cool Grey #F1F4F8.
+   Navy carries text and structure, Electric Blue carries actions and "help is moving".
+   Typeface: Plus Jakarta Sans, the closest open match to the sheet's bold geometric sans,
+   with a system fallback so pages render instantly on a bad connection. */
+@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
 
 :root {
-  --paper: #ffffff;
-  --ground: #f2f3f1;     /* quiet grey-green for grouped areas */
-  --ink: #1a1d21;        /* text */
-  --ink-2: #4a5058;      /* secondary text */
-  --muted: #6e747b;
-  --line: #e2e4e1;
-  --black: #000000;      /* primary buttons */
-  --go: #0f7b4f;         /* live / on the way / confirmed */
-  --go-soft: #e4f2ea;
-  --warn: #c8371f;       /* 000, errors */
-  --warn-soft: #fbe9e5;
+  /* Brand */
+  --navy: #071a3a;        /* Midnight Navy */
+  --blue: #174bff;        /* Electric Blue */
+  --white: #ffffff;
+  --grey: #f1f4f8;        /* Pale Cool Grey */
 
-  --font: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  /* Roles */
+  --paper: var(--white);
+  --ground: var(--grey);  /* grouped areas, secondary buttons */
+  --ground-2: #e4e9f1;    /* hover on grey */
+  --ink: var(--navy);     /* text */
+  --ink-2: #3a4863;       /* secondary text */
+  --muted: #5f6b82;
+  --line: #dce2eb;
+  --action: var(--blue);  /* primary buttons, selected states */
+  --action-hover: #0f3ad6;
+  --go: var(--blue);      /* live / on the way / confirmed (the arrival signal) */
+  --go-soft: #e8eeff;
+  --warn: #c8371f;        /* 000, errors */
+  --warn-soft: #fbe9e5;
+  --shadow: 7, 26, 58;    /* navy, for rgba() shadows */
+
+  --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 
   --r: 14px;
   --r-sm: 10px;

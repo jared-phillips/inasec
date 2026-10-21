@@ -4,14 +4,14 @@
   NSW Fair Trading Trades Register, then returns a simple pass/fail for each.
 
   Called by: apply.html straight after submit, and the Make scenario "TT | Tradie Onboarding"
-  (which writes the result to Airtable). Also call it when a tradie sends an offer, to re-check
+  (which writes the result to the Ops sheet). Also call it when a tradie sends an offer, to re-check
   the licence number they attach to the job.
 
   Environment variables (Vercel > Settings > Environment Variables):
     ABR_GUID            Free GUID from https://abr.business.gov.au/Tools/WebServices
     NSW_API_KEY         From api.nsw.gov.au, "Trades API" product (app key)
     NSW_API_SECRET      App secret for the same app
-    ALLOWED_ORIGIN      e.g. https://tradetap.com.au (CORS for the Webflow site)
+    ALLOWED_ORIGIN      e.g. https://wizzrepairs.com (CORS for the Webflow site)
 
   NSW endpoints (from the Trades API swagger spec, product 25):
     GET https://api.onegov.nsw.gov.au/oauth/client_credential/accesstoken?grant_type=client_credentials

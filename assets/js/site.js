@@ -1,4 +1,4 @@
-/* Tradetap marketing site. No framework, so it ports to Webflow cleanly. */
+/* WizzRepairs marketing site. No framework, so it ports to Webflow cleanly. */
 (function () {
   var C = window.TT_CONFIG || { fees: {}, endpoints: {}, trades: [] };
   var f = C.fees || {};
@@ -25,9 +25,8 @@
   window.TT_post = function (key, payload) {
     var url = (C.endpoints || {})[key];
     payload = Object.assign({ event: key, sent_at: new Date().toISOString(), source: "web" }, payload);
-    if (!url) { console.info("[Tradetap demo] would POST to endpoints." + key, payload); return Promise.resolve({ demo: true }); }
-    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
-      .then(function (r) { if (!r.ok) throw new Error("the server returned " + r.status); return { ok: true }; });
+    if (!url) { console.info("[WizzRepairs demo] would POST to endpoints." + key, payload); return Promise.resolve({ demo: true }); }
+    return window.TT_send(url, payload);
   };
 
   // ---------- Booking form on the homepage ----------
@@ -62,7 +61,7 @@
   var panels = Array.prototype.slice.call(form.querySelectorAll(".panel[data-step]"));
   var bars = Array.prototype.slice.call(document.querySelectorAll(".progress i"));
   var stepOf = document.getElementById("step-of");
-  var names = ["Your business", "Trades and area", "Licence and insurance", "References and agreement"];
+  var names = ["Your business", "Trades and area", "Licence and insurance", "Agreement"];
   var step = 0;
 
   var tradeBox = document.getElementById("trades-apply");
@@ -106,7 +105,7 @@
   if (radius) radius.addEventListener("input", function () { rOut.textContent = radius.value + " km"; });
 
   // Documents go straight from the browser into private storage (api/upload-url.js).
-  // Only a reference (docs_ref) and which documents arrived are sent to Make and Airtable.
+  // Only a reference (docs_ref) and which documents arrived are sent to the Ops sheet (Apps Script).
   var docsRef = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : null, uploads = {}, pending = 0;
   var KIND = { id_file: "id", licence_file: "licence", insurance_file: "insurance" };
   function upload(file, kind) {
@@ -139,7 +138,7 @@
     if (!validate(panels[step])) return;
     var fd = new FormData(form), data = {};
     fd.forEach(function (v, k) {
-      if (v instanceof File) return; // files never go to Make or Airtable
+      if (v instanceof File) return; // files never go to Apps Script or the Ops sheet
       if (data[k] !== undefined) data[k] = [].concat(data[k], v); else data[k] = v;
     });
     if (typeof data.trades === "string") data.trades = [data.trades];
@@ -194,6 +193,15 @@
       }).join("") + "</div>";
       box.addEventListener("click", function (e) { var b = e.target.closest(".slot"); if (b) done(b.getAttribute("data-when")); });
     };
+    // Google Calendar booking page (free with Google Workspace). The Ops sheet's Apps Script picks the booking
+    // up from the calendar every 15 minutes and matches it to the application by email.
+    var g = C.bookingPageUrl;
+    if (g) {
+      box.innerHTML = '<p class="small" style="margin-bottom:10px">Use the same email address you applied with, so we can match your booking.</p>' +
+        '<iframe title="Book your onboarding call" src="' + g + '" style="border:0;width:100%;height:640px" loading="lazy"></iframe>' +
+        '<p class="small"><a href="' + g + '" target="_blank" rel="noopener">Open the booking page in a new tab</a></p>';
+      return;
+    }
     if (!cfg.url) return fallback();
     var s = document.createElement("script"); s.src = "https://assets.calendly.com/assets/external/widget.js"; s.async = true;
     s.onload = function () {

@@ -1,9 +1,12 @@
 {
-  "name": "Tradetap",
-  "short_name": "Tradetap",
+  "name": "WizzRepairs",
+  "short_name": "WizzRepairs",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#f1f4f6",
-  "theme_color": "#0f1d2b",
-  "icons": []
+  "background_color": "#f1f4f8",
+  "theme_color": "#071a3a",
+  "icons": [
+    { "src": "../assets/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../assets/brand/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
 }

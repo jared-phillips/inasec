@@ -1,6 +1,6 @@
 <main class="apply">
   <div class="wrap">
-    <h1 style="font-size:clamp(2rem,5vw,3rem)">Apply to Tradetap</h1>
+    <h1 style="font-size:clamp(2rem,5vw,3rem)">Apply to WizzRepairs</h1>
     <p class="sub" style="margin-top:10px">About 8 minutes. Have your licence and insurance certificate handy.</p>
     <div class="progress" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
     <p class="step-of" id="step-of">Step 1 of 4: Your business</p>
@@ -28,7 +28,7 @@
           <div class="field"><label for="team_size">Team size</label><select id="team_size" name="team_size"><option>Just me</option><option>2 to 3</option><option>4 to 10</option><option>More than 10</option></select></div>
           <div class="field"><label for="website">Website <span class="hint">(optional)</span></label><input id="website" name="website" type="text" inputmode="url" placeholder="yourbusiness.com.au"></div>
         </div>
-        <div class="field"><label for="google_profile">Google Business Profile link <span class="hint">(optional)</span></label><input id="google_profile" name="google_profile" type="text" inputmode="url" placeholder="Paste the share link from Google Maps"><span class="hint">We show your Google rating next to your Tradetap rating.</span></div>
+        <div class="field"><label for="google_profile">Google Business Profile link <span class="hint">(optional)</span></label><input id="google_profile" name="google_profile" type="text" inputmode="url" placeholder="Paste the share link from Google Maps"><span class="hint">We show your Google rating next to your WizzRepairs rating.</span></div>
         <p class="error" role="alert"></p>
         <div class="panel-actions"><span></span><button class="btn btn-primary" data-go="next">Continue</button></div>
       </div>
@@ -56,8 +56,8 @@
       <div class="panel" data-step="2" hidden>
         <h3>Licence</h3>
         <div class="row2">
-          <div class="field"><label for="licence_number">NSW licence number</label><input id="licence_number" name="licence_number" type="text" required data-label="your licence number"><span class="hint">Checked with NSW Fair Trading and added to each job you take.</span></div>
           <div class="field"><label for="licence_type">Licence type</label><select id="licence_type" name="licence_type" required data-label="your licence type"><option value="">Choose one</option><option>Contractor licence</option><option>Qualified supervisor certificate</option><option>Endorsed contractor licence</option></select></div>
+          <div class="field"><label for="licence_number">NSW licence number</label><input id="licence_number" name="licence_number" type="text" required data-label="your licence number"><span class="hint">We check it on the NSW Fair Trading register. Customers see it on every offer you send.</span></div>
         </div>
         <div class="row2">
           <div class="field"><label for="licence_expiry">Expiry date</label><input id="licence_expiry" name="licence_expiry" type="text" placeholder="DD/MM/YYYY" required data-label="your licence expiry"></div>
@@ -84,22 +84,12 @@
         <div class="panel-actions"><button class="btn btn-secondary" data-go="back">Back</button><button class="btn btn-primary" data-go="next">Continue</button></div>
       </div>
 
-      <!-- 4. References and agreement -->
+      <!-- 4. Agreement -->
       <div class="panel" data-step="3" hidden>
-        <h3>Two recent customers we can call</h3>
-        <div class="row2">
-          <div class="field"><label for="ref1_name">Name</label><input id="ref1_name" name="ref1_name" type="text" required data-label="your first reference's name"></div>
-          <div class="field"><label for="ref1_phone">Phone</label><input id="ref1_phone" name="ref1_phone" type="tel" required data-label="your first reference's phone"></div>
-        </div>
-        <div class="row2">
-          <div class="field"><label for="ref2_name">Name</label><input id="ref2_name" name="ref2_name" type="text" required data-label="your second reference's name"></div>
-          <div class="field"><label for="ref2_phone">Phone</label><input id="ref2_phone" name="ref2_phone" type="tel" required data-label="your second reference's phone"></div>
-        </div>
         <div class="field"><label for="referral">How did you hear about us?</label><select id="referral" name="referral"><option value="">Choose one</option><option>Another tradie</option><option>Social media</option><option>Google</option><option>Trade supplier</option><option>We called you</option><option>Other</option></select></div>
         <div style="display:grid;gap:12px">
-          <label class="confirm"><input type="checkbox" name="consent_references" value="yes" required data-label="consent to reference checks">You can contact my references.</label>
           <label class="confirm"><input type="checkbox" name="code_of_conduct" value="yes" required data-label="agreement to the code of conduct">I'll arrive by the time I promise, show my licence on request, and treat every home with respect.</label>
-          <label class="confirm"><input type="checkbox" name="on_platform" value="yes" required data-label="agreement to keep call-outs on Tradetap">Call-outs for customers I meet through Tradetap are booked through Tradetap.</label>
+          <label class="confirm"><input type="checkbox" name="on_platform" value="yes" required data-label="agreement to keep call-outs on WizzRepairs">Call-outs for customers I meet through WizzRepairs are booked through WizzRepairs.</label>
           <label class="confirm"><input type="checkbox" name="terms" value="accepted" required data-label="agreement to the tradie terms">I agree to the <a href="tradie-terms.html" target="_blank" rel="noopener">tradie terms</a> and <a href="privacy.html" target="_blank" rel="noopener">privacy policy</a>.</label>
         </div>
         <p class="error" role="alert"></p>

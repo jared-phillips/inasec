@@ -20,8 +20,7 @@ One base, `Tradetap`. Field names match the payloads the apps send, so Make mapp
 | insurer, insurance_cover, insurance_expiry, insurance_file | Text, Select, Date, Attachment | Minimum $5M. Reminder 30 days before expiry |
 | wc_policy, wc_expiry | Text, Date | Workers comp |
 | id_file | Attachment | Photo ID |
-| ref1_name, ref1_phone, ref2_name, ref2_phone | Text | Called before the onboarding call |
-| consent_references, code_of_conduct, on_platform, terms | Checkbox | |
+| code_of_conduct, on_platform, terms | Checkbox | |
 | verified | Checkbox | ABN and licence both pass |
 | needs_review | Checkbox | Raise in the onboarding call |
 | onboarding_call | Date-time | From Calendly. Required before `status = active` |
