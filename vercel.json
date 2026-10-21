@@ -48,5 +48,8 @@
     "api/**/*.js": {
       "includeFiles": "assets/js/config.js"
     }
-  }
+  },
+  "regions": [
+    "syd1"
+  ]
 }
