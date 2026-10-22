@@ -266,6 +266,15 @@ create table if not exists phone_codes (
 create index if not exists phone_codes_phone_idx on phone_codes (phone, sent_at desc);
 create index if not exists phone_codes_ip_idx on phone_codes (ip, sent_at desc);
 
+-- ---------------------------------------------------------------- document folders
+-- Where each person's uploaded documents live in private storage. The server makes the folder name; the browser never chooses it.
+create table if not exists doc_refs (
+  user_id       uuid primary key references users(id) on delete cascade,
+  ref           uuid not null unique default gen_random_uuid(),
+  links_issued  int not null default 0,           -- upload links handed out so far (capped in api/upload-url.js)
+  created_at    timestamptz not null default now()
+);
+
 -- ---------------------------------------------------------------- migrations
 -- Safe to re-run. Older databases were built around Firebase sign-in.
 alter table users drop column if exists firebase_uid;

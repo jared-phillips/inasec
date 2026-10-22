@@ -34,6 +34,10 @@ async function migrate() {
     await pool.query("alter table stripe_events add column if not exists processed_at timestamptz");
     await pool.query("update stripe_events set processed_at = created_at where processed_at is null"); // everything logged so far was handled
   }
+  // Same table as in db/schema.sql, for databases created before it existed.
+  await pool.query(`create table if not exists doc_refs (
+    user_id uuid primary key references users(id) on delete cascade, ref uuid not null unique default gen_random_uuid(),
+    links_issued int not null default 0, created_at timestamptz not null default now())`);
 }
 
 // First use on a fresh database: create the tables from db/schema.sql (every statement is "if not exists").

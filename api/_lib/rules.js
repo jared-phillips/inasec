@@ -31,6 +31,10 @@ function split(gross, kind) {
   return { gross: round2(gross), platform_fee: fee, amount: round2(Number(gross) - fee) };
 }
 
+// Is this side ("customer" or "tradie") open for real? The flags live in assets/js/config.js.
+// WR_FORCE_LIVE=1 opens both: used by the tests, and on a Preview deployment you are testing.
+function sideLive(side) { return process.env.WR_FORCE_LIVE === "1" || !!C()[side + "Live"]; }
+
 // Sydney local hour, for service hours.
 function sydneyHour(now = Date.now()) {
   return Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", hourCycle: "h23" }).format(new Date(now)));
@@ -41,4 +45,4 @@ function isOpen(now = Date.now()) {
   return h >= open && h < close;
 }
 
-module.exports = { C, load, round2, cents, tierFor, total, cancelTerms, split, isOpen, sydneyHour };
+module.exports = { C, load, round2, cents, tierFor, total, cancelTerms, split, isOpen, sydneyHour, sideLive };

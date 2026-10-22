@@ -1,10 +1,10 @@
 /*
-  Live data adapter for the customer app. Replaces the demo TT_api (lib/api.js) when TT_CONFIG.live is true.
+  Live data adapter for the customer app. Replaces the demo TT_api (lib/api.js) when TT_CONFIG.customerLive is true.
   Same interface, plus booking with a real card hold and quote approval. Server: api/v1.js.
 */
 (function () {
   var C = window.TT_CONFIG, L = window.TT_live;
-  if (!C.live || !L) return;
+  if (!C.customerLive || !L) return;
   var watchers = {}, last = {};
 
   function emit(id, job) { last[id] = job; (watchers[id] || []).forEach(function (w) { w.fn(job); }); }

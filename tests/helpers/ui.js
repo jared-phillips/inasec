@@ -13,6 +13,7 @@ function fakeLive(win, api, S, phone, authToken, speed) {
   return {
     init: async () => user,
     user: () => user,
+    token: async () => token(),
     http: async (method, p, body) => {
       const r = await api(method, p, body, token());
       if (r.status !== 200) { const e = new Error((r.body && r.body.message) || "error"); e.code = r.body && r.body.error; e.status = r.status; e.data = r.body; throw e; }
@@ -37,7 +38,7 @@ async function openApp(file, { api, S, phone, token, speed = 150 }) {
   class Loader extends ResourceLoader {
     fetch(url) {
       if (/assets\/js\/config\.js/.test(url)) {
-        const src = fs.readFileSync(path.join(root, "assets/js/config.js"), "utf8").replace("live: false,", "live: true,");
+        const src = fs.readFileSync(path.join(root, "assets/js/config.js"), "utf8").replace("tradieLive: false,", "tradieLive: true,").replace("customerLive: false,", "customerLive: true,");
         return Promise.resolve(Buffer.from(src));
       }
       if (/lib\/live\.js/.test(url)) return Promise.resolve(Buffer.from("/* replaced in tests */"));

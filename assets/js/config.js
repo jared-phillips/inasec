@@ -73,18 +73,23 @@ window.TT_CONFIG = {
     uploadUrl: "/api/upload-url"     // Vercel: one-time signed URL into private document storage (never the Ops sheet)
   },
 
-  // Production back end (Vercel functions + Neon Postgres). Used by both apps when live is true.
+  // Production back end (Vercel functions + Neon Postgres). The tradie app uses it when tradieLive is true, the customer app when customerLive is true.
   // Keys (Stripe publishable, Google sign-in, push) come from GET {apiBase}/public-config, not this file.
   apiBase: "/api/v1",
 
   // Google Apps Script web app (the WizzRepairs Ops sheet). Paste the /exec URL here after deploying
-  // ops/apps-script/Code.gs. When set and live is true, every event below goes to this one URL
+  // ops/apps-script/Code.gs. When set and customerLive is true, every event below goes to this one URL
   // (the script routes on the "event" field) and the Make webhooks are no longer used.
   appsScriptUrl: "https://script.google.com/macros/s/AKfycbyGem6IqSmQEsmWsIDEdpOB-uyXNZGWND76hwSX6za2PVj7zjTbEvHEjieAaSkkHSk/exec",
 
   // Live Make webhooks (created 10 Oct 2026, Make team 1893600, folder "Tradetap"). Superseded by appsScriptUrl.
-  // Leave live: false while prototyping so demo clicks don't land in Make. Set true once scenarios are switched on.
-  live: false,
+  // Which sides are open for real. Both false = demo mode everywhere: nothing is saved, nobody is charged, and a banner says so.
+  //   tradieLive:   tradies can sign up, upload documents, get approved and set up payouts for real (app/pro.html).
+  //   customerLive: customers can request and pay for jobs for real (app/index.html). Open this only once tradies are online
+  //                 in the zone. The server also refuses to create or book jobs while it is false, so the API can't be used
+  //                 to get round the demo.
+  tradieLive: false,
+  customerLive: false,
   liveEndpoints: {
     tradieApply:      "https://hook.eu1.make.com/kv0d5qk37hfkfenl7yy6fot3notnoi6a",
     onboardingBooked: "https://hook.eu1.make.com/mk89cwf3txv5k20isb9fcpdyxwe7fd2b",
@@ -107,7 +112,7 @@ window.TT_CONFIG = {
   ]
 };
 
-if (window.TT_CONFIG.live) {
+if (window.TT_CONFIG.customerLive) {
   var _tt = window.TT_CONFIG;
   if (_tt.appsScriptUrl) {
     ["jobRequest", "offer", "jobStatus", "jobConfirm", "tradieApply", "waitlist", "onboardingBooked", "tradieOnline"]
@@ -149,7 +154,8 @@ window.TT_cancelTerms = function (job, now) {
 
 // Preview banner: while live is false, bookings are simulated, so tell visitors before they rely on it.
 (function () {
-  if (window.TT_CONFIG.live || typeof document === "undefined") return;
+  if (window.TT_CONFIG.customerLive || typeof document === "undefined") return;
+  if (/\/app\/pro\.html$/.test(location.pathname)) return; // the real tradie app: this banner is for customers
   function show() {
     if (document.getElementById("tt-preview-banner")) return;
     var b = document.createElement("div");

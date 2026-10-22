@@ -174,6 +174,6 @@
     return function () { stopped = true; clearTimeout(t); document.removeEventListener("visibilitychange", wake); };
   }
 
-  window.TT_live = { init: init, http: http, signIn: signIn, signOut: signOut, user: function () { return user; }, e164: e164,
+  window.TT_live = { init: init, token: token, http: http, signIn: signIn, signOut: signOut, user: function () { return user; }, e164: e164,
     enablePush: enablePush, pushState: pushState, stripe: stripe, config: loadConfig, every: every };
 })();

@@ -7,6 +7,7 @@ const assert = require("node:assert");
 const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness");
 
 process.env.WR_IGNORE_HOURS = "1";
+process.env.WR_FORCE_LIVE = "1"; // the launch flags in config.js are off; tests exercise the live code
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
 process.env.APP_URL = "https://wizzrepairs.com";
 process.env.AUTH_SECRET = "test-secret-" + "a".repeat(32);

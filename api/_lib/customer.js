@@ -16,7 +16,13 @@ async function ownJob(user, id, lock) {
   return job;
 }
 
+// Customers can't create or book jobs until customerLive is switched on in config.js (see rules.sideLive).
+function requireOpen() {
+  if (!R.sideLive("customer")) fail(503, "not_open", "We're not taking bookings yet. Join the waitlist and we'll text you when we open.");
+}
+
 async function createJob(user, b) {
+  requireOpen();
   const C = R.C();
   const trade = C.trades.find((t) => t.id === b.trade);
   if (!trade) fail(400, "bad_trade", "Choose a trade.");
@@ -54,6 +60,7 @@ async function currentJob(user) {
 }
 
 async function book(user, id, offerId) {
+  requireOpen();
   const job = await ownJob(user, id);
   if (job.status !== "offers") fail(409, "job_moved", "This job has already moved on.");
   const offer = await db.one("select * from offers where id = $1 and job_id = $2 and status = 'sent'", [offerId, id]);

@@ -57,8 +57,7 @@
   // ---------------------------------------------------------------- apply
   var apStep = 0, apPanels = $$(".ap-panel");
   function startApply() {
-    st.docsRef = store("wr_docs_ref") || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : null);
-    if (st.docsRef) store("wr_docs_ref", st.docsRef);
+    // Document folders are made by the server when the first file is uploaded (signed in), never by the browser.
     $("#ap-trades").innerHTML = C.trades.map(function (t) { return '<label><input type="checkbox" name="trades" value="' + t.id + '">' + t.label + "</label>"; }).join("");
     $("#ap-postcodes").innerHTML = C.zonePostcodes.map(function (p) { return '<label><input type="checkbox" name="postcodes" value="' + p + '" checked>' + p + "</label>"; }).join("");
     $("#ap-days").innerHTML = DAYS.map(function (d, i) { return '<label><input type="checkbox" name="work_days" value="' + d[0] + '"' + (i < 5 ? " checked" : "") + ">" + d[1] + "</label>"; }).join("");
@@ -92,10 +91,10 @@
     fd.forEach(function (v, k) { if (Array.isArray(data[k])) data[k].push(v); else data[k] = v; });
     ["terms", "code_of_conduct", "on_platform"].forEach(function (k) { data[k] = !!data[k]; });
     if (data.postcodes.length === C.zonePostcodes.length) data.postcodes = [];
-    data.docs_ref = st.docsRef; data.docs_received = Object.keys(st.uploads);
+    data.docs_received = Object.keys(st.uploads);
     var b = this; busy(b, true, "Sending");
     L.http("POST", "tradie/apply", data).then(function (me) {
-      store("wr_docs_ref", null); st.me = me; toast("Application sent", "We're checking your ABN and licence now."); route();
+      st.me = me; toast("Application sent", "We're checking your ABN and licence now."); route();
     }).catch(function (e) { $("#ap-err").textContent = e.message; }).then(function () { busy(b, false); });
   });
 
@@ -104,13 +103,13 @@
     var inp = e.target; if (inp.type !== "file") return;
     var row = inp.closest(".upload-row"), f = inp.files[0]; if (!row || !f) return;
     var kind = row.getAttribute("data-kind"), small = row.querySelector("small");
-    var ref = st.docsRef || (st.me && st.me.tradie && st.me.tradie.docs_ref);
-    if (!ref) { small.textContent = "Can't upload yet. Contact us."; return; }
     if (f.size > 10 * 1024 * 1024) { small.textContent = "That file is over 10 MB. Try a photo."; inp.value = ""; return; }
     small.textContent = "Uploading " + f.name;
-    fetch(C.endpoints.uploadUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: ref, kind: kind, type: f.type, size: f.size }) })
+    Promise.resolve(L.token()).then(function (tk) {
+      return fetch(C.endpoints.uploadUrl, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tk }, body: JSON.stringify({ kind: kind, type: f.type, size: f.size }) });
+    })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "upload refused"); return j; }); })
-      .then(function (j) { return fetch(j.url, { method: "PUT", headers: { "Content-Type": f.type, "x-upsert": "true" }, body: f }); })
+      .then(function (j) { return fetch(j.url, { method: "PUT", headers: { "Content-Type": f.type }, body: f }); })
       .then(function (r) {
         if (!r.ok) throw new Error("upload failed");
         st.uploads[kind] = true; row.classList.add("done"); small.textContent = "Uploaded securely";

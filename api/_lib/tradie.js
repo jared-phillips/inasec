@@ -46,7 +46,7 @@ function profileFields(b) {
   if (b.base_postcode !== undefined) out.base_postcode = /^\d{4}$/.test(String(b.base_postcode)) ? String(b.base_postcode) : null;
   if (b.work_days !== undefined) out.work_days = [].concat(b.work_days).filter((d) => DAYS.includes(d));
   ["licence_expiry", "insurance_expiry", "wc_expiry"].forEach((k) => { if (b[k] !== undefined) out[k] = parseDate(b[k]); });
-  if (b.docs_ref !== undefined && UUID.test(String(b.docs_ref))) out.docs_ref = String(b.docs_ref);
+  // docs_ref is never taken from the browser: the server makes each person's document folder (api/upload-url.js).
   if (b.docs_received !== undefined) out.docs_received = [].concat(b.docs_received).filter((k) => ["id", "licence", "insurance"].includes(k));
   return out;
 }
@@ -64,6 +64,8 @@ async function verify(t) {
 
 async function apply(user, b) {
   const f = profileFields(b);
+  const folder = await db.one("select ref from doc_refs where user_id = $1", [user.id]);
+  if (folder) f.docs_ref = folder.ref;
   const need = ["first_name", "last_name", "email", "business_name", "abn", "licence_number"];
   const missing = need.find((k) => !f[k]);
   if (missing) fail(400, "missing_" + missing, "Add your " + missing.replace(/_/g, " ") + ".");

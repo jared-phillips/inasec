@@ -111,7 +111,7 @@ Vercel > Project > Settings > Environment Variables (Production and Preview):
 | `VAPID_SUBJECT` | `mailto:ops@wizzrepairs.com` |
 | `APP_URL` | `https://wizzrepairs.com` |
 | `OPS_SHARED_SECRET` | 40+ random characters. The **same** value goes in Apps Script (step 7) |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DOCS_BUCKET` | private document storage (already designed, see `api/_lib/docs.js`) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DOCS_BUCKET` | private document storage (see `api/_lib/docs.js`). Create the bucket (default name `tradie-docs`) in the Sydney region as **Private**, with **file size limit 10 MB** and **allowed types** `image/jpeg, image/png, image/heic, application/pdf`. Set the limits on the bucket itself: the server can't check a file's real size, so the bucket is the only hard cap. |
 | `ABR_GUID`, `NSW_API_KEY`, `NSW_API_SECRET` | ABN and licence checks. Without them, every application is marked "needs review" |
 | `ADMIN_TOKEN`, `CRON_SECRET` | ID check screen and the daily ID purge (unchanged) |
 
@@ -144,7 +144,7 @@ Ops gets an email (to ops@) for: new applications, documents uploaded, a job wit
 
 ## 8. Test the whole thing in Stripe test mode
 
-1. In `assets/js/config.js` set `live: true`, deploy to a **Preview** URL (not production).
+1. In `assets/js/config.js` set `tradieLive: true` and `customerLive: true` on a branch, and push it. Vercel builds every branch to its own **Preview** URL (not production), which is your staging site. Give Preview its own environment variables (Stripe **test** keys, its own Neon database, a Stripe test-mode webhook pointing at the preview address). Previews are behind a Vercel login by default; relax that for your test phones. SMS codes still cost real credit on Preview.
 2. Tradie: open `/app/pro.html` on your phone, sign in with a test number, apply, upload anything.
 3. Sheet: set the tradie to **active**. Tradie: Set up payouts (Stripe test onboarding: use the test data Stripe suggests).
 4. Tradie: go online. Customer (another phone or browser): `/app/`, book, pay with card `4242 4242 4242 4242`.
@@ -155,7 +155,10 @@ Ops gets an email (to ops@) for: new applications, documents uploaded, a job wit
 
 1. Swap the Stripe keys and webhook secret for live ones in Vercel. Re-create the webhook in live mode.
 2. Check ClickSend has credit and `SMS_USER`/`SMS_KEY` are set in Production, not just Preview.
-3. Merge to `main` with `live: true`. The preview banner disappears.
+3. Open in two steps, tradies first (supply before demand):
+   - **Tradie launch:** merge to `main` with `tradieLive: true` and `customerLive: false`. Tradies can apply, upload documents, get approved and set up payouts for real. Customers still see the demo and the preview banner, and the server refuses to create or book jobs (`not_open`), so nobody can pay for a tradie who isn't there yet. Needs the live Stripe keys (Connect onboarding of real bank accounts) and the document bucket above.
+   - **Customer launch:** once there are tradies online in each postcode, set `customerLive: true` and deploy. The banner disappears.
+   `WR_FORCE_LIVE=1` opens both sides on the server regardless of `config.js`. It is for the tests and for a Preview you are testing. Never set it in Production.
 4. Lawyer review of the updated terms first (see below). Supply before demand: tradies online in each postcode before any customer ads.
 
 ## Decisions to confirm (marked TBC in config.js and in the terms)
@@ -171,7 +174,7 @@ Ops gets an email (to ops@) for: new applications, documents uploaded, a job wit
 - `db/schema.sql`: production schema (users, tradies, jobs, dispatches, offers, quotes, payments, payouts, events, push).
 - `api/v1.js`: the whole API in one function. Logic in `api/_lib/` (`customer.js`, `tradie.js`, `jobs.js`, `money.js`, `ops.js`).
 - `api/stripe-webhook.js`: the backup path for bookings, 3-D Secure quotes, payout accounts and chargebacks.
-- `app/pro.html` + `pro.js`: the production tradie app (sign-in, application, documents, payouts setup, online, offers, job, quotes, earnings, profile). The old prototype is `app/pro-demo.html` and still opens while `live` is false.
+- `app/pro.html` + `pro.js`: the production tradie app (sign-in, application, documents, payouts setup, online, offers, job, quotes, earnings, profile). The old prototype is `app/pro-demo.html` and still opens while `tradieLive` is false.
 - `app/lib/live.js` + `api-live.js`: sign-in, API, push and Stripe for both apps. `app/sw.js`: notifications.
 - `ops/apps-script/Code.gs`: sync from the app, ops edits back to the app, alerts. The old web endpoints switch off once `app_api_url` is set.
 - `apply.html` now sends tradies into the app to apply, so there's one tradie record.
