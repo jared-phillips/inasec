@@ -46,7 +46,7 @@
   ],
   "functions": {
     "api/**/*.js": {
-      "includeFiles": "assets/js/config.js"
+      "includeFiles": "{assets/js/config.js,db/schema.sql}"
     }
   },
   "regions": [

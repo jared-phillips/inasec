@@ -37,6 +37,17 @@ const routes = [
     firebase: process.env.FIREBASE_API_KEY ? { apiKey: process.env.FIREBASE_API_KEY, authDomain: process.env.FIREBASE_AUTH_DOMAIN || `${process.env.FIREBASE_PROJECT_ID}.firebaseapp.com`, projectId: process.env.FIREBASE_PROJECT_ID } : null,
     vapid_public_key: process.env.VAPID_PUBLIC_KEY || null,
   })],
+  ["GET", "health", async () => {
+    const out = { db: "missing", tables: 0, sign_in: !!process.env.FIREBASE_API_KEY, payments: !!process.env.STRIPE_SECRET_KEY,
+      webhooks: !!process.env.STRIPE_WEBHOOK_SECRET, push: !!process.env.VAPID_PUBLIC_KEY, ops_sheet: (process.env.OPS_SHARED_SECRET || "").length >= 32 };
+    if (!db.dbUrl()) return out;
+    try {
+      await db.ensureSchema();
+      const r = await db.one("select count(*)::int as n from information_schema.tables where table_schema = 'public'");
+      out.db = "ok"; out.tables = r.n;
+    } catch (e) { out.db = "error: " + e.message.slice(0, 120); }
+    return out;
+  }],
   ["POST", "waitlist", async (req, b) => customer.waitlist(b)],
   ["POST", "push/subscribe", async (req, b) => {
     const u = await currentUser(req);

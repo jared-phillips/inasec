@@ -5,8 +5,10 @@
 */
 let pool = null;
 
+function dbUrl() { return process.env.DATABASE_URL || process.env.POSTGRES_URL || ""; }
+
 function makePool() {
-  const url = process.env.DATABASE_URL;
+  const url = dbUrl();
   if (!url) throw new Error("DATABASE_URL is not set");
   let p;
   if (/neon\.tech/.test(url)) {
@@ -22,18 +24,34 @@ function makePool() {
 }
 
 function getPool() { return pool || (pool = makePool()); }
-function setPool(p) { pool = p; }
+function setPool(p) { pool = p; ready = Promise.resolve(); }
+
+// First use on a fresh database: create the tables from db/schema.sql (every statement is "if not exists").
+let ready = null;
+function ensureSchema() {
+  if (ready) return ready;
+  ready = (async () => {
+    const r = await getPool().query("select to_regclass('public.jobs') as t");
+    if (r.rows[0] && r.rows[0].t) return;
+    const fs = require("fs"), path = require("path");
+    const file = [path.join(__dirname, "../../db/schema.sql"), path.join(process.cwd(), "db/schema.sql")].find((f) => fs.existsSync(f));
+    const client = await getPool().connect();
+    try { await client.query(fs.readFileSync(file, "utf8")); console.log("schema created"); } finally { client.release(); }
+  })().catch((e) => { ready = null; throw e; });
+  return ready;
+}
 
 const wrap = (runner) => ({
   q: async (text, params) => (await runner.query(text, params)).rows,
   one: async (text, params) => (await runner.query(text, params)).rows[0] || null,
 });
 
-const q = (text, params) => wrap(getPool()).q(text, params);
-const one = (text, params) => wrap(getPool()).one(text, params);
+const q = async (text, params) => { await ensureSchema(); return wrap(getPool()).q(text, params); };
+const one = async (text, params) => { await ensureSchema(); return wrap(getPool()).one(text, params); };
 
 // Runs fn inside a transaction. fn receives { q, one } bound to the same connection.
 async function tx(fn) {
+  await ensureSchema();
   const client = await getPool().connect();
   try {
     await client.query("begin");
@@ -50,4 +68,4 @@ async function tx(fn) {
 
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 
-module.exports = { q, one, tx, num, setPool, getPool };
+module.exports = { q, one, tx, num, setPool, getPool, ensureSchema, dbUrl };
