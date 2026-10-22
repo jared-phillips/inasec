@@ -4,24 +4,28 @@
 */
 const test = require("node:test");
 const assert = require("node:assert");
-const { makeDb, fakeStripe, client } = require("./helpers/harness");
+const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness");
 
 process.env.WR_IGNORE_HOURS = "1";
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
+process.env.APP_URL = "https://wizzrepairs.com";
+process.env.AUTH_SECRET = "test-secret-" + "a".repeat(32);
 
-let api, db, S, pushes = [], pool;
+let api, db, S, pushes = [], texts = [], pool, signIn;
 const OPS = "x".repeat(40);
-const tok = (uid, phone) => `test:${uid}:${phone}`;
-const CUST = tok("cust1", "+61400000001"), CUST2 = tok("cust2", "+61400000002");
-const TRADIE = tok("tr1", "+61400000010"), TRADIE2 = tok("tr2", "+61400000011");
+// Filled in by test.before, by signing in for real.
+let CUST, CUST2, TRADIE, TRADIE2;
 
 test.before(async () => {
   pool = await makeDb();
   db = require("../api/_lib/db"); db.setPool(pool);
-  require("../api/_lib/auth").setVerifier(async (t) => { const [k, sub, phone] = t.split(":"); if (k !== "test") throw new Error("bad"); return { sub, phone_number: phone }; });
+  require("../api/_lib/sms").setSender(async (to, body) => { texts.push({ to, body }); });
   S = fakeStripe(); require("../api/_lib/pay").setStripe(S);
   require("../api/_lib/push").setSender({ sendNotification: async (sub, msg) => { pushes.push(JSON.parse(msg)); } });
   api = client(require("../api/v1"));
+  signIn = phoneSignIn(api, texts);
+  CUST = await signIn("+61400000001"); CUST2 = await signIn("+61400000002");
+  TRADIE = await signIn("+61400000010"); TRADIE2 = await signIn("+61400000011");
 });
 test.after(async () => { await pool.end(); });
 

@@ -44,15 +44,33 @@ npm test        # 33 tests: prices, cancellation, privacy, API, sheet sync and a
 2. That adds `DATABASE_URL` to the project's environment variables automatically.
 3. Neon console > SQL editor > paste `db/schema.sql` > Run. (Or `DATABASE_URL=... npm run db:migrate` from your laptop.)
 
-## 3. SMS sign-in: Google Identity Platform (20 minutes)
+## 3. SMS sign-in (10 minutes)
 
-1. console.firebase.google.com > Add project > name it `wizzrepairs`. Use hello@wizzrepairs.com.
-2. Upgrade the project to the pay-as-you-go (Blaze) plan. SMS sign-in needs billing on. Set a budget alert at $20.
-3. Authentication > Sign-in method > **Phone** > Enable.
-4. Authentication > Settings > **SMS region policy** > Allow only **Australia**. This blocks SMS fraud from overseas numbers.
-5. Authentication > Settings > **Authorised domains** > add `wizzrepairs.com.au`, `wizzrepairs.com` and your `*.vercel.app` domain.
-6. Project settings > General > Your apps > **Web app** > Register. Copy `apiKey`, `authDomain` and `projectId` into Vercel (step 6). These are public keys; it's fine that the browser sees them.
-7. For testing without real texts: Authentication > Sign-in method > Phone > **Phone numbers for testing** > add `+61 400 000 001` with code `123456`.
+Sign-in runs on our own database (`api/_lib/auth.js`): we text a 6-digit code, check it, and issue a
+session token we sign ourselves. The only outside service is the company that sends the text.
+
+1. Sign up at **clicksend.com**. Account > **API Credentials**: copy the API username and API key.
+2. Top up with credit. It is prepaid, so it stops when the credit runs out — that is the spending cap.
+3. Optional: Numbers > **Sender IDs** to register `WizzRepair` (11 characters max) so texts come from the
+   name rather than a number. Without it ClickSend sends from a shared number, which works fine.
+4. Generate the signing secret for session tokens and keep it somewhere safe:
+
+   ```
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+   ```
+
+5. Put `SMS_USER`, `SMS_KEY` and `AUTH_SECRET` into Vercel (step 6).
+
+**Changing provider** is an env var change, not a code change. `api/_lib/sms.js` also speaks Twilio
+(`SMS_PROVIDER=twilio`, plus `SMS_FROM`) and Cellcast (`SMS_PROVIDER=cellcast`). Cellcast is cheaper per
+message; confirm its API shape against their docs before switching.
+
+**What stops SMS abuse:** Australian mobiles only, 3 codes an hour per number, 10 an hour per IP,
+30 seconds between sends, codes stored hashed and dead after 10 minutes or 5 wrong guesses, and prepaid
+credit as the hard stop.
+
+**Testing without real texts:** leave `SMS_USER` and `SMS_KEY` unset. `POST /api/v1/auth/start` then
+returns the code in its response instead of texting it, and the sign-in sheet fills it in for you.
 
 ## 4. Payments: Stripe Connect (30 minutes, plus Stripe's review)
 
@@ -81,9 +99,11 @@ Vercel > Project > Settings > Environment Variables (Production and Preview):
 | Name | Value |
 |---|---|
 | `DATABASE_URL` | added by the Neon integration |
-| `FIREBASE_PROJECT_ID` | from step 3 |
-| `FIREBASE_API_KEY` | from step 3 |
-| `FIREBASE_AUTH_DOMAIN` | from step 3 (usually `<project>.firebaseapp.com`) |
+| `AUTH_SECRET` | from step 3. 32+ random characters. Changing it signs everyone out |
+| `SMS_USER` | ClickSend API username |
+| `SMS_KEY` | ClickSend API key |
+| `SMS_PROVIDER` | optional, defaults to `clicksend` |
+| `SMS_FROM` | optional sender ID, 11 characters max (required for Twilio) |
 | `STRIPE_SECRET_KEY` | `sk_test_...` then `sk_live_...` |
 | `STRIPE_PUBLISHABLE_KEY` | `pk_test_...` then `pk_live_...` |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...,whsec_...` (both endpoints) |
@@ -134,7 +154,7 @@ Ops gets an email (to ops@) for: new applications, documents uploaded, a job wit
 ## 9. Go live
 
 1. Swap the Stripe keys and webhook secret for live ones in Vercel. Re-create the webhook in live mode.
-2. Remove the Firebase test phone numbers.
+2. Check ClickSend has credit and `SMS_USER`/`SMS_KEY` are set in Production, not just Preview.
 3. Merge to `main` with `live: true`. The preview banner disappears.
 4. Lawyer review of the updated terms first (see below). Supply before demand: tradies online in each postcode before any customer ads.
 

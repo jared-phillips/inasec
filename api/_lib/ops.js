@@ -140,7 +140,7 @@ async function action(b, by) {
       return { ok: true };
     case "release_payout": {
       await db.q("update jobs set payout_hold = false, status = case when status = 'disputed' then 'confirmed' else status end where id = $1", [b.job_id]);
-      const n = await M.releaseJobPayouts(b.job_id);
+      const n = await M.releaseJobPayouts(b.job_id, { includeHeld: true }); // explicit ops action: may release held payouts
       await event(db, b.job_id, "payout_released_by_ops", "ops", { by: who, payouts: n });
       return { ok: true, released: n };
     }

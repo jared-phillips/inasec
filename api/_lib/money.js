@@ -188,35 +188,46 @@ async function createPayouts(t, job) {
 }
 
 // Send one payout to the tradie's Stripe account. Safe to call twice (idempotency key per payout).
-async function releasePayout(payoutId) {
-  const p = await db.one(`select p.*, t.stripe_account_id, pay.stripe_charge from payouts p join tradies t on t.id = p.tradie_id
-    left join payments pay on pay.id = p.payment_id where p.id = $1`, [payoutId]);
-  if (!p || !["pending", "held", "failed"].includes(p.status)) return p;
-  if (num(p.amount) <= 0) return db.one("update payouts set status = 'released', released_at = now() where id = $1 returning *", [p.id]);
-  if (!p.stripe_account_id) {
-    await db.q("update payouts set status = 'failed', note = 'Tradie has no Stripe payout account yet' where id = $1", [p.id]);
-    await event(db, p.job_id, "payout_failed", "system", { payout_id: p.id, why: "no Stripe account" }, { alert: true, tradie_id: p.tradie_id });
-    return null;
-  }
-  try {
-    const tr = await stripe().transfers.create({
-      amount: R.cents(p.amount), currency: "aud", destination: p.stripe_account_id, transfer_group: p.job_id,
-      source_transaction: p.stripe_charge || undefined,
-      description: `WizzRepairs ${p.job_id} ${p.kind.replace("_", " ")}`, metadata: { payout_id: p.id, job_id: p.job_id },
-    }, { idempotencyKey: "payout-" + p.id });
-    const done = await db.one("update payouts set status = 'released', released_at = now(), stripe_transfer_id = $2, note = null where id = $1 returning *", [p.id, tr.id]);
-    await event(db, p.job_id, "payout_released", "system", { payout_id: p.id, amount: num(p.amount), kind: p.kind }, { tradie_id: p.tradie_id });
-    return done;
-  } catch (e) {
-    await db.q("update payouts set status = 'failed', note = $2 where id = $1", [p.id, String(e.message).slice(0, 300)]);
-    await event(db, p.job_id, "payout_failed", "system", { payout_id: p.id, why: e.message }, { alert: true, tradie_id: p.tradie_id });
-    return null;
-  }
+// The hold is enforced here, at the moment the money moves: the payout row is locked and the job row is share-locked, so a hold
+// (problem report, bank dispute, ops) either lands first and we skip, or waits until this transfer is done.
+// A held payout, or a payout on a job that is on hold, only goes out when ops releases it on purpose ({ override: true }).
+async function releasePayout(payoutId, { override = false } = {}) {
+  return db.tx(async (x) => {
+    const p = await x.one(`select p.*, t.stripe_account_id, pay.stripe_charge, j.payout_hold
+      from payouts p join jobs j on j.id = p.job_id join tradies t on t.id = p.tradie_id
+      left join payments pay on pay.id = p.payment_id
+      where p.id = $1 for update of p for share of j`, [payoutId]);
+    const allowed = override ? ["pending", "held", "failed"] : ["pending", "failed"];
+    if (!p || !allowed.includes(p.status)) return p;
+    if (p.payout_hold && !override) return p;
+    if (num(p.amount) <= 0) return x.one("update payouts set status = 'released', released_at = now() where id = $1 returning *", [p.id]);
+    if (!p.stripe_account_id) {
+      await x.q("update payouts set status = 'failed', note = 'Tradie has no Stripe payout account yet' where id = $1", [p.id]);
+      await event(x, p.job_id, "payout_failed", "system", { payout_id: p.id, why: "no Stripe account" }, { alert: true, tradie_id: p.tradie_id });
+      return null;
+    }
+    try {
+      const tr = await stripe().transfers.create({
+        amount: R.cents(p.amount), currency: "aud", destination: p.stripe_account_id, transfer_group: p.job_id,
+        source_transaction: p.stripe_charge || undefined,
+        description: `WizzRepairs ${p.job_id} ${p.kind.replace("_", " ")}`, metadata: { payout_id: p.id, job_id: p.job_id },
+      }, { idempotencyKey: "payout-" + p.id });
+      const done = await x.one("update payouts set status = 'released', released_at = now(), stripe_transfer_id = $2, note = null where id = $1 returning *", [p.id, tr.id]);
+      await event(x, p.job_id, "payout_released", "system", { payout_id: p.id, amount: num(p.amount), kind: p.kind }, { tradie_id: p.tradie_id });
+      return done;
+    } catch (e) {
+      await x.q("update payouts set status = 'failed', note = $2 where id = $1", [p.id, String(e.message).slice(0, 300)]);
+      await event(x, p.job_id, "payout_failed", "system", { payout_id: p.id, why: e.message }, { alert: true, tradie_id: p.tradie_id });
+      return null;
+    }
+  });
 }
 
-async function releaseJobPayouts(jobId) {
-  const rows = await db.q("select id from payouts where job_id = $1 and status in ('pending','held')", [jobId]);
-  for (const r of rows) await releasePayout(r.id);
+// Customer confirmation and the auto-release job send pending payouts only.
+// Held payouts go out only through ops: releaseJobPayouts(id, { includeHeld: true }).
+async function releaseJobPayouts(jobId, { includeHeld = false } = {}) {
+  const rows = await db.q("select id from payouts where job_id = $1 and status = any($2::text[])", [jobId, includeHeld ? ["pending", "held"] : ["pending"]]);
+  for (const r of rows) await releasePayout(r.id, { override: includeHeld });
   return rows.length;
 }
 
@@ -249,5 +260,5 @@ async function refundJob(jobId) {
   }
 }
 
-module.exports = { ensureCustomer, createBookingIntent, confirmBooking, captureCallOut, releaseHold, captureCancelFee,
+module.exports = { ensureCustomer, createBookingIntent, confirmBooking, heldPayment, captureCallOut, releaseHold, captureCancelFee,
   chargeQuote, settleQuotePayment, createPayouts, releasePayout, releaseJobPayouts, releaseDuePayouts, refundJob };

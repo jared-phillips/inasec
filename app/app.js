@@ -41,7 +41,7 @@
     var t = (job && (job.tradie || job.handed_back)) || {};
     return String(str || "").replace(/\{name\}/g, t.name || "Your tradie").replace(/\{by\}/g, job && job.arrive_by ? time(job.arrive_by) : "").replace(/\{eta\}/g, t.eta_min || "");
   }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function esc(s) { return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
   // ---------- navigation ----------
   function current() { var c = $$(".screen").find(function (s) { return !s.hidden; }); return c && c.getAttribute("data-screen"); }
@@ -153,12 +153,12 @@
     if (i === 0) tags.push('<span class="tag go">Fastest</span>');
     if (o === topRated && list.length > 1 && o.google) tags.push('<span class="tag">Top rated on Google</span>');
     return '<article class="offer-card' + (i === 0 ? " first" : "") + '">' +
-      '<div class="offer-top"><div class="offer-eta"><b>' + o.eta_min + ' min</b><span>Arrives by ' + time(Date.now() + o.eta_min * 60000) + '</span></div>' +
+      '<div class="offer-top"><div class="offer-eta"><b>' + esc(o.eta_min) + ' min</b><span>Arrives by ' + time(Date.now() + o.eta_min * 60000) + '</span></div>' +
       '<div class="offer-price"><b>' + money(window.TT_total(o.call_out)) + '</b><span>total</span><span>incl. ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
       (tags.length ? '<div class="tagline">' + tags.join("") + "</div>" : "") +
-      '<div class="who-row"><div class="avatar">' + o.initials + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Licence ' + o.licence + ", " + esc(o.vehicle) + "</div></div></div>" +
-      '<div class="ratings"><div><b>' + (o.rating ? STAR + o.rating : "New") + '</b><span>WizzRepairs, ' + o.jobs + ' jobs</span></div><div><b>' + (o.google ? STAR + o.google : "–") + '</b><span>Google' + (o.google ? ", " + o.googleCount + " reviews" : "") + "</span></div></div>" +
-      '<button class="btn btn-primary" data-choose="' + o.offer_id + '">Choose ' + esc(o.name) + "</button></article>";
+      '<div class="who-row"><div class="avatar">' + esc(o.initials) + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Licence ' + esc(o.licence) + ", " + esc(o.vehicle) + "</div></div></div>" +
+      '<div class="ratings"><div><b>' + (o.rating ? STAR + esc(o.rating) : "New") + '</b><span>WizzRepairs, ' + esc(o.jobs) + ' jobs</span></div><div><b>' + (o.google ? STAR + esc(o.google) : "–") + '</b><span>Google' + (o.google ? ", " + esc(o.googleCount) + " reviews" : "") + "</span></div></div>" +
+      '<button class="btn btn-primary" data-choose="' + esc(o.offer_id) + '">Choose ' + esc(o.name) + "</button></article>";
   }
   function renderOffers(job) {
     if (current() !== "offers" && current() !== "pay") go("offers", { replace: true });
@@ -176,7 +176,7 @@
     var b = e.target.closest("[data-choose]"); if (!b) return;
     var o = state.job.offers.find(function (x) { return x.offer_id === b.getAttribute("data-choose"); });
     state.chosen = o;
-    $("#pay-pro").innerHTML = '<div class="avatar">' + o.initials + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Arrives by ' + time(Date.now() + o.eta_min * 60000) + "</div></div><div></div>";
+    $("#pay-pro").innerHTML = '<div class="avatar">' + esc(o.initials) + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Arrives by ' + time(Date.now() + o.eta_min * 60000) + "</div></div><div></div>";
     $("#pay-tier").textContent = o.tier;
     $("#pay-call").textContent = money(o.call_out); $("#pay-book").textContent = money(C.fees.booking);
     $("#pay-total").textContent = money(window.TT_total(o.call_out));
@@ -212,7 +212,7 @@
       var cls = i < idx ? "done" : i === idx ? "now" : "";
       return '<li class="' + cls + '"><i></i><span>' + s.label + "</span><time>" + (times[s.key] && i <= idx ? time(times[s.key]) : "") + "</time></li>";
     }).join("");
-    $("#t-pro").innerHTML = '<div class="avatar">' + t.initials + '</div><div><div class="pro-name">' + esc(t.full) + '</div><div class="pro-meta">' + STAR + t.rating + " WizzRepairs, " + t.google + " Google</div><div class=\"pro-meta\">Licence " + t.licence + '</div></div><div style="text-align:right"><div class="plate">' + t.plate + '</div><div class="pro-meta" style="margin-top:6px;justify-content:flex-end">' + esc(t.vehicle) + "</div></div>";
+    $("#t-pro").innerHTML = '<div class="avatar">' + esc(t.initials) + '</div><div><div class="pro-name">' + esc(t.full) + '</div><div class="pro-meta">' + STAR + esc(t.rating) + " WizzRepairs, " + esc(t.google) + " Google</div><div class=\"pro-meta\">Licence " + esc(t.licence) + '</div></div><div style="text-align:right"><div class="plate">' + esc(t.plate) + '</div><div class="pro-meta" style="margin-top:6px;justify-content:flex-end">' + esc(t.vehicle) + "</div></div>";
     $("#wait-tip").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>' + WAIT[job.trade] + "</span>";
     $("#wait-tip").hidden = st === "arrived";
     $("#cancel-job").hidden = st === "arrived" || !$("#cancel-box").hidden;
@@ -248,7 +248,7 @@
     $("#c-sub").textContent = "Confirming releases payment to " + t.name + ".";
     $("[data-screen=confirm] .field > span").textContent = "Rate " + t.name;
     $("#receipt").innerHTML =
-      '<div class="line"><span>Call-out<small>' + t.tier + "</small></span><span class=\"amt\">" + money(job.call_out) + "</span></div>" +
+      '<div class="line"><span>Call-out<small>' + esc(t.tier) + "</small></span><span class=\"amt\">" + money(job.call_out) + "</span></div>" +
       '<div class="line"><span>Booking fee</span><span class="amt">' + money(job.booking_fee) + "</span></div>" +
       (job.paid && job.paid.quote ? '<div class="line"><span>Extra work</span><span class="amt">' + money(job.paid.quote) + "</span></div>" : "") +
       '<div class="line total"><span>Charged</span><span class="amt">' + money(window.TT_total(job.call_out) + ((job.paid && job.paid.quote) || 0)) + "</span></div>";

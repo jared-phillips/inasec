@@ -26,13 +26,23 @@ function makePool() {
 function getPool() { return pool || (pool = makePool()); }
 function setPool(p) { pool = p; ready = Promise.resolve(); }
 
+// Small changes for databases created before a column existed. Safe to run on every cold start.
+async function migrate() {
+  const pool = getPool();
+  const has = await pool.query("select 1 from information_schema.columns where table_name = 'stripe_events' and column_name = 'processed_at'");
+  if (!has.rows.length) {
+    await pool.query("alter table stripe_events add column if not exists processed_at timestamptz");
+    await pool.query("update stripe_events set processed_at = created_at where processed_at is null"); // everything logged so far was handled
+  }
+}
+
 // First use on a fresh database: create the tables from db/schema.sql (every statement is "if not exists").
 let ready = null;
 function ensureSchema() {
   if (ready) return ready;
   ready = (async () => {
-    const r = await getPool().query("select to_regclass('public.jobs') as t");
-    if (r.rows[0] && r.rows[0].t) return;
+    const r = await getPool().query("select to_regclass('public.phone_codes') as t");
+    if (r.rows[0] && r.rows[0].t) { await migrate(); return; }
     const fs = require("fs"), path = require("path");
     const file = [path.join(__dirname, "../../db/schema.sql"), path.join(process.cwd(), "db/schema.sql")].find((f) => fs.existsSync(f));
     const client = await getPool().connect();

@@ -5,22 +5,27 @@
 */
 const test = require("node:test");
 const assert = require("node:assert");
-const { makeDb, fakeStripe, client } = require("./helpers/harness");
+const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness");
 const { openApp } = require("./helpers/ui");
 
 process.env.WR_IGNORE_HOURS = "1";
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
+process.env.APP_URL = "https://wizzrepairs.com";
+process.env.AUTH_SECRET = "test-secret-" + "a".repeat(32);
 const OPS = "x".repeat(40);
 
 test("customer and tradie apps work together end to end", { timeout: 90000 }, async () => {
   const pool = await makeDb();
   const db = require("../api/_lib/db"); db.setPool(pool);
-  require("../api/_lib/auth").setVerifier(async (t) => { const [, sub, phone] = t.split(":"); return { sub, phone_number: phone }; });
+  const texts = [];
+  require("../api/_lib/sms").setSender(async (to, body) => { texts.push({ to, body }); });
   const S = fakeStripe(); require("../api/_lib/pay").setStripe(S);
   const api = client(require("../api/v1"));
+  const signIn = phoneSignIn(api, texts);
+  const TRADIE = await signIn("+61400000010"), CUST = await signIn("+61400000001");
 
   // ---------- tradie applies in the app
-  const T = await openApp("app/pro.html", { api, S, phone: "+61400000010", uid: "tr1" });
+  const T = await openApp("app/pro.html", { api, S, phone: "+61400000010", token: TRADIE });
   await T.until(() => T.screen() === "welcome", "welcome");
   T.click("#signin");
   await T.until(() => T.screen() === "apply", "apply form");
@@ -64,7 +69,7 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   await T.until(() => T.$("#online").getAttribute("aria-pressed") === "true", "online");
 
   // ---------- customer books
-  const Cu = await openApp("app/index.html", { api, S, phone: "+61400000001", uid: "c1" });
+  const Cu = await openApp("app/index.html", { api, S, phone: "+61400000001", token: CUST });
   await Cu.until(() => Cu.screen() === "home" && Cu.$("#tiles [data-trade]"), "customer home");
   Cu.click('#tiles [data-trade="plumber"]');
   await Cu.until(() => Cu.screen() === "issue", "issue");

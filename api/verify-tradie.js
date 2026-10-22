@@ -44,7 +44,9 @@ async function checkLicence(licenceNumber) {
   if (!r.ok) throw new Error(`NSW verify failed (${r.status})`);
   const raw = await r.json();
   const list = Array.isArray(raw) ? raw : (raw.results || raw.licences || raw.data || []);
-  const match = list.find((l) => String(l.licenceNumber || l.LicenceNumber || "").toUpperCase() === licenceNumber.toUpperCase()) || list[0];
+  // Exact match only. Never fall back to the first result: it could be a different person's licence.
+  const norm = (s) => String(s || "").replace(/\s+/g, "").toUpperCase();
+  const match = list.find((l) => norm(l.licenceNumber || l.LicenceNumber) === norm(licenceNumber));
   if (!match) return { ok: false, status: "Not found", raw };
   const status = match.status || match.licenceStatus || match.Status || "";
   const expiry = match.expiryDate || match.ExpiryDate || null;

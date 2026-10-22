@@ -8,11 +8,13 @@
              POST /tradie/offers/:jobId, POST /tradie/offers/:jobId/pass, POST /tradie/offers/:jobId/withdraw,
              POST /tradie/jobs/:id/status, /no-access, /hand-back, /quote, /rate-customer,
              GET /tradie/earnings, GET /tradie/history, POST /tradie/payouts/setup, GET /tradie/payouts/status, POST /tradie/payouts/dashboard
+  Sign in:   POST /auth/start { phone }, POST /auth/verify { phone, code } -> { token, user }
   Anyone:    GET /public-config, POST /waitlist, POST /push/subscribe (signed in)
   Ops sheet: GET /ops/export?since=, POST /ops/tick, POST /ops/action   (Authorization: Bearer OPS_SHARED_SECRET)
 */
 const { send, readJson, fail, HttpError, timingSafeEqual } = require("./_lib/http");
-const { currentUser } = require("./_lib/auth");
+const { currentUser, startSignIn, verifySignIn } = require("./_lib/auth");
+const sms = require("./_lib/sms");
 const customer = require("./_lib/customer");
 const tradie = require("./_lib/tradie");
 const ops = require("./_lib/ops");
@@ -25,20 +27,23 @@ function opsOnly(req) {
   const secret = process.env.OPS_SHARED_SECRET || "";
   if (secret.length < 32 || !timingSafeEqual(got, secret)) fail(401, "not_allowed");
 }
-function origin(req) {
-  if (process.env.APP_URL) return process.env.APP_URL;
-  const host = req.headers["x-forwarded-host"] || req.headers.host;
-  return host ? `https://${host}` : "";
+// Where Stripe sends people back to. Comes from configuration only, never from request headers.
+function origin() {
+  let u;
+  try { u = new URL(process.env.APP_URL || ""); } catch (_) { fail(500, "config", "APP_URL is not set."); }
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+  if (u.protocol !== "https:" && !(local && u.protocol === "http:")) fail(500, "config", "APP_URL must start with https://");
+  return u.origin;
 }
 
 const routes = [
   ["GET", "public-config", async () => ({
     stripe_pk: process.env.STRIPE_PUBLISHABLE_KEY || null,
-    firebase: process.env.FIREBASE_API_KEY ? { apiKey: process.env.FIREBASE_API_KEY, authDomain: process.env.FIREBASE_AUTH_DOMAIN || `${process.env.FIREBASE_PROJECT_ID}.firebaseapp.com`, projectId: process.env.FIREBASE_PROJECT_ID } : null,
+    sign_in: (process.env.AUTH_SECRET || "").length >= 32,
     vapid_public_key: process.env.VAPID_PUBLIC_KEY || null,
   })],
   ["GET", "health", async () => {
-    const out = { db: "missing", tables: 0, sign_in: !!process.env.FIREBASE_API_KEY, payments: !!process.env.STRIPE_SECRET_KEY,
+    const out = { db: "missing", tables: 0, sign_in: (process.env.AUTH_SECRET || "").length >= 32, sms: sms.configured(), payments: !!process.env.STRIPE_SECRET_KEY,
       webhooks: !!process.env.STRIPE_WEBHOOK_SECRET, push: !!process.env.VAPID_PUBLIC_KEY, ops_sheet: (process.env.OPS_SHARED_SECRET || "").length >= 32 };
     if (!db.dbUrl()) return out;
     try {
@@ -48,6 +53,8 @@ const routes = [
     } catch (e) { out.db = "error: " + e.message.slice(0, 120); }
     return out;
   }],
+  ["POST", "auth/start", async (req, b) => startSignIn(req, b)],
+  ["POST", "auth/verify", async (req, b) => verifySignIn(req, b)],
   ["POST", "waitlist", async (req, b) => customer.waitlist(b)],
   ["POST", "push/subscribe", async (req, b) => {
     const u = await currentUser(req);
@@ -87,7 +94,7 @@ const routes = [
   ["POST", `tradie/jobs/${JOB}/rate-customer`, async (req, b, m) => tradie.rateCustomer(await currentUser(req), m[1], b)],
   ["GET", "tradie/earnings", async (req) => tradie.earnings(await currentUser(req))],
   ["GET", "tradie/history", async (req) => tradie.history(await currentUser(req))],
-  ["POST", "tradie/payouts/setup", async (req) => tradie.stripeOnboard(await currentUser(req), origin(req))],
+  ["POST", "tradie/payouts/setup", async (req) => tradie.stripeOnboard(await currentUser(req), origin())],
   ["GET", "tradie/payouts/status", async (req) => tradie.stripeStatus(await currentUser(req))],
   ["POST", "tradie/payouts/dashboard", async (req) => tradie.stripeDashboard(await currentUser(req))],
 

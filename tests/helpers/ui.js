@@ -1,15 +1,15 @@
 /*
   Runs the real customer and tradie apps (HTML + JS) in jsdom against the real API router.
-  Only lib/live.js (Firebase sign-in and Stripe.js, both loaded from Google/Stripe CDNs) is swapped for a stand-in
-  with the same interface. Everything else is the code that ships.
+  Only lib/live.js (the sign-in sheet and Stripe.js, which loads from Stripe's CDN) is swapped for a stand-in
+  with the same interface. The token it uses is a real one, minted by the real sign-in route.
 */
 const fs = require("fs"), path = require("path");
 const { JSDOM, ResourceLoader, VirtualConsole } = require("jsdom");
 const root = path.join(__dirname, "..", "..");
 
-function fakeLive(win, api, S, phone, uid, speed) {
+function fakeLive(win, api, S, phone, authToken, speed) {
   let user = null, pending = null;
-  const token = () => (user ? `test:${uid}:${phone}` : null);
+  const token = () => (user ? authToken : null);
   return {
     init: async () => user,
     user: () => user,
@@ -18,7 +18,7 @@ function fakeLive(win, api, S, phone, uid, speed) {
       if (r.status !== 200) { const e = new Error((r.body && r.body.message) || "error"); e.code = r.body && r.body.error; e.status = r.status; e.data = r.body; throw e; }
       return r.body;
     },
-    signIn: async () => { user = { uid }; return user; },
+    signIn: async () => { user = { phone: phone }; return user; },
     signOut: async () => { user = null; },
     e164: (v) => v,
     enablePush: async () => "unsupported",
@@ -33,7 +33,7 @@ function fakeLive(win, api, S, phone, uid, speed) {
   };
 }
 
-async function openApp(file, { api, S, phone, uid, speed = 150 }) {
+async function openApp(file, { api, S, phone, token, speed = 150 }) {
   class Loader extends ResourceLoader {
     fetch(url) {
       if (/assets\/js\/config\.js/.test(url)) {
@@ -58,7 +58,7 @@ async function openApp(file, { api, S, phone, uid, speed = 150 }) {
       win.scrollTo = () => {};
       win.HTMLElement.prototype.scrollIntoView = function () {};
       Object.defineProperty(win, "TT_live", { configurable: true, get: () => win.__live, set: () => {} });
-      win.__live = fakeLive(win, api, S, phone, uid, speed);
+      win.__live = fakeLive(win, api, S, phone, token, speed);
       win.fetch = async (url, o) => {  // only document uploads use fetch directly
         if (/upload-url/.test(url)) return { ok: true, json: async () => ({ url: "https://storage.test/put", path: "x" }) };
         if (/storage\.test/.test(url)) return { ok: true, json: async () => ({}) };

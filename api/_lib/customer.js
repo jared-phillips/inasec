@@ -83,9 +83,24 @@ async function cancel(user, id) {
   if (!J.ACTIVE.includes(job.status)) fail(409, "cannot_cancel", "This job can't be cancelled now.");
   const terms = R.cancelTerms(J.cancelShape(job), Date.now());
   if (terms.fee === null) fail(409, "cannot_cancel", terms.why);
-  if (terms.fee > 0) await M.captureCancelFee(job, terms.fee); else await M.releaseHold(job.id);
-  await db.q(`update jobs set status = 'cancelled', cancelled_at = now(), cancel_fee = $2, cancel_reason = $3, cancelled_by = 'customer' where id = $1`,
-    [id, terms.fee, terms.why]);
+  // Claim the cancellation first. If the job moved on since we read it (the tradie just arrived and the call-out was taken),
+  // no row matches and we stop before touching any money.
+  const claimed = await db.one(`update jobs set status = 'cancelled', cancelled_at = now(), cancel_fee = $3, cancel_reason = $4, cancelled_by = 'customer'
+    where id = $1 and status = $2 returning id`, [id, job.status, terms.fee, terms.why]);
+  if (!claimed) fail(409, "job_moved", "Your tradie's status just changed. Check the latest and try again.");
+  try {
+    if (terms.fee > 0) await M.captureCancelFee(job, terms.fee); else await M.releaseHold(job.id);
+  } catch (e) {
+    const p = await M.heldPayment(job.id).catch(() => null);
+    if (p && p.status === "held") {
+      // Nothing moved on the card: put the job back so the customer can try again.
+      await db.q(`update jobs set status = $2, cancelled_at = null, cancel_fee = null, cancel_reason = null, cancelled_by = null where id = $1 and status = 'cancelled'`, [id, job.status]);
+    } else {
+      // Money already moved part-way: leave it cancelled and tell ops.
+      await event(db, id, "cancel_money_failed", "system", { why: String(e.message).slice(0, 200) }, { alert: true, tradie_id: job.tradie_id });
+    }
+    throw e;
+  }
   await db.q("update offers set status = 'expired' where job_id = $1 and status = 'sent'", [id]);
   await event(db, id, "cancelled", "customer", { fee: terms.fee, why: terms.why }, { tradie_id: job.tradie_id });
   await push.notifyTradies(job.tradie_id, { title: "Job cancelled", body: terms.fee ? `The customer cancelled. You'll get $${R.C().cancellation.tradieGets} for your time.` : "The customer cancelled before you set off.", url: "/app/pro.html", tag: "job-" + id });
@@ -121,15 +136,22 @@ async function quotePaid(user, id, quoteId, pi) {
 
 async function confirm(user, id, b) {
   const job = await ownJob(user, id);
+  if (job.status === "confirmed") return J.customerView(id); // second tap: already done, nothing more to do
   if (job.status !== "completed") fail(409, "not_completed", "Your tradie hasn't marked the job complete yet.");
   const stars = Math.max(1, Math.min(5, parseInt(b.rating, 10) || 5));
-  await db.tx(async (t) => {
-    await t.q("update jobs set status = 'confirmed', confirmed_at = now(), rating = $2, review = $3 where id = $1", [id, stars, text(b.review, 1000)]);
+  const done = await db.tx(async (t) => {
+    // Only the request that actually flips completed -> confirmed counts the rating and releases money.
+    const j = await t.one("update jobs set status = 'confirmed', confirmed_at = now(), rating = $2, review = $3 where id = $1 and status = 'completed' returning *",
+      [id, stars, text(b.review, 1000)]);
+    if (!j) return null;
     await t.q(`update tradies set rating = round(((coalesce(rating, 0) * rating_count) + $2) / (rating_count + 1), 2), rating_count = rating_count + 1 where id = $1`,
       [job.tradie_id, stars]);
     await event(t, id, "confirmed", "customer", { rating: stars }, { tradie_id: job.tradie_id });
+    return j;
   });
-  if (!job.payout_hold) await M.releaseJobPayouts(id);
+  if (!done) return J.customerView(id); // another request got there first
+  // Pending payouts only. releasePayout() re-checks the hold at the moment it sends the money.
+  if (!done.payout_hold) await M.releaseJobPayouts(id);
   await push.notifyTradies(job.tradie_id, { title: `${job.customer_name || "The customer"} confirmed the job`, body: `${stars} star${stars === 1 ? "" : "s"}. Your payout is on its way.`, url: "/app/pro.html#earnings", tag: "job-" + id });
   return J.customerView(id);
 }

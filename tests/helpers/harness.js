@@ -1,6 +1,6 @@
 /*
   Test harness: a real Postgres (PGlite, in process), a fake Stripe that behaves like the real API for the calls we make,
-  fake phone sign-in tokens ("test:<uid>:<phone>") and a recording push sender. No network.
+  real phone sign-in (codes captured from a recording SMS sender) and a recording push sender. No network.
 */
 const fs = require("fs"), path = require("path");
 const root = path.join(__dirname, "..", "..");
@@ -77,4 +77,20 @@ function client(handler) {
   };
 }
 
-module.exports = { makeDb, fakeStripe, client };
+// Signs in for real: POST auth/start, read the code out of the text we captured, POST auth/verify.
+// Tests therefore exercise the same code path production uses.
+function phoneSignIn(api, texts) {
+  return async (phone) => {
+    const start = await api("POST", "auth/start", { phone });
+    if (start.status !== 200) throw new Error("auth/start " + start.status + " " + JSON.stringify(start.body));
+    const last = texts[texts.length - 1];
+    if (!last || last.to !== phone) throw new Error("no code texted to " + phone);
+    const code = (last.body.match(/\b(\d{6})\b/) || [])[1];
+    if (!code) throw new Error("no 6-digit code in: " + last.body);
+    const done = await api("POST", "auth/verify", { phone, code });
+    if (done.status !== 200) throw new Error("auth/verify " + done.status + " " + JSON.stringify(done.body));
+    return done.body.token;
+  };
+}
+
+module.exports = { makeDb, fakeStripe, client, phoneSignIn };

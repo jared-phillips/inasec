@@ -261,7 +261,6 @@ async function setStatus(user, jobId, status) {
     const pending = await db.one("select 1 from quotes where job_id = $1 and status in ('sent','approved')", [jobId]);
     if (pending) fail(409, "quote_pending", "Wait for the customer to approve or decline your quote.");
   }
-  if (status === "arrived") await M.captureCallOut(jobId);
   const updated = await db.tx(async (x) => {
     let extra = "";
     if (status === "on_way") extra = ", on_way_at = now()";
@@ -270,6 +269,9 @@ async function setStatus(user, jobId, status) {
     if (status === "completed") extra = ", completed_at = now()";
     const j = await x.one(`update jobs set status = $2${extra} where id = $1 and status = $3 returning *`, [jobId, status, job.status]);
     if (!j) return null;
+    // Take the call-out only once this request has won the status change, inside the same transaction. If the capture fails
+    // the status change rolls back; a customer cancelling at the same moment waits here and then sees the job has moved on.
+    if (status === "arrived") await M.captureCallOut(jobId);
     if (status === "arrived" && j.late) await x.q("update tradies set late_count = late_count + 1 where id = $1", [t.id]);
     if (status === "completed") {
       await M.createPayouts(x, j);

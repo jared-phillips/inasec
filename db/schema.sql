@@ -8,7 +8,6 @@
 -- ---------------------------------------------------------------- people
 create table if not exists users (
   id                 uuid primary key default gen_random_uuid(),
-  firebase_uid       text unique not null,          -- Google Identity Platform (phone sign-in)
   phone              text unique not null,          -- E.164, e.g. +61400000000
   first_name         text,
   email              text,
@@ -233,7 +232,8 @@ create table if not exists waitlist (
 create table if not exists stripe_events (
   id                 text primary key,
   type               text not null,
-  created_at         timestamptz not null default now()
+  created_at         timestamptz not null default now(),   -- when processing started
+  processed_at       timestamptz                           -- set once the work is finished; null = unfinished
 );
 
 -- ---------------------------------------------------------------- updated_at, used by the sheet sync
@@ -250,3 +250,22 @@ begin
     execute format('create index if not exists %I on %I (updated_at)', t || '_updated_idx', t);
   end loop;
 end $$;
+
+-- ---------------------------------------------------------------- phone sign-in codes
+-- One row per code we text out. We store a hash, never the code itself.
+create table if not exists phone_codes (
+  id          uuid primary key default gen_random_uuid(),
+  phone       text not null,                 -- E.164, e.g. +61400000000
+  code_hash   text not null,                 -- sha256(code + phone + AUTH_SECRET)
+  attempts    int not null default 0,        -- wrong guesses so far
+  ip          text,
+  sent_at     timestamptz not null default now(),
+  expires_at  timestamptz not null,
+  used_at     timestamptz
+);
+create index if not exists phone_codes_phone_idx on phone_codes (phone, sent_at desc);
+create index if not exists phone_codes_ip_idx on phone_codes (ip, sent_at desc);
+
+-- ---------------------------------------------------------------- migrations
+-- Safe to re-run. Older databases were built around Firebase sign-in.
+alter table users drop column if exists firebase_uid;

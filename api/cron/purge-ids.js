@@ -13,6 +13,7 @@ module.exports = async (req, res) => {
   const folders = (await list("")).filter((o) => !o.id && REF.test(o.name)).map((o) => o.name);
 
   const purged = [];
+  let auditFailed = 0;
   for (const ref of folders) {
     const old = (await list(ref)).filter((o) => o.id && o.name.startsWith("id.") && Date.parse(o.created_at) < cutoff);
     if (!old.length) continue;
@@ -20,8 +21,9 @@ module.exports = async (req, res) => {
     purged.push(ref);
     try { await opsSheet("idPurged", { docs_ref: ref }); }
     catch (e) { console.error("ops sheet stamp failed", ref, e.message); }
-    await audit({ actor: "cron", action: "purge", docs_ref: ref, detail: `older than ${maxDays} days` });
+    try { await audit({ actor: "cron", action: "purge", docs_ref: ref, detail: `older than ${maxDays} days` }); }
+    catch (e) { auditFailed++; console.error("purge audit failed", ref, e.message); }
   }
-  console.log(JSON.stringify({ job: "purge-ids", checked: folders.length, purged: purged.length }));
-  return res.status(200).json({ checked: folders.length, purged: purged.length });
+  console.log(JSON.stringify({ job: "purge-ids", checked: folders.length, purged: purged.length, audit_failed: auditFailed }));
+  return res.status(200).json({ checked: folders.length, purged: purged.length, audit_failed: auditFailed });
 };

@@ -30,8 +30,17 @@ module.exports = async (req, res) => {
     res.statusCode = 400; return res.end("bad signature");
   }
   try {
-    const fresh = await db.one("insert into stripe_events (id, type) values ($1, $2) on conflict do nothing returning id", [evt.id, evt.type]);
-    if (!fresh) { res.statusCode = 200; return res.end("duplicate"); }
+    // Claim the event. Only a finished event counts as a duplicate. A claim that is still unfinished after 2 minutes means an
+    // earlier delivery died part-way (timeout, crash): take it over and do the work again (the handlers are safe to repeat).
+    const claimed = await db.one(`insert into stripe_events (id, type) values ($1, $2)
+      on conflict (id) do update set created_at = now()
+        where stripe_events.processed_at is null and stripe_events.created_at < now() - interval '2 minutes'
+      returning id`, [evt.id, evt.type]);
+    if (!claimed) {
+      const seen = await db.one("select processed_at from stripe_events where id = $1", [evt.id]);
+      if (seen && seen.processed_at) { res.statusCode = 200; return res.end("duplicate"); }
+      res.statusCode = 409; return res.end("in progress, retry"); // Stripe retries anything that isn't 2xx
+    }
     const o = evt.data.object;
     if (evt.type === "payment_intent.amount_capturable_updated" && o.metadata && o.metadata.kind === "call_out") {
       try { const out = await M.confirmBooking(o.metadata.job_id, o.id, "system"); if (out.booked) await notifyBooked(out); }
@@ -49,6 +58,7 @@ module.exports = async (req, res) => {
         await event(db, pay.job_id, "bank_dispute", "system", { amount: o.amount / 100, reason: o.reason }, { alert: true });
       }
     }
+    await db.q("update stripe_events set processed_at = now() where id = $1", [evt.id]);
     res.statusCode = 200; res.end("ok");
   } catch (e) {
     console.error("webhook", evt.type, e);

@@ -55,10 +55,10 @@ async function signedRead(path, seconds = 300) {
 }
 
 // Access log: every view, decision and deletion. Table created in docs/compliance/id-handling.md.
+// Throws if the log write fails (network error or a non-2xx answer), so callers can't carry on thinking it was logged.
 async function audit(row) {
-  try {
-    await sb(`/rest/v1/doc_access_log`, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ at: new Date().toISOString(), ...row }) });
-  } catch (e) { console.error("audit failed", e); }
+  const r = await sb(`/rest/v1/doc_access_log`, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ at: new Date().toISOString(), ...row }) });
+  if (!r.ok) throw new Error(`audit log write failed (${r.status})`);
 }
 
 // Server-to-server call into the Ops sheet's Apps Script (handleServerAction_). Apps Script answers
