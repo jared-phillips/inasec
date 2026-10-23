@@ -1,10 +1,10 @@
 /*
   Daily backstop (vercel.json crons). Deletes any photo ID older than ID_MAX_DAYS (default 30),
   whether or not anyone checked it, e.g. abandoned or never-reviewed applications.
-  Also stamps id_deleted_at in the Ops sheet where it can match the docs_ref.
+  Also stamps id_deleted_at on the tradie record, which the Ops sheet picks up on its next sync.
   Returns a summary for the Vercel logs (checked monthly, control D4).
 */
-const { REF, list, remove, audit, opsSheet } = require("../_lib/docs");
+const { REF, list, remove, audit, stampPurged } = require("../_lib/docs");
 
 module.exports = async (req, res) => {
   if (req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.status(401).end();
@@ -19,8 +19,8 @@ module.exports = async (req, res) => {
     if (!old.length) continue;
     await remove(old.map((o) => `${ref}/${o.name}`));
     purged.push(ref);
-    try { await opsSheet("idPurged", { docs_ref: ref }); }
-    catch (e) { console.error("ops sheet stamp failed", ref, e.message); }
+    try { await stampPurged(ref); }
+    catch (e) { console.error("purge stamp failed", ref, e.message); }
     try { await audit({ actor: "cron", action: "purge", docs_ref: ref, detail: `older than ${maxDays} days` }); }
     catch (e) { auditFailed++; console.error("purge audit failed", ref, e.message); }
   }

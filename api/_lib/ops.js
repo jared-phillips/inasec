@@ -72,6 +72,8 @@ async function exportSince(sinceIso, limit = 500) {
         payouts_enabled: t.payouts_enabled, approved_at: iso(t.approved_at), saas_free_until: day(t.saas_free_until),
         google_rating: num(t.google_rating) ?? "", google_count: t.google_count ?? "", app_rating: num(t.rating) ?? "", referral: t.referral,
         docs_ref: t.docs_ref || "", docs_received: list(t.docs_received), last_seen_at: iso(t.last_seen_at), notes: t.ops_notes || "",
+        id_check: t.id_check || "", id_checked_at: iso(t.id_checked_at), id_checked_by: t.id_checked_by || "",
+        id_check_note: t.id_note || "", id_deleted_at: iso(t.id_deleted_at),
       })),
       Jobs: jobs.map((j) => {
         const q = jobQuotes.find((x) => x.job_id === j.id), p = jobPays.find((x) => x.job_id === j.id);

@@ -4,12 +4,12 @@
   GET  /api/admin/docs?ref=<docs_ref>
        -> { files: [{ kind, label, url (valid 5 minutes), uploaded_at }] }   logged as "view"
   POST /api/admin/docs  { ref, record_id (tradie_id, e.g. WR-T-AB3CD), result: "Passed" | "Failed", note }
-       -> saves the outcome to the Ops sheet and the access log first, then deletes the photo ID straight away.
+       -> saves the outcome and the access log first, then deletes the photo ID straight away.
           If the deletion fails the decision is already saved and the reviewer can submit again (the daily purge is the backstop).
           Licence and insurance files are kept while the tradie is active (evidence of the check)
           and removed by the retention review (docs/compliance/retention.md).
 */
-const { KINDS, REF, list, remove, signedRead, audit, opsSheet, reviewer } = require("../_lib/docs");
+const { KINDS, REF, list, remove, signedRead, audit, getTradie, saveDecision, reviewer } = require("../_lib/docs");
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -37,13 +37,14 @@ module.exports = async (req, res) => {
     if (!["Passed", "Failed"].includes(result)) return res.status(400).json({ error: "result must be Passed or Failed" });
 
     // Make sure the tradie record really belongs to this docs_ref before acting on it.
-    const rec = await opsSheet("getTradie", { tradie_id: record_id });
-    if (rec.docs_ref !== ref) return res.status(409).json({ error: "tradie and ref don't match" });
+    const rec = await getTradie(record_id);
+    if (!rec || String(rec.docs_ref) !== ref) return res.status(409).json({ error: "tradie and ref don't match" });
 
     const ids = (await list(ref)).filter((o) => o.id && o.name.startsWith("id.")).map((o) => `${ref}/${o.name}`);
 
-    // 1. Save the decision (Ops sheet) and the audit record. If either fails, the ID is still there and nothing is lost.
-    await opsSheet("idCheck", { tradie_id: record_id, docs_ref: ref, result, checked_by: who, note: (note || "").slice(0, 500) });
+    // 1. Save the decision and the audit record. If either fails, the ID is still there and nothing is lost.
+    //    The Ops sheet picks the decision up on its next sync, so there is nothing to keep in step by hand.
+    await saveDecision({ tradie_id: record_id, result, checked_by: who, note });
     try { await audit({ actor: who, action: `decision:${result}`, docs_ref: ref, detail: `${ids.length} ID file(s) to delete` }); }
     catch (e) { console.error(e.message); return res.status(503).json({ error: "Decision saved in the Ops sheet, but the access log is unavailable. Nothing was deleted. Try again." }); }
 

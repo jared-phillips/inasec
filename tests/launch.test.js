@@ -1,7 +1,7 @@
 /*
   Launch controls and document uploads:
-  - the tradie and customer sides have separate switches in config.js, both off in the committed file, and the server
-    refuses to create or book jobs while the customer side is off;
+  - the tradie and customer sides have separate switches in config.js: the tradie side is open, the customer side
+    is not, and the server refuses to create or book jobs while the customer side is off;
   - upload links need a signed-in person, go into a folder the server made for them, never overwrite, and are capped (review item B5).
   Run: node --test tests/launch.test.js
 */
@@ -33,9 +33,11 @@ test.before(async () => {
 test.after(async () => { await pool.end(); });
 
 // ---------------------------------------------------------------- launch switches
-test("both launch switches are off in the committed config, and every page uses the right one", () => {
+test("the committed config opens the tradie side only, and every page uses the right switch", () => {
   const cfg = read("assets/js/config.js");
-  assert.match(cfg, /tradieLive:\s*false,/);
+  // Supply before demand: tradies sign up and get approved first. Opening the customer side is a separate,
+  // deliberate change, because that is the one that takes money.
+  assert.match(cfg, /tradieLive:\s*true,/);
   assert.match(cfg, /customerLive:\s*false,/);
   assert.doesNotMatch(cfg, /^\s*live:\s*(true|false)/m, "the old single switch is gone");
   assert.match(read("app/pro.html"), /!window\.TT_CONFIG\.tradieLive\) location\.replace\("pro-demo\.html"/, "tradie app falls back to the demo unless tradieLive");
@@ -69,15 +71,22 @@ test("the server won't create or book jobs while the customer side is off", asyn
 });
 
 // ---------------------------------------------------------------- uploads (B5)
-Object.assign(process.env, { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_ROLE_KEY: "svc" });
-function storage(log, files) {
-  const resp = (status, obj) => ({ ok: status < 400, status, json: async () => obj });
-  return async (url, o = {}) => {
-    const u = String(url), body = o.body ? JSON.parse(o.body) : {};
-    if (o.method === "DELETE") { log.push({ op: "delete", paths: body.prefixes }); body.prefixes.forEach((p) => { const i = files.indexOf(p); if (i > -1) files.splice(i, 1); }); return resp(200, []); }
-    if (u.includes("/object/list/")) { log.push({ op: "list" }); return resp(200, files.filter((f) => f.startsWith(body.prefix + "/")).map((f) => ({ id: "x", name: f.split("/").pop(), created_at: "2026-10-01T00:00:00Z" }))); }
-    if (u.includes("/object/upload/sign/")) { const p = u.split("/object/upload/sign/tradie-docs/")[1]; log.push({ op: "sign", path: p, upsert: o.headers["x-upsert"] }); return resp(200, { url: "/object/upload/sign/tradie-docs/" + p + "?token=t" }); }
-    throw new Error("unexpected request " + u);
+// Stands in for the Blob store, so these tests are about our rules rather than Vercel's.
+function fakeStore(log, files) {
+  return {
+    async list(prefix) {
+      log.push({ op: "list" });
+      if (!prefix) return [...new Set(files.map((f) => f.split("/")[0]))].map((n) => ({ name: n, id: null }));
+      return files.filter((f) => f.startsWith(prefix + "/")).map((f) => ({ id: f, name: f.split("/").pop(), created_at: "2026-10-01T00:00:00Z" }));
+    },
+    async remove(paths) {
+      log.push({ op: "delete", paths });
+      paths.forEach((p) => { const i = files.indexOf(p); if (i > -1) files.splice(i, 1); });
+      return paths;
+    },
+    async signedWrite(path, type, max) { log.push({ op: "sign", path, type, max }); files.push(path); return `https://blob.test/${path}?token=w`; },
+    async signedRead(path) { log.push({ op: "signRead", path }); return `https://blob.test/${path}?token=r`; },
+    async audit(row) { log.push({ op: "audit", action: row.action }); },
   };
 }
 async function upload(token, body) {
@@ -86,7 +95,11 @@ async function upload(token, body) {
   return { status, json };
 }
 const png = { kind: "id", type: "image/png", size: 1000 };
-const withStorage = async (files, fn) => { const real = global.fetch, log = []; global.fetch = storage(log, files); try { return await fn(log); } finally { global.fetch = real; } };
+const withStorage = async (files, fn) => {
+  const docs = require("../api/_lib/docs"), log = [];
+  docs.setStorage(fakeStore(log, files));
+  try { return await fn(log); } finally { docs.setStorage(null); }
+};
 
 test("B5: no upload link without signing in", async () => {
   await withStorage([], async (log) => {
@@ -113,8 +126,11 @@ test("B5: links go into the person's own server-made folder and never allow over
     const refA = (await db.one("select ref from doc_refs d join users u on u.id = d.user_id where u.phone = '+61400000001'")).ref;
     assert.notStrictEqual(refA, rival);
     assert.strictEqual(a.json.path, `${refA}/id.png`);
-    assert.ok(a.json.url.startsWith("https://sb.test/storage/v1/object/upload/sign/tradie-docs/" + refA));
-    assert.strictEqual(log.find((l) => l.op === "sign").upsert, "false", "overwriting is not allowed");
+    const signed = log.find((l) => l.op === "sign");
+    assert.strictEqual(signed.path, `${refA}/id.png`, "signed for the server's path, not the browser's");
+    assert.strictEqual(signed.type, "image/png", "signed for one content type");
+    assert.strictEqual(signed.max, 10 * 1024 * 1024, "signed with the size cap, so the browser can't exceed it");
+    assert.ok(a.json.url.includes(`${refA}/id.png`));
 
     const b = await upload(B, { kind: "licence", type: "application/pdf", size: 5000 });
     const refB = (await db.one("select ref from doc_refs d join users u on u.id = d.user_id where u.phone = '+61400000002'")).ref;

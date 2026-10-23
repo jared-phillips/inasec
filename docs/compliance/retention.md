@@ -4,14 +4,14 @@ This schedule must match section 10 of the privacy policy. Review it quarterly (
 
 | Information | Where | Keep for | How it's deleted |
 |---|---|---|---|
-| Tradie photo ID | Supabase `tradie-docs` (Sydney) | Until checked, and 30 days at most | Automatic: on check, plus the daily purge |
-| Licence copy and insurance certificate | Supabase `tradie-docs` | While the tradie is active, then 12 months after they leave | Quarterly review: delete the `docs_ref` folder |
+| Tradie photo ID | Vercel Blob `wizzrepairs-docs` (Sydney) | Until checked, and 30 days at most | Automatic: on check, plus the daily purge |
+| Licence copy and insurance certificate | Vercel Blob `wizzrepairs-docs` | While the tradie is active, then 12 months after they leave | Quarterly review: delete the `docs_ref` folder |
 | Outcome of ID check (no ID number) | Ops sheet, Tradies tab | Life of the tradie record | With the record |
-| Unsuccessful application | Ops sheet, Supabase | 12 months | Quarterly review |
+| Unsuccessful application | Ops sheet, Vercel Blob | 12 months | Quarterly review |
 | Customer address, booking and payment records | Ops sheet, Jobs tab, Stripe | 7 years (tax) | Yearly review |
-| Problem photos and job messages | Supabase (key in the Jobs tab `photos_ref`) | 12 months after the job, unless disputed | Quarterly review: delete the files and clear photos_ref |
+| Problem photos and job messages | Vercel Blob (key in the Jobs tab `photos_ref`) | 12 months after the job, unless disputed | Quarterly review: delete the files and clear photos_ref |
 | Waitlist | Ops sheet, Waitlist tab | Until launched in the area, or the person asks to be removed | On request, or at area launch |
-| Document access log | Supabase `doc_access_log` | 2 years | Yearly delete of older rows |
+| Document access log | Postgres `doc_access_log` | 2 years | Yearly delete of older rows |
 | Apps Script execution log | Apps Script | Google default. Never put documents in payloads. | Automatic |
 | Complaints and privacy requests | Ops sheet, Requests tab; Google Forms responses | 2 years after closing | Yearly review |
 | Incident records | Ops sheet, Incidents tab | 5 years | Yearly review |

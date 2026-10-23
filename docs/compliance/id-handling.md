@@ -6,7 +6,7 @@ Photo ID, licence copies and insurance certificates never go into the Ops sheet,
 
 ## How it works
 
-- **Upload.** `apply.html` asks `api/upload-url` (Vercel) for a one-time signed URL and uploads each file straight to Supabase Storage, bucket `tradie-docs` (private, Sydney).
+- **Upload.** The tradie app asks `api/upload-url` (Vercel) for a one-time signed URL and uploads each file straight to the private Vercel Blob store **wizzrepairs-docs** (Sydney). The link is signed for one path, one content type and a 10 MB cap, so it can't be pointed anywhere else.
 - **Application.** The form fields, the `docs_ref` folder key and the list of documents received (no files, no file names) go to the Apps Script web app, which writes the Tradies row in the Ops sheet.
 - **Check.** The `check_id_link` column in the Tradies tab opens `/admin/` (Vercel). `api/admin/docs` issues 5-minute view links and logs every view. Recording Passed or Failed deletes the photo ID straight away and stamps the result in the Ops sheet through a server-to-server call protected by `OPS_SHARED_SECRET`.
 - **Backstop.** A daily Vercel cron (`api/cron/purge-ids`) deletes any photo ID older than 30 days and marks the record Expired.
@@ -27,33 +27,25 @@ Photo ID, licence copies and insurance certificates never go into the Ops sheet,
 
 ## One-time setup (about 30 minutes)
 
-1. **Supabase.** Create a project in region **ap-southeast-2 (Sydney)**. In the SQL editor, run:
-
-        -- Private bucket, 10 MB limit, photos and PDFs only
-        insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-        values ('tradie-docs', 'tradie-docs', false, 10485760, array['image/jpeg','image/png','image/heic','application/pdf']);
-        -- No public or anon access. Only the service role (server) can read or write.
-        create table public.doc_access_log (
-          id bigint generated always as identity primary key,
-          at timestamptz not null default now(),
-          actor text not null, action text not null, docs_ref text, detail text
-        );
-        alter table public.doc_access_log enable row level security;  -- server only
+1. **Blob store.** Vercel > Storage > Create > **Blob**. Name it `wizzrepairs-docs`, region **Sydney (syd1)**,
+   access **Private**. Then **Connect to Project** > wizzrepairs, Production and Preview, with
+   "Add a read-write token env var" ticked. The region can't be changed afterwards.
+   The access log lives in Postgres (`doc_access_log` in `db/schema.sql`) and is created on first use.
 
 2. **Vercel environment variables** on the app project:
-    - SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, DOCS_BUCKET=tradie-docs
+    - BLOB_READ_WRITE_TOKEN, BLOB_STORE_ID (private Vercel Blob store, Sydney)
     - OPS_SCRIPT_URL: the Apps Script web app /exec URL
     - OPS_SHARED_SECRET: 40 or more random characters (generate it in a password manager)
     - ADMIN_TOKEN=jared:(32+ random characters). Add a name:token pair per reviewer, comma-separated.
     - ID_MAX_DAYS=30
-    - ALLOWED_ORIGIN=https://wizzrepairs.com.au
+    - ALLOWED_ORIGIN=https://wizzrepairs.com
     - CRON_SECRET is set by Vercel automatically when crons are enabled.
 3. **Apps Script.** In the Ops sheet, open Extensions > Apps Script > Project settings > Script properties. Add `OPS_SHARED_SECRET` with the same value as Vercel. On the Config tab, set `admin_url` to the app's `/admin/` address.
 4. **Test.**
     1. Apply with a test ID image.
     2. Click Check ID on the new Tradies row and confirm the image shows.
     3. Record Passed.
-    4. Confirm the file is gone in Supabase, id_deleted_at is set, and there are 2 rows in doc_access_log.
+    4. Confirm the file is gone from the Blob store, id_deleted_at is set, and there are 2 rows in doc_access_log.
 
 ## Checking an application
 

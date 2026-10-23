@@ -7,7 +7,7 @@ This plan follows the Notifiable Data Breaches scheme (Privacy Act Part IIIC). W
 **First, record it.** Anyone who spots a possible breach fills in the incident form (Drive: WizzRepairs/05 Forms). It lands on the Incidents tab and emails ops.
 
 1. **Contain (same day).**
-    - Revoke or rotate the exposed key: Supabase service key, a Google account password or session (Admin console: reset password, sign out of all sessions), OPS_SHARED_SECRET, admin tokens, or Apps Script deployment.
+    - Revoke or rotate the exposed key: the Blob read-write token (Vercel > Storage > wizzrepairs-docs), AUTH_SECRET (signs everyone out), the ClickSend API key, a Google account password or session (Admin console: reset password, sign out of all sessions), OPS_SHARED_SECRET, admin tokens, or Apps Script deployment.
     - Remove the exposed files or links.
     - Keep the evidence: logs and `doc_access_log`.
 2. **Assess (as fast as possible, within 30 days).**

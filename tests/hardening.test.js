@@ -252,61 +252,59 @@ test("S5: a licence lookup needs an exact match and never falls back to the firs
 // ---------------------------------------------------------------- B6
 const REF = "11111111-2222-4333-8444-555555555555";
 const TOKEN = "t".repeat(30);
-function docsFetch(log, fail = {}) {
-  const resp = (status, obj) => ({ ok: status < 400, status, json: async () => obj });
-  return async (url, o = {}) => {
-    const u = String(url), body = o.body ? JSON.parse(o.body) : {};
-    if (u.startsWith("https://script.test")) {
-      log.push("ops:" + body.action);
-      if (fail.ops === body.action) return resp(500, {});
-      return resp(200, body.action === "getTradie" ? { ok: true, docs_ref: REF } : { ok: true });
-    }
-    if (o.method === "DELETE") { log.push("delete"); return fail.delete ? resp(500, {}) : resp(200, []); }
-    if (u.includes("/object/list/")) { log.push("list"); return resp(200, [{ id: "a", name: "id.jpg", created_at: "2026-10-01T00:00:00Z" }, { id: "b", name: "licence.pdf", created_at: "2026-10-01T00:00:00Z" }]); }
-    if (u.includes("/object/sign/")) { log.push("sign"); return resp(200, { signedURL: "/object/sign/x?token=t" }); }
-    if (u.includes("doc_access_log")) { log.push("audit:" + body.action); return fail.audit === true || fail.audit === body.action ? resp(500, {}) : resp(201, {}); }
-    throw new Error("unexpected request " + u);
+// Stands in for the whole documents backend: storage, the access log, and the tradie record.
+// Each part can be made to fail, so the ordering guarantees are what's actually under test.
+function docsStore(log, fail = {}) {
+  const bang = (what) => { throw new Error(what + " is down"); };
+  return {
+    async list(prefix) {
+      log.push("list");
+      return [{ id: `${REF}/id.jpg`, name: "id.jpg", created_at: "2026-10-01T00:00:00Z" },
+              { id: `${REF}/licence.pdf`, name: "licence.pdf", created_at: "2026-10-01T00:00:00Z" }];
+    },
+    async remove(paths) { log.push("delete"); if (fail.delete) bang("delete"); return paths; },
+    async signedRead(path) { log.push("sign"); return "https://blob.test/" + path + "?token=t"; },
+    async signedWrite(path) { log.push("signWrite"); return "https://blob.test/" + path + "?token=w"; },
+    async audit(row) { log.push("audit:" + row.action); if (fail.audit === true || fail.audit === row.action) bang("audit log write failed"); },
+    async getTradie(id) { log.push("getTradie"); return { id, docs_ref: REF }; },
+    async saveDecision(d) { log.push("saveDecision"); if (fail.decision) bang("decision save"); },
+    async stampPurged(ref) { log.push("stampPurged"); },
   };
 }
-async function callAdmin(method, body) {
-  Object.assign(process.env, { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_ROLE_KEY: "svc", OPS_SCRIPT_URL: "https://script.test/exec", ADMIN_TOKEN: "jared:" + TOKEN });
+async function callAdmin(method, body, fail = {}) {
+  process.env.ADMIN_TOKEN = "jared:" + TOKEN;
+  const docs = require("../api/_lib/docs");
+  const log = (callAdmin.log = []);
+  docs.setStorage(docsStore(log, fail));
   let status, json; const res = { setHeader() {}, status(n) { status = n; return this; }, json(o) { json = o; return this; }, end() {} };
-  await require("../api/admin/docs")({ method, headers: { authorization: "Bearer " + TOKEN }, query: { ref: REF }, body }, res);
-  return { status, json };
+  try { await require("../api/admin/docs")({ method, headers: { authorization: "Bearer " + TOKEN }, query: { ref: REF }, body }, res); }
+  finally { docs.setStorage(null); }
+  return { status, json, log };
 }
 const decision = { ref: REF, record_id: "WR-T-AB3CD", result: "Passed", note: "ok" };
 
 test("B6: the decision and audit record are saved before the ID is deleted", async () => {
-  const realFetch = global.fetch;
-  try {
-    let log = []; global.fetch = docsFetch(log);
-    let r = await callAdmin("POST", decision);
-    assert.strictEqual(r.status, 200); assert.strictEqual(r.json.deleted, 1);
-    assert.deepStrictEqual(log, ["ops:getTradie", "list", "ops:idCheck", "audit:decision:Passed", "delete", "audit:deleted"]);
+  let r = await callAdmin("POST", decision);
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.json.deleted, 1);
+  assert.deepStrictEqual(r.log, ["getTradie", "list", "saveDecision", "audit:decision:Passed", "delete", "audit:deleted"]);
 
-    // Ops sheet down: nothing is deleted
-    log = []; global.fetch = docsFetch(log, { ops: "idCheck" });
-    await assert.rejects(() => callAdmin("POST", decision), /ops sheet/);
-    assert.ok(!log.includes("delete"), "ID kept when the decision could not be saved");
+  // The decision can't be saved: nothing is deleted
+  await assert.rejects(() => callAdmin("POST", decision, { decision: true }), /decision save/);
+  assert.ok(!callAdmin.log.includes("delete"), "ID kept when the decision could not be saved");
 
-    // Audit log down: nothing is deleted, and the reviewer is told
-    log = []; global.fetch = docsFetch(log, { audit: true });
-    r = await callAdmin("POST", decision);
-    assert.strictEqual(r.status, 503); assert.ok(!log.includes("delete"));
+  // Access log down: nothing is deleted, and the reviewer is told
+  r = await callAdmin("POST", decision, { audit: true });
+  assert.strictEqual(r.status, 503); assert.ok(!r.log.includes("delete"));
 
-    // Deletion fails: decision is already saved, reviewer is told to retry
-    log = []; global.fetch = docsFetch(log, { delete: true });
-    r = await callAdmin("POST", decision);
-    assert.strictEqual(r.status, 502); assert.ok(log.includes("ops:idCheck") && log.includes("audit:decision:Passed"));
+  // Deletion fails: decision is already saved, reviewer is told to retry
+  r = await callAdmin("POST", decision, { delete: true });
+  assert.strictEqual(r.status, 502); assert.ok(r.log.includes("saveDecision") && r.log.includes("audit:decision:Passed"));
 
-    // Only the final "deleted" log line fails: reported, not hidden
-    log = []; global.fetch = docsFetch(log, { audit: "deleted" });
-    r = await callAdmin("POST", decision);
-    assert.strictEqual(r.status, 200); assert.ok(r.json.audit_warning);
+  // Only the final "deleted" log line fails: reported, not hidden
+  r = await callAdmin("POST", decision, { audit: "deleted" });
+  assert.strictEqual(r.status, 200); assert.ok(r.json.audit_warning);
 
-    // Viewing documents is refused when the access log is down
-    log = []; global.fetch = docsFetch(log, { audit: true });
-    r = await callAdmin("GET");
-    assert.strictEqual(r.status, 503); assert.strictEqual(r.json.files, undefined);
-  } finally { global.fetch = realFetch; }
+  // Viewing documents is refused when the access log is down
+  r = await callAdmin("GET", undefined, { audit: true });
+  assert.strictEqual(r.status, 503); assert.strictEqual(r.json.files, undefined);
 });

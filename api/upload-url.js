@@ -8,14 +8,14 @@
                  write into somebody else's. The same folder id is stored on their tradie record (docs_ref) for the admin screen.
   Replacing a document: the old file of that kind is deleted first, and links never allow overwriting in place.
   Limits: 12 links per person in total (3 documents plus retries), JPG/PNG/HEIC/PDF only, and the size cap.
-          The client-reported size is only a first check; the real cap is the bucket's file size limit in Supabase
-          (see docs/production-setup.md), which cannot be got round from the browser.
+          The link itself is signed for one path, one content type and one maximum size, so a tampered-with
+          request is refused by storage, not just by us.
   Nothing is readable through this endpoint.
 */
 const db = require("./_lib/db");
 const { currentUser } = require("./_lib/auth");
 const { HttpError } = require("./_lib/http");
-const { BUCKET, KINDS, TYPES, sb, list, remove } = require("./_lib/docs");
+const { KINDS, TYPES, list, remove, signedWrite } = require("./_lib/docs");
 
 const MAX = 10 * 1024 * 1024;
 const MAX_LINKS = 12;
@@ -52,10 +52,10 @@ module.exports = async (req, res) => {
     if (old.length) await remove(old.map((o) => `${ref}/${o.name}`));
 
     const path = `${ref}/${kind}.${TYPES[type]}`;
-    const r = await sb(`/storage/v1/object/upload/sign/${BUCKET}/${path}`, { method: "POST", headers: { "x-upsert": "false" } });
-    if (!r.ok) return res.status(502).json({ error: "storage unavailable" });
-    const j = await r.json(); // { url: "/object/upload/sign/<bucket>/<path>?token=..." }
-    return res.status(200).json({ url: `${process.env.SUPABASE_URL}/storage/v1${j.url}`, path });
+    let url;
+    try { url = await signedWrite(path, type, MAX); }
+    catch (e) { console.error("sign upload", e.message); return res.status(502).json({ error: "storage unavailable" }); }
+    return res.status(200).json({ url, path, method: "PUT" });
   } catch (e) {
     if (e instanceof HttpError) return res.status(e.status).json({ error: e.message, code: e.code });
     console.error("upload-url", e);

@@ -45,7 +45,7 @@ let ready = null;
 function ensureSchema() {
   if (ready) return ready;
   ready = (async () => {
-    const r = await getPool().query("select to_regclass('public.phone_codes') as t");
+    const r = await getPool().query("select to_regclass('public.doc_access_log') as t");
     if (r.rows[0] && r.rows[0].t) { await migrate(); return; }
     const fs = require("fs"), path = require("path");
     const file = [path.join(__dirname, "../../db/schema.sql"), path.join(process.cwd(), "db/schema.sql")].find((f) => fs.existsSync(f));

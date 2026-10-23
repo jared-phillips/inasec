@@ -88,7 +88,7 @@ window.TT_CONFIG = {
   //   customerLive: customers can request and pay for jobs for real (app/index.html). Open this only once tradies are online
   //                 in the zone. The server also refuses to create or book jobs while it is false, so the API can't be used
   //                 to get round the demo.
-  tradieLive: false,
+  tradieLive: true,
   customerLive: false,
   liveEndpoints: {
     tradieApply:      "https://hook.eu1.make.com/kv0d5qk37hfkfenl7yy6fot3notnoi6a",

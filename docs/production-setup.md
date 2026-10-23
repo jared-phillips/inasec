@@ -27,7 +27,7 @@ You run the business from the **WizzRepairs Ops** sheet. You shouldn't need to o
 | Neon Postgres | Free (1 GB, never pauses) | $0 |
 | Google Identity Platform | First 10 SMS a day free, then $0.02 per SMS (AU) | ~$5 |
 | Stripe | 1.75% + 30c per domestic card, no monthly fee. Connect Express payouts | per transaction |
-| Supabase Storage (tradie documents) | Free | $0 |
+| Vercel Blob (tradie documents) | 1 GB free | $0 |
 | Google Workspace | Already paid | $0 |
 
 ## 1. Install and test locally (5 minutes)
@@ -111,7 +111,7 @@ Vercel > Project > Settings > Environment Variables (Production and Preview):
 | `VAPID_SUBJECT` | `mailto:ops@wizzrepairs.com` |
 | `APP_URL` | `https://wizzrepairs.com` |
 | `OPS_SHARED_SECRET` | 40+ random characters. The **same** value goes in Apps Script (step 7) |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DOCS_BUCKET` | private document storage (see `api/_lib/docs.js`). Create the bucket (default name `tradie-docs`) in the Sydney region as **Private**, with **file size limit 10 MB** and **allowed types** `image/jpeg, image/png, image/heic, application/pdf`. Set the limits on the bucket itself: the server can't check a file's real size, so the bucket is the only hard cap. |
+| `BLOB_READ_WRITE_TOKEN`, `BLOB_STORE_ID` | added automatically when the **wizzrepairs-docs** Blob store is connected to the project (Storage > Create > Blob > **Private**, region **Sydney**, then Connect to Project with the read-write token box ticked). Tradie documents live there. Each upload link is signed for one path, one content type and a 10 MB cap, so the browser can't write anywhere else or exceed the limit. |
 | `ABR_GUID`, `NSW_API_KEY`, `NSW_API_SECRET` | ABN and licence checks. Without them, every application is marked "needs review" |
 | `ADMIN_TOKEN`, `CRON_SECRET` | ID check screen and the daily ID purge (unchanged) |
 

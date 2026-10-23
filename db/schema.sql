@@ -48,6 +48,11 @@ create table if not exists tradies (
   referral           text,
   docs_ref           uuid,                          -- folder in private document storage (never the file)
   docs_received      text[] not null default '{}',
+  id_check           text,                          -- Passed | Failed, set on the admin ID check screen
+  id_checked_at      timestamptz,
+  id_checked_by      text,
+  id_note            text,
+  id_deleted_at      timestamptz,                   -- when the photo ID was destroyed
   abn_status         text,
   abn_entity_name    text,
   licence_status     text,
@@ -275,6 +280,23 @@ create table if not exists doc_refs (
   created_at    timestamptz not null default now()
 );
 
+-- ---------------------------------------------------------------- document access log
+-- Every view, decision, deletion and purge of a tradie document. Written before anything is shown or deleted.
+create table if not exists doc_access_log (
+  id         bigserial primary key,
+  at         timestamptz not null default now(),
+  actor      text not null,                 -- reviewer name, or "cron"
+  action     text not null,                 -- view | decision:Passed | decision:Failed | deleted | purge
+  docs_ref   uuid not null,
+  detail     text
+);
+create index if not exists doc_access_log_ref_idx on doc_access_log (docs_ref, at desc);
+
 -- ---------------------------------------------------------------- migrations
 -- Safe to re-run. Older databases were built around Firebase sign-in.
 alter table users drop column if exists firebase_uid;
+alter table tradies add column if not exists id_check      text;
+alter table tradies add column if not exists id_checked_at timestamptz;
+alter table tradies add column if not exists id_checked_by text;
+alter table tradies add column if not exists id_note       text;
+alter table tradies add column if not exists id_deleted_at timestamptz;
