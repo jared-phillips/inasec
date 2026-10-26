@@ -34,13 +34,13 @@ async function migrate() {
     await pool.query("alter table stripe_events add column if not exists processed_at timestamptz");
     await pool.query("update stripe_events set processed_at = created_at where processed_at is null"); // everything logged so far was handled
   }
-  // Same table as in db/schema.sql, for databases created before it existed.
+  // Same table as in api/_lib/schema.sql, for databases created before it existed.
   await pool.query(`create table if not exists doc_refs (
     user_id uuid primary key references users(id) on delete cascade, ref uuid not null unique default gen_random_uuid(),
     links_issued int not null default 0, created_at timestamptz not null default now())`);
 }
 
-// First use on a fresh database: create the tables from db/schema.sql (every statement is "if not exists").
+// First use on a fresh database: create the tables from api/_lib/schema.sql (every statement is "if not exists").
 let ready = null;
 function ensureSchema() {
   if (ready) return ready;
@@ -48,7 +48,7 @@ function ensureSchema() {
     const r = await getPool().query("select to_regclass('public.doc_access_log') as t");
     if (r.rows[0] && r.rows[0].t) { await migrate(); return; }
     const fs = require("fs"), path = require("path");
-    const file = [path.join(__dirname, "../../db/schema.sql"), path.join(process.cwd(), "db/schema.sql")].find((f) => fs.existsSync(f));
+    const file = [path.join(__dirname, "schema.sql"), path.join(process.cwd(), "api/_lib/schema.sql")].find((f) => fs.existsSync(f));
     const client = await getPool().connect();
     try { await client.query(fs.readFileSync(file, "utf8")); console.log("schema created"); } finally { client.release(); }
   })().catch((e) => { ready = null; throw e; });

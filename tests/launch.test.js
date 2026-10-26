@@ -194,3 +194,23 @@ test("B5: someone who applied first and uploads later gets their folder linked t
   const ref = (await db.one("select ref from doc_refs d join users u on u.id = d.user_id where u.phone = '+61400000004'")).ref;
   assert.strictEqual((await db.one("select docs_ref from tradies where first_name = 'Dee'")).docs_ref, ref);
 });
+
+// ---------------------------------------------------------------- payouts before Stripe exists
+test("payouts that aren't switched on tell the tradie, instead of erroring", async () => {
+  const pay = require("../api/_lib/pay");
+  const hadKey = process.env.STRIPE_SECRET_KEY;
+  delete process.env.STRIPE_SECRET_KEY;
+  pay.setStripe(null);
+  try {
+    const r = await api("POST", "tradie/payouts/setup", {}, A);
+    assert.strictEqual(r.status, 503, JSON.stringify(r.body));
+    assert.strictEqual(r.body.error, "payouts_not_open");
+    assert.match(r.body.message, /switched on yet/, "says what's actually wrong");
+    assert.doesNotMatch(r.body.message, /STRIPE|key/i, "and doesn't leak our configuration");
+    // The checklist still has to load, or an approved tradie can't see their own page.
+    assert.strictEqual((await api("GET", "tradie/payouts/status", null, A)).status, 200);
+  } finally {
+    if (hadKey) process.env.STRIPE_SECRET_KEY = hadKey;
+    pay.setStripe(fakeStripe());
+  }
+});

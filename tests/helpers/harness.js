@@ -8,7 +8,7 @@ const root = path.join(__dirname, "..", "..");
 async function makeDb() {
   const { PGlite } = require("@electric-sql/pglite");
   const pg = new PGlite();
-  await pg.exec(fs.readFileSync(path.join(root, "db/schema.sql"), "utf8"));
+  await pg.exec(fs.readFileSync(path.join(root, "api/_lib/schema.sql"), "utf8"));
   let chain = Promise.resolve();
   // node-postgres-like pool over one PGlite connection. Transactions are serialised so tests can't interleave them.
   const run = (text, params) => pg.query(text, params || []);

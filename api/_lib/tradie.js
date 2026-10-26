@@ -4,7 +4,7 @@ const R = require("./rules");
 const J = require("./jobs");
 const M = require("./money");
 const push = require("./push");
-const { stripe } = require("./pay");
+const { stripe, configured: payConfigured } = require("./pay");
 const { fail, text } = require("./http");
 const { event } = require("./events");
 const { tradieId } = require("./ids");
@@ -125,7 +125,14 @@ async function me(user) {
 }
 
 // ---------------------------------------------------------------- Stripe payouts account
+// Until Stripe is connected there is nothing for a tradie to set up. Say that plainly
+// rather than letting the missing key surface as a server error.
+function payoutsOpen() {
+  if (!payConfigured()) fail(503, "payouts_not_open", "Payouts aren't switched on yet. You're approved and on the list \u2014 we'll text you the moment they open.");
+}
+
 async function stripeOnboard(user, origin) {
+  payoutsOpen();
   const t = await mine(user);
   let acct = t.stripe_account_id;
   if (!acct) {
@@ -152,11 +159,13 @@ async function syncStripeAccount(accountId) {
 
 async function stripeStatus(user) {
   const t = await mine(user);
-  if (t.stripe_account_id) await syncStripeAccount(t.stripe_account_id);
+  // Reading status still works without Stripe: the checklist needs it to render.
+  if (t.stripe_account_id && payConfigured()) await syncStripeAccount(t.stripe_account_id);
   return me(user);
 }
 
 async function stripeDashboard(user) {
+  payoutsOpen();
   const t = await mine(user);
   if (!t.stripe_account_id) fail(409, "no_account", "Set up payouts first.");
   const l = await stripe().accounts.createLoginLink(t.stripe_account_id);

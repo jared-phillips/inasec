@@ -1,0 +1,10 @@
+# Not part of the website. Everything here used to be served as static files on
+# wizzrepairs.com, which handed anyone the ops script, the database schema, the
+# runbook and the tests. The functions don't need any of it.
+docs/
+tests/
+ops/
+github/
+_src/
+db/
+tools/
