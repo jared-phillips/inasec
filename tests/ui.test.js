@@ -56,16 +56,20 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   assert.deepStrictEqual(tr.docs_received.sort(), ["id", "insurance", "licence"]);
   assert.deepStrictEqual(tr.postcodes, [], "whole zone selected = no postcode limit");
 
-  // ---------- ops approves in the sheet, tradie sets up payouts
+  // ---------- ops approves in the sheet; the portal opens, with payouts still to do
   await api("POST", "ops/action", { action: "tradie_status", tradie_id: tr.id, status: "active" }, OPS);
   T.click("#pd-refresh");
-  await T.until(() => T.$("#pd-payouts"), "payouts button");
-  T.click("#pd-payouts");
+  await T.until(() => T.screen() === "home", "approval alone opens the portal");
+  assert.ok(!T.$("#payouts-nudge").hidden, "with payouts as the one thing left to do");
+  assert.ok(T.$("#online").disabled, "and going online not yet possible");
+  assert.ok(T.$("#push-nudge").hidden, "one ask at a time");
+  T.click("#payouts-nudge");
   await T.until(() => S.accountsCreated || Object.keys(S.accounts).some((k) => k.startsWith("acct_")), "stripe account");
   const acct = (await db.one("select stripe_account_id from tradies")).stripe_account_id;
   S.accounts[acct].payouts_enabled = true;
-  T.click("#pd-refresh");
-  await T.until(() => T.screen() === "home", "tradie home");
+  // The app notices payouts finishing on its own, without the tradie doing anything.
+  await T.until(() => T.screen() === "home" && !T.$("#online").disabled, "payouts done, the switch frees up");
+  assert.ok(T.$("#payouts-nudge").hidden, "and the prompt goes away");
   T.click("#online");
   await T.until(() => T.$("#online").getAttribute("aria-pressed") === "true", "online");
 

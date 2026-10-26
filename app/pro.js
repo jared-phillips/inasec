@@ -46,8 +46,10 @@
   function route() {
     var t = st.me && st.me.tradie;
     if (!t) return startApply();
-    if (t.status !== "active" || !t.payouts_enabled) return showPending();
-    drawMe(); startPolling();
+    if (t.status !== "active") return showPending();
+    drawMe();
+    // No point hunting for offers they can't accept yet; watch for payouts finishing instead.
+    if (t.payouts_enabled) startPolling(); else watchPayouts();
     var h = location.hash.slice(1);
     if (h === "earnings") return openEarnings();
     if (h === "profile") return openProfile();
@@ -167,9 +169,8 @@
     var acts = [];
     if (t.status === "rejected") { $("#pd-h").textContent = "We can't approve your application right now"; $("#pd-sub").textContent = "We've emailed you the reasons. Reply to that email if anything has changed."; }
     else if (t.status === "suspended") { $("#pd-h").textContent = "Your account is paused"; $("#pd-sub").textContent = "Contact us to sort it out."; }
-    else if (t.status === "active") { $("#pd-h").textContent = "You're approved"; $("#pd-sub").textContent = "Set up payouts and you can go online."; }
     if (t.status !== "active" && t.status !== "rejected" && C.bookingPageUrl) acts.push('<a class="btn btn-primary" href="' + esc(C.bookingPageUrl) + '" target="_blank" rel="noopener">Book your onboarding call</a>');
-    if (!t.payouts_enabled && t.status !== "rejected") acts.push('<button class="btn ' + (t.status === "active" ? "btn-primary" : "btn-secondary") + '" id="pd-payouts">' + (t.has_stripe ? "Finish setting up payouts" : "Set up payouts") + "</button>");
+    if (!t.payouts_enabled && t.status !== "rejected") acts.push('<button class="btn btn-secondary" id="pd-payouts" data-payouts>' + (t.has_stripe ? "Finish setting up payouts" : "Set up payouts") + "</button>");
     var missing = ["licence", "insurance", "id"].filter(function (k) { return docs.indexOf(k) < 0; });
     if (missing.length && t.status !== "rejected") {
       st.docsRef = t.docs_ref;
@@ -180,23 +181,41 @@
     go("pending");
   }
   document.addEventListener("click", function (e) {
-    if (e.target.id === "pd-payouts") {
-      busy(e.target, true, "Opening Stripe");
-      L.http("POST", "tradie/payouts/setup").then(function (r) { location.href = r.url; }).catch(function (err) { busy(e.target, false); oops(err); });
+    var payouts = e.target.closest && e.target.closest("[data-payouts]");
+    if (payouts) {
+      busy(payouts, true, "Opening Stripe");
+      L.http("POST", "tradie/payouts/setup").then(function (r) { location.href = r.url; }).catch(function (err) { busy(payouts, false); oops(err); });
     }
     if (e.target.id === "pd-refresh") { busy(e.target, true, "Checking"); L.http("GET", "tradie/payouts/status").then(function (me) { st.me = me; route(); }).catch(oops); }
   });
 
   // ---------------------------------------------------------------- home + polling
   function drawMe() {
-    var t = st.me.tradie, s = st.me.stats || {};
+    var t = st.me.tradie, s = st.me.stats || {}, needPayouts = !t.payouts_enabled;
     $("#me-init").textContent = (t.first_name[0] || "") + (t.last_name[0] || "");
     $("#st-today").textContent = whole(s.today); $("#st-pending").textContent = whole(s.pending); $("#st-ontime").textContent = (s.on_time || 100) + "%";
-    $("#push-nudge").hidden = L.pushState() === "granted" || L.pushState() === "unsupported";
+    // One thing to do at a time: until they can be paid, that's the only ask on this screen.
+    $("#payouts-nudge").hidden = !needPayouts;
+    $("#push-nudge").hidden = needPayouts || L.pushState() === "granted" || L.pushState() === "unsupported";
+    $("#online").disabled = needPayouts;
+    if (needPayouts) { $("#on-h").textContent = "Almost there"; $("#on-s").textContent = "Set up payouts to start taking jobs"; }
   }
   $("#push-nudge").addEventListener("click", function () { L.enablePush().then(function (r) { if (r === "on") { toast("Job alerts on", "We'll ping you when a job comes in."); } else if (r === "denied") toast("Alerts are blocked", "Turn on notifications for this site in your phone settings."); drawMe(); }); });
 
   function startPolling() { if (st.stopPoll) return; st.stopPoll = L.every(5000, poll); if (!st.ticker) st.ticker = setInterval(tick, 1000); }
+  // Stripe onboarding finishes in a browser tab we don't control, and a tradie may well come back
+  // to this screen rather than through the return link. Watch for it so the portal unlocks itself.
+  function watchPayouts() {
+    if (st.stopPoll) return;
+    st.stopPoll = L.every(8000, function () {
+      if (cur() !== "home") return null;
+      return L.http("GET", "tradie/payouts/status").then(function (me) {
+        var was = st.me.tradie && st.me.tradie.payouts_enabled;
+        st.me = me;
+        if (me.tradie && me.tradie.payouts_enabled && !was) { stopPolling(); route(); } else drawMe();
+      }).catch(function (e) { if (e.code === "sign_in") { stopPolling(); go("welcome"); } });
+    });
+  }
   function stopPolling() { if (st.stopPoll) st.stopPoll(); st.stopPoll = null; }
   function poll() {
     if (["home", "offer", "job", "quote"].indexOf(cur()) < 0) return null;
