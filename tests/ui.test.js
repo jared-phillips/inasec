@@ -146,3 +146,46 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   assert.deepStrictEqual(errs, [], "no script errors");
   T.close(); Cu.close(); await pool.end();
 });
+
+test("a tradie can stop part way through applying and get the form back", { timeout: 60000 }, async () => {
+  const pool = await makeDb();
+  const db = require("../api/_lib/db"); db.setPool(pool);
+  const texts = [];
+  require("../api/_lib/sms").setSender(async (to, body) => { texts.push({ to, body }); });
+  require("../api/_lib/pay").setStripe(fakeStripe());
+  const api = client(require("../api/v1"));
+  const TOKEN = await phoneSignIn(api, texts)("+61400000020");
+
+  // ---------- fills in the first screen, then stops
+  let T = await openApp("app/pro.html", { api, S: fakeStripe(), phone: "+61400000020", token: TOKEN });
+  await T.until(() => T.screen() === "welcome", "welcome");
+  T.click("#signin");
+  await T.until(() => T.screen() === "apply", "apply form");
+  const f = (n, v) => T.type(T.$(`#ap-form [name="${n}"]`), v);
+  f("first_name", "Dana"); f("last_name", "Okafor"); f("email", "dana@example.com");
+  f("business_name", "Okafor Electrical"); f("abn", "51 824 753 556"); f("business_type", "Company");
+  T.click("#ap-next");
+  await T.until(() => !T.$('.ap-panel[data-step="1"]').hidden, "step 2");
+  T.click(T.$('#ap-trades input[value="electrician"]'));
+  T.click("#ap-later");
+  await T.until(() => T.screen() === "welcome", "back to welcome, saved");
+  assert.strictEqual(T.$("#signin").textContent, "Finish your application", "the way back in is obvious");
+  T.close();
+
+  // ---------- comes back later, on a different device
+  T = await openApp("app/pro.html", { api, S: fakeStripe(), phone: "+61400000020", token: TOKEN });
+  await T.until(() => T.screen() === "welcome", "welcome again");
+  T.click("#signin");
+  await T.until(() => T.screen() === "apply", "apply form again");
+  assert.strictEqual(T.$('#ap-form [name="first_name"]').value, "Dana", "what they typed is still there");
+  assert.strictEqual(T.$('#ap-form [name="business_name"]').value, "Okafor Electrical");
+  assert.strictEqual(T.$('#ap-form [name="abn"]').value, "51 824 753 556");
+  assert.ok(T.$('#ap-trades input[value="electrician"]').checked, "their trade is still ticked");
+  assert.ok(!T.$('.ap-panel[data-step="1"]').hidden, "and they resume on the step they stopped at");
+  // Agreements are never carried over: they tick those when they actually apply.
+  assert.ok(!T.$('#ap-form [name="terms"]').checked);
+
+  const errs = T.errors.filter((e) => !/Could not load|navigation|not implemented/i.test(e));
+  assert.deepStrictEqual(errs, [], "no script errors");
+  T.close(); await pool.end();
+});

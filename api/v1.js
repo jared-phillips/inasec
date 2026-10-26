@@ -4,7 +4,7 @@
 
   Customer:  POST /jobs, GET /jobs/current, GET /jobs/:id, POST /jobs/:id/book, POST /jobs/:id/booked,
              POST /jobs/:id/cancel, POST /jobs/:id/quotes/:qid/approve|decline|paid, POST /jobs/:id/confirm, POST /jobs/:id/problem
-  Tradie:    GET /tradie/me, POST /tradie/apply, PATCH /tradie/me, POST /tradie/online, GET /tradie/feed,
+  Tradie:    GET /tradie/me, POST /tradie/apply, PUT /tradie/draft (part-finished application), PATCH /tradie/me, POST /tradie/online, GET /tradie/feed,
              POST /tradie/offers/:jobId, POST /tradie/offers/:jobId/pass, POST /tradie/offers/:jobId/withdraw,
              POST /tradie/jobs/:id/status, /no-access, /hand-back, /quote, /rate-customer,
              GET /tradie/earnings, GET /tradie/history, POST /tradie/payouts/setup, GET /tradie/payouts/status, POST /tradie/payouts/dashboard
@@ -81,6 +81,7 @@ const routes = [
   // tradie
   ["GET", "tradie/me", async (req) => tradie.me(await currentUser(req))],
   ["POST", "tradie/apply", async (req, b) => tradie.apply(await currentUser(req), b)],
+  ["PUT", "tradie/draft", async (req, b) => tradie.saveDraft(await currentUser(req), b)],
   ["PATCH", "tradie/me", async (req, b) => tradie.update(await currentUser(req), b)],
   ["POST", "tradie/online", async (req, b) => tradie.setOnline(await currentUser(req), !!b.online)],
   ["GET", "tradie/feed", async (req) => tradie.feed(await currentUser(req))],

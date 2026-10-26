@@ -214,3 +214,55 @@ test("payouts that aren't switched on tell the tradie, instead of erroring", asy
     pay.setStripe(fakeStripe());
   }
 });
+
+// ---------------------------------------------------------------- part-finished applications
+test("a part-finished application comes back, without the agreements", async () => {
+  const D = await signIn("+61400000200");
+  assert.strictEqual((await api("GET", "tradie/me", null, D)).body.draft, null, "nothing saved yet");
+
+  const r = await api("PUT", "tradie/draft", { step: 2, data: {
+    first_name: "Dana", last_name: "Okafor", business_name: "Okafor Electrical", abn: "51824753556",
+    trades: ["electrician"], work_days: ["mon", "tue"],
+    // A browser can send whatever it likes; only known form fields are kept.
+    terms: true, code_of_conduct: true, on_platform: true, status: "active", id: "WR-T-HACK",
+  } }, D);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+
+  const back = (await api("GET", "tradie/me", null, D)).body;
+  assert.strictEqual(back.tradie, null, "a draft is not an application");
+  assert.strictEqual(back.draft.step, 2, "resumes where they stopped");
+  assert.strictEqual(back.draft.data.first_name, "Dana");
+  assert.deepStrictEqual(back.draft.data.trades, ["electrician"]);
+  for (const k of ["terms", "code_of_conduct", "on_platform"]) {
+    assert.strictEqual(back.draft.data[k], undefined, k + " is affirmed when they apply, never saved early");
+  }
+  for (const k of ["status", "id"]) {
+    assert.strictEqual(back.draft.data[k], undefined, k + " can't be smuggled in through a draft");
+  }
+  assert.strictEqual((await db.one("select count(*)::int as n from tradies where id = 'WR-T-HACK'")).n, 0);
+});
+
+test("applying supersedes the draft, and long values are trimmed", async () => {
+  const D2 = await signIn("+61400000201");
+  await api("PUT", "tradie/draft", { step: 1, data: { first_name: "Sam" } }, D2);
+  assert.ok((await api("GET", "tradie/me", null, D2)).body.draft, "draft saved");
+
+  const applied = await api("POST", "tradie/apply", { first_name: "Sam", last_name: "Reyes", email: "sam2@example.com",
+    business_name: "Sam Plumbing", abn: "51824753556", licence_number: "312447C", trades: ["plumber"], postcodes: [],
+    vehicle: "Ute", terms: true, code_of_conduct: true, on_platform: true }, D2);
+  assert.strictEqual(applied.status, 200, JSON.stringify(applied.body));
+  assert.strictEqual((await db.one("select count(*)::int as n from tradie_drafts d join users u on u.id = d.user_id where u.phone = '+61400000201'")).n, 0,
+    "the draft is gone once the real application exists");
+
+  const D3 = await signIn("+61400000202");
+  await api("PUT", "tradie/draft", { step: 0, data: { website: "x".repeat(500) } }, D3);
+  assert.strictEqual((await api("GET", "tradie/me", null, D3)).body.draft.data.website.length, 200, "long values are trimmed");
+});
+
+test("a draft needs a signed-in person, and only ever belongs to them", async () => {
+  assert.strictEqual((await api("PUT", "tradie/draft", { step: 0, data: { first_name: "Nobody" } })).status, 401);
+  const E = await signIn("+61400000203");
+  await api("PUT", "tradie/draft", { step: 0, data: { first_name: "Eve" } }, E);
+  // Someone else's session sees their own draft, never Eve's.
+  assert.strictEqual((await api("GET", "tradie/me", null, await signIn("+61400000204"))).body.draft, null);
+});

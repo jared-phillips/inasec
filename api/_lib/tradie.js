@@ -73,6 +73,7 @@ async function apply(user, b) {
   if (!(b.terms && b.code_of_conduct && b.on_platform)) fail(400, "terms", "Agree to the terms to apply.");
   const existing = await mine(user, false);
   if (existing && !["applied", "verifying", "rejected"].includes(existing.status)) fail(409, "already_applied", "You already have an account.");
+  await db.q("delete from tradie_drafts where user_id = $1", [user.id]); // superseded by the real application
   const cols = Object.keys(f);
   let t;
   if (existing) {
@@ -101,9 +102,37 @@ async function update(user, b) {
   return me(user);
 }
 
+// What a part-finished application may hold. The agreement tick boxes are deliberately absent:
+// a tradie affirms those at the moment they apply, not days earlier on a half-filled form.
+const DRAFT_FIELDS = ["first_name", "last_name", "email", "business_name", "abn", "business_type",
+  "years_operating", "team_size", "website", "google_profile", "trades", "postcodes", "base_postcode",
+  "work_days", "vehicle", "licence_number", "licence_type", "licence_expiry", "insurer",
+  "insurance_cover", "insurance_expiry", "wc_policy", "wc_expiry", "referral"];
+const DRAFT_MAX = 8000;
+
+async function saveDraft(user, b) {
+  const data = {};
+  for (const k of DRAFT_FIELDS) {
+    const v = (b.data || {})[k];
+    if (v === undefined || v === null || v === "") continue;
+    data[k] = Array.isArray(v) ? v.slice(0, 40).map((x) => text(x, 60)).filter(Boolean) : text(v, 200);
+  }
+  if (JSON.stringify(data).length > DRAFT_MAX) fail(400, "draft_too_big", "That's more than we can save. Send the application instead.");
+  const step = Math.max(0, Math.min(3, parseInt(b.step, 10) || 0));
+  await db.q(`insert into tradie_drafts (user_id, data, step) values ($1, $2, $3)
+    on conflict (user_id) do update set data = excluded.data, step = excluded.step, updated_at = now()`,
+    [user.id, JSON.stringify(data), step]);
+  return { saved: true };
+}
+
+async function draftFor(userId) {
+  const d = await db.one("select data, step, updated_at from tradie_drafts where user_id = $1", [userId]);
+  return d ? { data: d.data, step: d.step, updated_at: d.updated_at } : null;
+}
+
 async function me(user) {
   const t = await mine(user, false);
-  if (!t) return { tradie: null, phone: user.phone };
+  if (!t) return { tradie: null, phone: user.phone, draft: await draftFor(user.id) };
   const today = await db.one(`select coalesce(sum(amount) filter (where created_at::date = (now() at time zone 'Australia/Sydney')::date), 0) as today,
     coalesce(sum(amount) filter (where status in ('pending','held')), 0) as pending from payouts where tradie_id = $1 and status <> 'forfeited'`, [t.id]);
   const ontime = await db.one(`select count(*) filter (where late is not true)::int as ok, count(*)::int as n from jobs where tradie_id = $1 and arrived_at is not null`, [t.id]);
@@ -394,4 +423,4 @@ async function history(user) {
 }
 
 module.exports = { apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
-  setStatus, noAccess, handBack, sendQuote, rateCustomer, earnings, history };
+  setStatus, noAccess, handBack, sendQuote, rateCustomer, earnings, history, saveDraft };

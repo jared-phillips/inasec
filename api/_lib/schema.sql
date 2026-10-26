@@ -292,6 +292,17 @@ create table if not exists doc_access_log (
 );
 create index if not exists doc_access_log_ref_idx on doc_access_log (docs_ref, at desc);
 
+-- ---------------------------------------------------------------- part-finished applications
+-- A tradie can stop part way through applying and come back. Only the form fields they typed are
+-- kept, never the agreement tick boxes: those are affirmed at the moment they actually apply.
+-- Uploaded documents are already durable (doc_refs), so between the two nothing is lost.
+create table if not exists tradie_drafts (
+  user_id    uuid primary key references users(id) on delete cascade,
+  data       jsonb not null default '{}',
+  step       int not null default 0,          -- which step of the form they reached
+  updated_at timestamptz not null default now()
+);
+
 -- ---------------------------------------------------------------- migrations
 -- Safe to re-run. Older databases were built around Firebase sign-in.
 alter table users drop column if exists firebase_uid;

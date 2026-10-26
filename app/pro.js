@@ -61,8 +61,30 @@
     $("#ap-trades").innerHTML = C.trades.map(function (t) { return '<label><input type="checkbox" name="trades" value="' + t.id + '">' + t.label + "</label>"; }).join("");
     $("#ap-postcodes").innerHTML = C.zonePostcodes.map(function (p) { return '<label><input type="checkbox" name="postcodes" value="' + p + '" checked>' + p + "</label>"; }).join("");
     $("#ap-days").innerHTML = DAYS.map(function (d, i) { return '<label><input type="checkbox" name="work_days" value="' + d[0] + '"' + (i < 5 ? " checked" : "") + ">" + d[1] + "</label>"; }).join("");
-    apShow(0); go("apply");
+    apShow(apFill(st.me && st.me.draft)); go("apply");
   }
+
+  // Put a part-finished application back on the form. Returns the step to resume at.
+  function apFill(draft) {
+    if (!draft || !draft.data) return 0;
+    var d = draft.data, form = $("#ap-form");
+    Object.keys(d).forEach(function (k) {
+      var v = d[k], boxes = $$('[name="' + k + '"]', form);
+      if (Array.isArray(v)) return boxes.forEach(function (el) { el.checked = v.indexOf(el.value) > -1; });
+      var el = boxes[0];
+      if (el && el.type !== "checkbox") el.value = v;
+    });
+    $("#ap-team").dispatchEvent(new Event("change")); // the workers-comp panel follows team size
+    return Math.max(0, Math.min(3, draft.step || 0));
+  }
+
+  // Everything typed so far. The server keeps only the fields it recognises, and never the agreements.
+  function apCollect() {
+    var fd = new FormData($("#ap-form")), data = { trades: [], postcodes: [], work_days: [] };
+    fd.forEach(function (v, k) { if (Array.isArray(data[k])) data[k].push(v); else data[k] = v; });
+    return data;
+  }
+  function apSaveDraft(step) { return L.http("PUT", "tradie/draft", { data: apCollect(), step: step }); }
   function apShow(i) {
     apStep = i;
     apPanels.forEach(function (p, k) { p.hidden = k !== i; });
@@ -82,11 +104,21 @@
     return null;
   }
   $("#ap-team").addEventListener("change", function () { $("#ap-wc").hidden = this.value === "Just me"; });
+  $("#ap-later").addEventListener("click", function () {
+    var b = this; $("#ap-err").textContent = ""; busy(b, true, "Saving");
+    apSaveDraft(apStep).then(function () { return L.http("GET", "tradie/me"); }).then(function (me) {
+      st.me = me;
+      $("#signin").textContent = "Finish your application";
+      go("welcome");
+      toast("Saved", "Come back any time and pick up where you left off.");
+    }).catch(function (e) { $("#ap-err").textContent = e.message; })
+      .then(function () { busy(b, false); });
+  });
   $("#ap-back").addEventListener("click", function () { if (apStep) apShow(apStep - 1); });
   $("#ap-next").addEventListener("click", function () {
     var err = apValid(apPanels[apStep]);
     if (err) { $("#ap-err").textContent = err; return; }
-    if (apStep < 3) return apShow(apStep + 1);
+    if (apStep < 3) { apSaveDraft(apStep + 1).catch(function () {}); return apShow(apStep + 1); }
     var fd = new FormData($("#ap-form")), data = { trades: [], postcodes: [], work_days: [] };
     fd.forEach(function (v, k) { if (Array.isArray(data[k])) data[k].push(v); else data[k] = v; });
     ["terms", "code_of_conduct", "on_platform"].forEach(function (k) { data[k] = !!data[k]; });
