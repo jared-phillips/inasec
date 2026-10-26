@@ -34,6 +34,8 @@ async function migrate() {
     await pool.query("alter table stripe_events add column if not exists processed_at timestamptz");
     await pool.query("update stripe_events set processed_at = created_at where processed_at is null"); // everything logged so far was handled
   }
+  // Sample jobs are flagged so they can be removed in one go. Cheap and idempotent.
+  await pool.query("alter table jobs add column if not exists demo boolean not null default false");
   // Same table as in api/_lib/schema.sql, for databases created before it existed.
   await pool.query(`create table if not exists doc_refs (
     user_id uuid primary key references users(id) on delete cascade, ref uuid not null unique default gen_random_uuid(),

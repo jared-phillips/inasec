@@ -118,6 +118,7 @@ create table if not exists jobs (
   customer_rating    int check (customer_rating between 1 and 5),  -- given by the tradie
   problem            text,
   problem_at         timestamptz,
+  demo               boolean not null default false,  -- sample data for looking at the apps; purged in one go
   payout_hold        boolean not null default false,
   ops_notes          text,
   created_at         timestamptz not null default now(),
@@ -311,3 +312,4 @@ alter table tradies add column if not exists id_checked_at timestamptz;
 alter table tradies add column if not exists id_checked_by text;
 alter table tradies add column if not exists id_note       text;
 alter table tradies add column if not exists id_deleted_at timestamptz;
+alter table jobs    add column if not exists demo boolean not null default false;

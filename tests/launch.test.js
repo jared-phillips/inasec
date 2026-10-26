@@ -266,3 +266,50 @@ test("a draft needs a signed-in person, and only ever belongs to them", async ()
   // Someone else's session sees their own draft, never Eve's.
   assert.strictEqual((await api("GET", "tradie/me", null, await signIn("+61400000204"))).body.draft, null);
 });
+
+// ---------------------------------------------------------------- sample data
+test("sample jobs fill the portal, and come out again in one go", async () => {
+  const OPS = "x".repeat(40);
+  const F = await signIn("+61400000210");
+  await api("POST", "tradie/apply", { first_name: "Mia", last_name: "Tran", email: "mia@example.com",
+    business_name: "Tran Plumbing", abn: "51824753556", licence_number: "312447C", trades: ["plumber"],
+    postcodes: [], vehicle: "Van", terms: true, code_of_conduct: true, on_platform: true }, F);
+  const id = (await db.one("select id from tradies where user_id = (select id from users where phone = '+61400000210')")).id;
+  await api("POST", "ops/action", { action: "tradie_status", tradie_id: id, status: "active" }, OPS);
+
+  const seeded = await api("POST", "ops/action", { action: "seed_demo", tradie_id: id }, OPS);
+  assert.strictEqual(seeded.status, 200, JSON.stringify(seeded.body));
+  assert.strictEqual(seeded.body.jobs.length, 5);
+
+  // Exactly one job is live, or the portal would not know which to show as "current".
+  const live = await db.q("select id, status from jobs where tradie_id = $1 and status in ('booked','on_way','close_by','arrived')", [id]);
+  assert.strictEqual(live.length, 1, "one job in progress");
+  assert.strictEqual(live[0].status, "on_way");
+
+  const earn = (await api("GET", "tradie/earnings", null, F)).body;
+  assert.ok(earn.totals.pending > 0, "something waiting to be paid");
+  assert.ok(earn.totals.all_time > 0, "and something already paid");
+  assert.ok(earn.payouts.some((p) => p.kind === "quote"), "including quoted work");
+  assert.ok(earn.payouts.some((p) => p.kind === "cancel_fee"), "and a cancellation fee");
+
+  const me = (await api("GET", "tradie/me", null, F)).body;
+  assert.ok(me.stats.today > 0, "today's earnings aren't empty");
+  assert.ok(me.tradie.jobs_done >= 2 && me.tradie.rating > 0, "the counters match the jobs");
+
+  // Every trace of it goes in one call.
+  const purged = await api("POST", "ops/action", { action: "purge_demo" }, OPS);
+  assert.strictEqual(purged.status, 200, JSON.stringify(purged.body));
+  assert.strictEqual((await db.one("select count(*)::int as n from jobs where demo")).n, 0);
+  assert.strictEqual((await db.one("select count(*)::int as n from payouts where job_id like 'WR-%' and tradie_id = $1", [id])).n, 0);
+  assert.strictEqual((await api("GET", "tradie/earnings", null, F)).body.totals.all_time, 0, "earnings back to nothing");
+});
+
+test("sample data refuses to run once the customer side is open", async () => {
+  const R = require("../api/_lib/rules");
+  R.C().customerLive = true;
+  try {
+    const r = await api("POST", "ops/action", { action: "seed_demo", tradie_id: "WR-T-ANY" }, "x".repeat(40));
+    assert.strictEqual(r.status, 409);
+    assert.strictEqual(r.body.error, "live");
+  } finally { R.C().customerLive = false; }
+});

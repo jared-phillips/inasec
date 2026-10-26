@@ -11,11 +11,80 @@ const M = require("./money");
 const push = require("./push");
 const { fail, text } = require("./http");
 const { event } = require("./events");
+const { jobId } = require("./ids");
 
 const num = db.num;
 const iso = (d) => (d ? new Date(d).toISOString() : "");
 const day = (d) => (d ? new Date(d).toISOString().slice(0, 10) : "");
 const list = (a) => (a || []).join(", ");
+
+// ---------------------------------------------------------------- sample data
+// A handful of jobs across the states a tradie actually sees, so the apps can be looked at and
+// designed against before any real work exists. Every row is flagged demo and goes in one purge.
+const DEMO = [
+  { issue: "Blocked drain", desc: "Kitchen sink backing up into the laundry.", name: "Priya N", suburb: "Coogee",
+    address: "14 Mount St, Coogee NSW 2034", postcode: "2034", state: "on_way", eta: 25, call_out: 150 },
+  { issue: "No hot water", desc: "No hot water since last night, electric system.", name: "Tom H", suburb: "Randwick",
+    address: "3/88 Alison Rd, Randwick NSW 2031", postcode: "2031", state: "completed", eta: 45, call_out: 150 },
+  { issue: "Burst or leaking pipe", desc: "Pipe under the house, water pooling.", name: "Marcus W", suburb: "Bronte",
+    address: "21 Macpherson St, Bronte NSW 2024", postcode: "2024", state: "paid", eta: 25, call_out: 190,
+    quote: 480, rating: 5, review: "Turned up fast and sorted it properly." },
+  { issue: "Leaking tap", desc: "Outside tap dripping constantly.", name: "Ellen K", suburb: "Clovelly",
+    address: "7 Arden St, Clovelly NSW 2031", postcode: "2031", state: "paid_today", eta: 60, call_out: 120, rating: 4 },
+  { issue: "Blocked toilet", desc: "Only toilet in the flat.", name: "Dan R", suburb: "Bondi",
+    address: "52 Curlewis St, Bondi NSW 2026", postcode: "2026", state: "cancelled", eta: 30, call_out: 150 },
+];
+
+async function seedDemo(t) {
+  const C = R.C(), fee = C.fees.booking, share = C.fees.platformShare, qshare = C.fees.quoteShare;
+  const ago = (mins) => new Date(Date.now() - mins * 60000);
+  const made = [];
+  let n = 0;
+  for (const d of DEMO) {
+    n += 1;
+    const phone = "+614999900" + String(n).padStart(2, "0");
+    const cust = await db.one(`insert into users (phone, first_name) values ($1, $2)
+      on conflict (phone) do update set first_name = excluded.first_name returning *`, [phone, d.name.split(" ")[0]]);
+    const id = jobId();
+    const booked = ago(d.state === "on_way" ? 12 : 60 * (6 * n));
+    const arrived = d.state === "on_way" ? null : new Date(booked.getTime() + d.eta * 60000);
+    const done = arrived ? new Date(arrived.getTime() + 70 * 60000) : null;
+    const status = { on_way: "on_way", completed: "completed", paid: "confirmed", paid_today: "confirmed", cancelled: "cancelled" }[d.state];
+
+    await db.q(`insert into jobs (id, customer_id, status, trade, issue, description, address, postcode, access,
+        customer_name, customer_phone, tradie_id, call_out, booking_fee, eta_min, arrive_by, booked_at, on_way_at,
+        arrived_at, completed_at, confirmed_at, cancelled_at, cancel_fee, cancel_reason, cancelled_by,
+        rating, review, demo, ops_notes)
+      values ($1,$2,$3,'plumber',$4,$5,$6,$7,'Side gate, dog is friendly',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,true,'DEMO DATA - remove before launch')`,
+      [id, cust.id, status, d.issue, d.desc, d.address, d.postcode, d.name, phone, t.id, d.call_out, fee, d.eta,
+       new Date(booked.getTime() + d.eta * 60000), booked, booked,
+       arrived, d.state === "cancelled" ? null : done, d.state === "paid" || d.state === "paid_today" ? done : null,
+       d.state === "cancelled" ? new Date(booked.getTime() + 4 * 60000) : null,
+       d.state === "cancelled" ? C.cancellation.fee : null,
+       d.state === "cancelled" ? "Customer cancelled after the tradie set off" : null,
+       d.state === "cancelled" ? "customer" : null,
+       d.rating || null, d.review || null]);
+
+    const payout = async (kind, gross, status, releasedAt) => {
+      const pct = kind === "quote" ? qshare : share;
+      const platform = kind === "cancel_fee" ? gross - C.cancellation.tradieGets : Math.round(gross * pct * 100) / 100;
+      await db.q(`insert into payouts (tradie_id, job_id, kind, gross, platform_fee, amount, status, released_at, note)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,'Sample data')`,
+        [t.id, id, kind, gross, platform, Math.round((gross - platform) * 100) / 100, status, releasedAt]);
+    };
+    if (d.state === "completed") await payout("call_out", d.call_out, "pending", null);
+    if (d.state === "paid") { await payout("call_out", d.call_out, "released", done); await payout("quote", d.quote, "released", done); }
+    if (d.state === "paid_today") await payout("call_out", d.call_out, "released", ago(90));
+    if (d.state === "cancelled") await payout("cancel_fee", C.cancellation.fee, "released", new Date(booked.getTime() + 5 * 60000));
+    made.push({ id: id, status: status });
+  }
+
+  const done = await db.one("select count(*)::int as n from jobs where tradie_id = $1 and status = 'confirmed'", [t.id]);
+  const rated = await db.one("select avg(rating)::numeric(3,2) as r, count(rating)::int as n from jobs where tradie_id = $1 and rating is not null", [t.id]);
+  await db.q("update tradies set jobs_done = $2, rating = $3, rating_count = $4 where id = $1",
+    [t.id, done.n, rated.r, rated.n]);
+  return made;
+}
 
 async function tick() {
   const waiting = await db.q("select * from jobs where status = 'offers'");
@@ -157,6 +226,31 @@ async function action(b, by) {
       await push.notify(job.customer_id, { title: "Your job was cancelled and refunded", body: "Any charge for this job has been refunded to your card.", url: "/app/" });
       if (job.tradie_id) await push.notifyTradies(job.tradie_id, { title: "Job cancelled by WizzRepairs", body: `Job ${job.id} was cancelled. We'll be in touch.`, url: "/app/pro.html" });
       return { ok: true };
+    }
+    // ---------------------------------------------------------------- sample data
+    // Lets us look at the apps with something in them before real jobs exist. Refuses once the
+    // customer side is open, so it can never fabricate anything alongside real work.
+    case "seed_demo": {
+      if (R.sideLive("customer")) fail(409, "live", "The customer side is open. Sample data is only for before launch.");
+      const t = await db.one("select * from tradies where id = $1", [b.tradie_id]);
+      if (!t) fail(404, "no_tradie");
+      const made = await seedDemo(t);
+      return { ok: true, tradie_id: t.id, jobs: made };
+    }
+    case "purge_demo": {
+      const ids = (await db.q("select id from jobs where demo")).map((r) => r.id);
+      if (ids.length) {
+        await db.q("delete from payouts where job_id = any($1)", [ids]);
+        await db.q("delete from payments where job_id = any($1)", [ids]);
+        await db.q("delete from job_events where job_id = any($1)", [ids]);
+        await db.q("delete from offers where job_id = any($1)", [ids]);
+        await db.q("delete from dispatches where job_id = any($1)", [ids]);
+        await db.q("delete from jobs where id = any($1)", [ids]);
+      }
+      await db.q("delete from users where phone like '+6149999%' and id not in (select user_id from tradies)");
+      await db.q(`update tradies set jobs_done = 0, rating = null, rating_count = 0
+        where id not in (select distinct tradie_id from jobs where tradie_id is not null)`);
+      return { ok: true, removed: ids.length };
     }
     default:
       fail(400, "bad_action");
