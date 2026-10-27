@@ -37,6 +37,21 @@ window.TT_CONFIG = {
     maxQuoteItem: 20000      // largest single quote line, in dollars
   },
 
+  // Live location, while a tradie is driving to a job and not a minute longer.
+  tracking: {
+    pingSeconds: 20,         // send a fix at most this often, so one job is a few hundred rows of traffic, not thousands
+    minMoveMetres: 60,       // ...and don't send one at all until they've actually moved this far
+    staleSeconds: 150,       // after this with no fix the customer's map stops pretending and shows the time instead
+    closeByMetres: 500,      // inside this the job moves itself to "close by" (a status, so it costs nothing to get wrong)
+    arrivedMetres: 120,      // inside this we OFFER the arrive button. Arriving takes the customer's card, so a person presses it
+    maxAccuracyMetres: 2000, // a fix vaguer than this is a wifi guess, not a location: ignore it
+    roadFactor: 1.35,        // straight line -> road distance, Sydney streets
+    urbanKph: 32,            // assumed average speed for the estimate
+    // Free basemap: no API key, no request cap, commercial use allowed, OpenStreetMap data.
+    // Attribution is required and MapLibre renders it from the style automatically — don't hide it.
+    tiles: "https://tiles.openfreemap.org/styles/positron"
+  },
+
   // Cancellation (recommended policy, 13 Oct 2026; confirm with your lawyer before launch).
   // Free: before booking, within freeMin of booking, before the tradie sets off, or if the tradie is
   // more than rules.lateGraceMin late. After the tradie sets off: a flat fee, booking fee included,

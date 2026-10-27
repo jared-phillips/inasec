@@ -71,7 +71,30 @@ async function customerView(jobId) {
     quote: quoteView(await latestQuote(jobId)),
     paid: { call_out: num(paid.call_out), quote: num(paid.quote) },
     rating: job.rating, problem: job.problem,
+    at: job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : null,  // the job's own pin
+    tracking: await trackingView(job),
     events: events.map((e) => ({ status: e.kind, at: ms(e.created_at) })),
+  };
+}
+
+/*
+  Where the tradie is, for the customer's map. Only while they're actually driving here: the status check is the
+  thing that stops a tradie's position from being readable at any other point in a job's life, so it stays here
+  at the read rather than relying on every write path to have cleaned up.
+
+  `stale` is the important field. A web app stops sending fixes the moment it's backgrounded or the screen
+  locks, which happens constantly, so a map that keeps showing the last known point is quietly lying. When the
+  last fix is older than tracking.staleSeconds the apps hide the van and fall back to the arrival time.
+*/
+async function trackingView(job) {
+  if (!["on_way", "close_by"].includes(job.status)) return null;
+  const row = await db.one("select * from job_tracking where job_id = $1", [job.id]);
+  if (!row) return null;
+  const age = Math.round((Date.now() - new Date(row.at).getTime()) / 1000);
+  return {
+    lat: row.lat, lng: row.lng, heading: row.heading, accuracy_m: row.accuracy_m,
+    away_m: row.away_m, eta_min: row.eta_min, at: ms(row.at), age_sec: age,
+    stale: age > R.C().tracking.staleSeconds,
   };
 }
 
@@ -84,6 +107,8 @@ async function tradieJobView(job, tradieId) {
     id: job.id, status: job.status, trade: job.trade, issue: job.issue, description: job.description, when: job.when_wanted,
     suburb: suburb(job.address, job.postcode), postcode: job.postcode,
     address: booked ? job.address : null, access: booked ? job.access : null,
+    // Where to drive to, on the same terms as the address: only once this tradie has the job.
+    at: booked && job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : null,
     customer_name: job.customer_name, customer_phone: booked && ACTIVE.includes(job.status) ? job.customer_phone : null,
     call_out: num(job.call_out), eta_min: job.eta_min, arrive_by: ms(job.arrive_by), booked_at: ms(job.booked_at),
     arrived_at: ms(job.arrived_at), no_access_at: ms(job.no_access_at), late: job.late,

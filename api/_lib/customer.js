@@ -3,6 +3,7 @@ const db = require("./db");
 const R = require("./rules");
 const J = require("./jobs");
 const M = require("./money");
+const G = require("./geo");
 const push = require("./push");
 const { fail, text } = require("./http");
 const { event } = require("./events");
@@ -71,8 +72,18 @@ async function book(user, id, offerId) {
 async function confirmBooking(user, id, pi) {
   await ownJob(user, id);
   const out = await M.confirmBooking(id, pi, "customer");
-  if (out.booked) await notifyBooked(out);
+  if (out.booked) { await notifyBooked(out); geocodeSoon(out.job); }
   return J.customerView(id);
+}
+
+/*
+  Look up the job's coordinates once, now that someone is actually coming to it. Deliberately not awaited: a
+  slow or down geocoder must never be the reason a paid booking fails. If it misses, the maps show the tradie
+  moving without a destination pin and the first position ping tries again.
+*/
+function geocodeSoon(job) {
+  if (!job || !job.address || job.lat != null || job.geocoded_at) return;
+  G.jobPoint(job).catch((e) => console.error("geocode failed", job.id, e.message));
 }
 
 async function notifyBooked(out) {
@@ -109,6 +120,7 @@ async function cancel(user, id) {
     throw e;
   }
   await db.q("update offers set status = 'expired' where job_id = $1 and status = 'sent'", [id]);
+  await db.q("delete from job_tracking where job_id = $1", [id]);   // job's over: drop the tradie's last position
   await event(db, id, "cancelled", "customer", { fee: terms.fee, why: terms.why }, { tradie_id: job.tradie_id });
   await push.notifyTradies(job.tradie_id, { title: "Job cancelled", body: terms.fee ? `The customer cancelled. You'll get $${R.C().cancellation.tradieGets} for your time.` : "The customer cancelled before you set off.", url: "/app/pro.html", tag: "job-" + id });
   return J.customerView(id);

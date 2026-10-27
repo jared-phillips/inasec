@@ -6,7 +6,7 @@
              POST /jobs/:id/cancel, POST /jobs/:id/quotes/:qid/approve|decline|paid, POST /jobs/:id/confirm, POST /jobs/:id/problem
   Tradie:    GET /tradie/me, POST /tradie/apply, PUT /tradie/draft (part-finished application), PATCH /tradie/me, POST /tradie/online, GET /tradie/feed,
              POST /tradie/offers/:jobId, POST /tradie/offers/:jobId/pass, POST /tradie/offers/:jobId/withdraw,
-             POST /tradie/jobs/:id/status, /no-access, /hand-back, /quote, /rate-customer,
+             POST /tradie/jobs/:id/status, /track (live position while driving), /no-access, /hand-back, /quote, /rate-customer,
              GET /tradie/earnings, GET /tradie/history, POST /tradie/payouts/setup, GET /tradie/payouts/status, POST /tradie/payouts/dashboard
   Sign in:   POST /auth/start { phone }, POST /auth/verify { phone, code } -> { token, user }
   Anyone:    GET /public-config, POST /waitlist, POST /push/subscribe (signed in)
@@ -88,7 +88,8 @@ const routes = [
   ["POST", `tradie/offers/${JOB}`, async (req, b, m) => tradie.sendOffer(await currentUser(req), m[1], b)],
   ["POST", `tradie/offers/${JOB}/pass`, async (req, b, m) => tradie.pass(await currentUser(req), m[1])],
   ["POST", `tradie/offers/${JOB}/withdraw`, async (req, b, m) => tradie.withdraw(await currentUser(req), m[1])],
-  ["POST", `tradie/jobs/${JOB}/status`, async (req, b, m) => tradie.setStatus(await currentUser(req), m[1], b.status)],
+  ["POST", `tradie/jobs/${JOB}/status`, async (req, b, m) => tradie.setStatus(await currentUser(req), m[1], b.status, b)],
+  ["POST", `tradie/jobs/${JOB}/track`, async (req, b, m) => tradie.track(await currentUser(req), m[1], b)],
   ["POST", `tradie/jobs/${JOB}/no-access`, async (req, b, m) => tradie.noAccess(await currentUser(req), m[1])],
   ["POST", `tradie/jobs/${JOB}/hand-back`, async (req, b, m) => tradie.handBack(await currentUser(req), m[1])],
   ["POST", `tradie/jobs/${JOB}/quote`, async (req, b, m) => tradie.sendQuote(await currentUser(req), m[1], b)],

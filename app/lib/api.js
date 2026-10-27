@@ -31,6 +31,9 @@
     if (status === "booked" && j.tradie) Object.assign(payload, { tradie_record_id: j.tradie.id, offer_id: j.tradie.offer_id, call_out: j.call_out, arrive_by: new Date(j.arrive_by).toISOString() });
     if (status === "cancelled") Object.assign(payload, { cancel_fee: j.cancel_fee || 0, cancel_reason: j.cancel_reason || "" });
     post("jobStatus", payload);
+    // Start (or stop) the simulated van. Guarded so landing on on_way and then close_by can't start two loops.
+    if (["on_way", "close_by"].indexOf(status) > -1) { if (!j.driving) { j.driving = true; driveDemo(id); } }
+    else { j.driving = false; j.tracking = null; }
     emit(id);
   }
   function rank(offers) {
@@ -41,6 +44,26 @@
     var tier = window.TT_tierFor(t.eta);
     return Object.assign({ offer_id: "o_" + t.id, eta_min: t.eta, call_out: tier.price, tier: tier.label, received_at: Date.now() }, t);
   }
+  /*
+    A van driving towards the job, for the demo only. The live app gets these positions from the tradie's phone
+    (api/_lib/tradie.js track). Here they're interpolated along a straight line so the tracking screen can be
+    shown to someone without two phones and a real plumber.
+  */
+  var DEMO_AT = { lat: -33.9205, lng: 151.2577 };      // 12 Arden St, Coogee: the demo address
+  var DEMO_FROM = { lat: -33.9075, lng: 151.2330 };    // a few km away, so there's something to watch
+  function driveDemo(id) {
+    var j = jobs[id];
+    if (!j || !j.driving || ["on_way", "close_by"].indexOf(j.status) === -1) { if (j) { j.driving = false; j.tracking = null; } return; }
+    var leg = STAGES[2][1] - STAGES[0][1];             // on_way until arrived
+    var gone = Math.min(1, Math.max(0, ((Date.now() - (j.events.find(function (e) { return e.status === "on_way"; }) || {}).at) * speed) / leg));
+    var p = { lat: DEMO_FROM.lat + (DEMO_AT.lat - DEMO_FROM.lat) * gone, lng: DEMO_FROM.lng + (DEMO_AT.lng - DEMO_FROM.lng) * gone };
+    var away = Math.round(Math.sqrt(Math.pow((DEMO_AT.lat - p.lat) * 111320, 2) + Math.pow((DEMO_AT.lng - p.lng) * 92000, 2)));
+    j.at = DEMO_AT;
+    j.tracking = { lat: p.lat, lng: p.lng, heading: 152, away_m: away, eta_min: Math.max(1, Math.round(away / 530)), at: Date.now(), age_sec: 0, stale: false };
+    emit(id);
+    later(id, 1000, function () { driveDemo(id); });
+  }
+
   function runStages(id, from) {
     var start = from ? STAGES.findIndex(function (s) { return s[0] === from; }) : 0;
     var base = start > 0 ? STAGES[start][1] - 1500 : 0;

@@ -304,6 +304,24 @@ create table if not exists tradie_drafts (
   updated_at timestamptz not null default now()
 );
 
+-- ---------------------------------------------------------------- live location
+-- One row per job, overwritten on every fix. Keeping a trail of where a tradie drove is a privacy
+-- liability we have no use for: the job already records when they set off and when they arrived, and
+-- jobs.arrived_lat/lng keeps the single fix that has any evidentiary value (the moment they tapped
+-- "I've arrived", which is what takes the customer's call-out). The row is deleted the moment the job
+-- stops being live, and a nightly sweep clears anything left behind.
+create table if not exists job_tracking (
+  job_id     text primary key references jobs(id) on delete cascade,
+  tradie_id  text not null references tradies(id),
+  lat        double precision not null,
+  lng        double precision not null,
+  accuracy_m int,
+  heading    int,                 -- degrees from north, null when stationary
+  away_m     int,                 -- straight line to the job
+  eta_min    int,                 -- estimated from away_m; display only, never the promise
+  at         timestamptz not null default now()
+);
+
 -- ---------------------------------------------------------------- migrations
 -- Safe to re-run. Older databases were built around Firebase sign-in.
 alter table users drop column if exists firebase_uid;
@@ -313,3 +331,9 @@ alter table tradies add column if not exists id_checked_by text;
 alter table tradies add column if not exists id_note       text;
 alter table tradies add column if not exists id_deleted_at timestamptz;
 alter table jobs    add column if not exists demo boolean not null default false;
+alter table jobs    add column if not exists lat double precision;
+alter table jobs    add column if not exists lng double precision;
+alter table jobs    add column if not exists geocoded_at timestamptz;   -- set even on failure, so we don't retry forever
+alter table jobs    add column if not exists arrived_lat double precision;
+alter table jobs    add column if not exists arrived_lng double precision;
+alter table jobs    add column if not exists arrived_accuracy_m int;

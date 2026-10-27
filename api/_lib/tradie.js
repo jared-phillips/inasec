@@ -3,6 +3,7 @@ const db = require("./db");
 const R = require("./rules");
 const J = require("./jobs");
 const M = require("./money");
+const G = require("./geo");
 const push = require("./push");
 const { stripe, configured: payConfigured } = require("./pay");
 const { fail, text } = require("./http");
@@ -234,6 +235,62 @@ async function feed(user) {
   };
 }
 
+/*
+  A position fix from the tradie's phone while they drive to a job.
+
+  Accepted only between "on my way" and "arrived" — not while merely booked (they haven't set off, and where they
+  are beforehand is none of our business), and not once they're on site (there is nothing left to track).
+
+  Two things this does on its own and one it refuses to do:
+    - moves the job to `close_by` inside tracking.closeByMetres. That's a status and a push notification, nothing more.
+    - returns `at_door` inside tracking.arrivedMetres, which makes the arrive button prominent in the app.
+    - never sets `arrived` itself. Arriving captures the customer's card (money.captureCallOut) and starts the
+      late-payout clock. A GPS reading in a basement carpark is not consent to charge someone.
+  It also never touches `arrive_by`: that is the tradie's own committed ETA and the forfeit rule is measured
+  against it, so an estimate must not be able to move it in either direction.
+*/
+async function track(user, jobId, b) {
+  const T = R.C().tracking;
+  const t = await mine(user);
+  const job = await myJob(t, jobId);
+  if (!["on_way", "close_by"].includes(job.status)) fail(409, "not_driving", "Tracking runs between setting off and arriving.");
+
+  const here = { lat: Number(b.lat), lng: Number(b.lng) };
+  if (!G.ok(here) || !G.inAustralia(here)) fail(400, "bad_fix", "That location doesn't look right.");
+  const accuracy = Number.isFinite(Number(b.accuracy)) ? Math.round(Number(b.accuracy)) : null;
+  if (accuracy != null && accuracy > T.maxAccuracyMetres) fail(400, "vague_fix", "Waiting for a better signal.");
+  const heading = Number.isFinite(Number(b.heading)) ? Math.round(Number(b.heading)) % 360 : null;
+
+  const dest = await G.jobPoint(job);
+  const away = G.metresBetween(here, dest);          // null when the address couldn't be geocoded
+  const eta = G.etaMinutes(away);
+
+  await db.q(`insert into job_tracking (job_id, tradie_id, lat, lng, accuracy_m, heading, away_m, eta_min, at)
+    values ($1, $2, $3, $4, $5, $6, $7, $8, now())
+    on conflict (job_id) do update set lat = excluded.lat, lng = excluded.lng, accuracy_m = excluded.accuracy_m,
+      heading = excluded.heading, away_m = excluded.away_m, eta_min = excluded.eta_min, at = now()`,
+    [jobId, t.id, here.lat, here.lng, accuracy, heading, away, eta]);
+
+  // Close by, announced once. Guarded on the old status so two fixes arriving together can't both notify.
+  let status = job.status;
+  if (status === "on_way" && away != null && away <= T.closeByMetres) {
+    const moved = await db.one("update jobs set status = 'close_by', close_by_at = now() where id = $1 and status = 'on_way' returning id", [jobId]);
+    if (moved) {
+      status = "close_by";
+      // "system", not "tradie": nobody tapped anything, the geofence fired. Worth telling apart in the log.
+      await event(db, jobId, "close_by", "system", { away_m: away, auto: true }, { tradie_id: t.id });
+      await push.notify(job.customer_id, Object.assign(COPY.close_by(t.first_name, job), { url: "/app/", tag: "job-" + jobId }));
+    }
+  }
+  return { ok: true, status, away_m: away, eta_min: eta, at_door: away != null && away <= T.arrivedMetres,
+    next_ping_sec: T.pingSeconds, min_move_m: T.minMoveMetres };
+}
+
+// Nothing left to follow: drop the row rather than let a last known position linger.
+async function stopTracking(jobId, runner = db) {
+  await runner.q("delete from job_tracking where job_id = $1", [jobId]);
+}
+
 async function sendOffer(user, jobId, b) {
   const C = R.C();
   const t = await activeTradie(user);
@@ -292,7 +349,7 @@ const COPY = {
   completed: () => ({ title: "Is the job done?", body: "Confirm to release payment, or tell us if something's wrong." }),
 };
 
-async function setStatus(user, jobId, status) {
+async function setStatus(user, jobId, status, b) {
   const C = R.C();
   const t = await mine(user);
   const job = await myJob(t, jobId);
@@ -303,11 +360,23 @@ async function setStatus(user, jobId, status) {
   }
   const updated = await db.tx(async (x) => {
     let extra = "";
+    const args = [jobId, status, job.status];
     if (status === "on_way") extra = ", on_way_at = now()";
     if (status === "close_by") extra = ", close_by_at = now()";
-    if (status === "arrived") extra = `, arrived_at = now(), late = now() > arrive_by + make_interval(mins => ${Number(C.rules.lateGraceMin)})`;
+    if (status === "arrived") {
+      extra = `, arrived_at = now(), late = now() > arrive_by + make_interval(mins => ${Number(C.rules.lateGraceMin)})`;
+      // The one position worth keeping: where they were when they tapped the button that takes the customer's
+      // money. If the customer later says nobody came, this is the answer. Recorded only if their phone offers
+      // it, because a tradie who has refused location can still work.
+      const at = b && G.ok({ lat: Number(b.lat), lng: Number(b.lng) }) ? { lat: Number(b.lat), lng: Number(b.lng) } : null;
+      if (at) {
+        const acc = Number.isFinite(Number(b.accuracy)) ? Math.round(Number(b.accuracy)) : null;
+        extra += `, arrived_lat = $${args.length + 1}, arrived_lng = $${args.length + 2}, arrived_accuracy_m = $${args.length + 3}`;
+        args.push(at.lat, at.lng, acc);
+      }
+    }
     if (status === "completed") extra = ", completed_at = now()";
-    const j = await x.one(`update jobs set status = $2${extra} where id = $1 and status = $3 returning *`, [jobId, status, job.status]);
+    const j = await x.one(`update jobs set status = $2${extra} where id = $1 and status = $3 returning *`, args);
     if (!j) return null;
     // Take the call-out only once this request has won the status change, inside the same transaction. If the capture fails
     // the status change rolls back; a customer cancelling at the same moment waits here and then sees the job has moved on.
@@ -317,6 +386,9 @@ async function setStatus(user, jobId, status) {
       await M.createPayouts(x, j);
       await x.q("update tradies set jobs_done = jobs_done + 1 where id = $1", [t.id]);
     }
+    // They're there: stop holding a position we no longer need. (Reads are guarded by status as well, so a
+    // row that somehow survives is never shown — but not keeping it is the point.)
+    if (status === "arrived") await stopTracking(jobId, x);
     await event(x, jobId, status, "tradie", status === "arrived" ? { late: j.late } : null, { tradie_id: t.id });
     return j;
   });
@@ -362,6 +434,7 @@ async function handBack(user, jobId) {
     await x.q(`update offers o set status = 'sent', created_at = now() where o.job_id = $1 and o.status = 'not_chosen'
       and not exists (select 1 from jobs b where b.tradie_id = o.tradie_id and b.status = any($2::text[]))`, [jobId, J.ACTIVE]);
     await event(x, jobId, "handed_back", "tradie", null, { tradie_id: t.id, alert: true });
+    await stopTracking(jobId, x);   // not their job any more, so not their location to hold
     return j2;
   });
   await J.dispatch(j);
@@ -423,4 +496,4 @@ async function history(user) {
 }
 
 module.exports = { apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
-  setStatus, noAccess, handBack, sendQuote, rateCustomer, earnings, history, saveDraft };
+  setStatus, track, stopTracking, noAccess, handBack, sendQuote, rateCustomer, earnings, history, saveDraft };

@@ -3,8 +3,14 @@
   whether or not anyone checked it, e.g. abandoned or never-reviewed applications.
   Also stamps id_deleted_at on the tradie record, which the Ops sheet picks up on its next sync.
   Returns a summary for the Vercel logs (checked monthly, control D4).
+
+  It also sweeps live-location rows for jobs that are no longer being driven to. Those are deleted as each job
+  ends, and nothing reads a row whose job isn't on_way/close_by, so anything this finds means a job got stuck
+  rather than that a position leaked. Kept in this cron because the Hobby plan allows few of them, and because
+  "delete the personal data we no longer need" is the same job either way.
 */
 const { REF, list, remove, audit, stampPurged } = require("../_lib/docs");
+const db = require("../_lib/db");
 
 module.exports = async (req, res) => {
   if (req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.status(401).end();
@@ -24,6 +30,13 @@ module.exports = async (req, res) => {
     try { await audit({ actor: "cron", action: "purge", docs_ref: ref, detail: `older than ${maxDays} days` }); }
     catch (e) { auditFailed++; console.error("purge audit failed", ref, e.message); }
   }
-  console.log(JSON.stringify({ job: "purge-ids", checked: folders.length, purged: purged.length, audit_failed: auditFailed }));
-  return res.status(200).json({ checked: folders.length, purged: purged.length, audit_failed: auditFailed });
+  let tracking = 0;
+  try {
+    const gone = await db.q(`delete from job_tracking t using jobs j
+      where j.id = t.job_id and j.status not in ('on_way','close_by') returning t.job_id`);
+    tracking = gone.length;
+  } catch (e) { console.error("tracking sweep failed", e.message); }
+
+  console.log(JSON.stringify({ job: "purge-ids", checked: folders.length, purged: purged.length, audit_failed: auditFailed, tracking_swept: tracking }));
+  return res.status(200).json({ checked: folders.length, purged: purged.length, audit_failed: auditFailed, tracking_swept: tracking });
 };

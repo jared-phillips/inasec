@@ -291,3 +291,31 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .status-tag { font-size: .78rem; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--ground); white-space: nowrap; }
 .status-tag.ok { background: var(--go-soft); color: var(--go); }
 .status-tag.bad { background: var(--warn-soft); color: var(--warn); }
+
+/* ---------------------------------------------------------------- live location */
+.loc-ask { display: grid; gap: 10px; padding: 16px; border-radius: var(--r-sm); background: var(--go-soft); }
+.loc-ask b { font-size: 1rem; }
+.loc-ask .small { color: var(--ink-2); margin: 0; }
+
+.map-wrap { height: 220px; border-radius: var(--r-sm); overflow: hidden; background: var(--ground); position: relative; }
+.map-wrap .maplibregl-ctrl-bottom-right { font-size: 10px; }
+/* Fixes stopped arriving: dim the moving marker rather than let a stale position look live. */
+.map-wrap.map-stale .mk-me { opacity: .45; }
+.map-wrap.map-stale .mk-pulse { animation: none; }
+
+.mk { position: relative; display: block; }
+.mk-dest { width: 18px; height: 18px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--ink); box-shadow: 0 0 0 2.5px var(--paper), 0 2px 6px rgba(var(--shadow), .4); }
+.mk-me { width: 22px; height: 22px; }
+.mk-me .mk-core { position: absolute; inset: 0; border-radius: 50%; background: var(--action); box-shadow: 0 0 0 3px var(--paper), 0 2px 8px rgba(var(--shadow), .45); }
+.mk-me .mk-pulse { position: absolute; inset: -9px; border-radius: 50%; background: var(--action); opacity: .25; animation: mk-pulse 2s ease-out infinite; }
+/* A triangle pointing the way they're driving. Hidden when the phone can't tell us a heading. */
+.mk-me .mk-head { position: absolute; left: 50%; top: -11px; margin-left: -5px; width: 0; height: 0;
+  border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 8px solid var(--action);
+  transform-origin: 50% 19px; filter: drop-shadow(0 0 1.5px var(--paper)); }
+@keyframes mk-pulse { 0% { transform: scale(.6); opacity: .35; } 100% { transform: scale(1.5); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mk-me .mk-pulse { animation: none; opacity: .2; } }
+
+/* "You look like you're there" — makes the arrive button the obvious next tap, without pressing it. */
+.btn.at-door { animation: at-door 1.6s ease-in-out infinite; }
+@keyframes at-door { 0%, 100% { box-shadow: 0 0 0 0 rgba(23, 75, 255, .45); } 50% { box-shadow: 0 0 0 10px rgba(23, 75, 255, 0); } }
+@media (prefers-reduced-motion: reduce) { .btn.at-door { animation: none; outline: 3px solid var(--go-soft); outline-offset: 2px; } }

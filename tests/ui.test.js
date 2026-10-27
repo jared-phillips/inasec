@@ -110,6 +110,12 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   T.click("#primary"); // on my way
   await Cu.until(() => /on the way/.test(Cu.$("#t-h").textContent), "customer sees on the way");
   await T.until(() => T.$("#primary").textContent === "I've arrived" && !T.$("#primary").disabled, "arrive button");
+  // No geolocation in jsdom, which is the same situation as a tradie whose phone can't or won't share it:
+  // say so plainly, show no map, and leave the job itself working.
+  assert.ok(!T.$("#loc-why").hidden, "told why there's no map");
+  assert.match(T.$("#loc-why").textContent, /arrival time/, "and that the customer still sees the arrival time");
+  assert.ok(T.$("#j-map").hidden && T.$("#loc-ask").hidden, "no map and no pointless permission prompt");
+  assert.strictEqual(Cu.$("#t-map").hidden, true, "and nothing on the customer's map either");
   T.click("#primary");
   await T.until(() => !T.$("#quote-btn").hidden, "quote button");
   T.click("#quote-btn");

@@ -40,6 +40,17 @@ async function migrate() {
   await pool.query(`create table if not exists doc_refs (
     user_id uuid primary key references users(id) on delete cascade, ref uuid not null unique default gen_random_uuid(),
     links_issued int not null default 0, created_at timestamptz not null default now())`);
+  // Live location. See api/_lib/schema.sql for why only one row per job is kept.
+  for (const col of ["lat double precision", "lng double precision", "geocoded_at timestamptz",
+    "arrived_lat double precision", "arrived_lng double precision", "arrived_accuracy_m int"]) {
+    await pool.query("alter table jobs add column if not exists " + col);
+  }
+  await pool.query(`create table if not exists job_tracking (
+    job_id text primary key references jobs(id) on delete cascade,
+    tradie_id text not null references tradies(id),
+    lat double precision not null, lng double precision not null,
+    accuracy_m int, heading int, away_m int, eta_min int,
+    at timestamptz not null default now())`);
 }
 
 // First use on a fresh database: create the tables from api/_lib/schema.sql (every statement is "if not exists").

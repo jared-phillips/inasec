@@ -1,6 +1,6 @@
 /* WizzRepairs Pro: the production tradie app. Talks to /api/v1 (api/v1.js) through TT_live (lib/live.js). */
 (function () {
-  var C = window.TT_CONFIG, L = window.TT_live, R = C.rules;
+  var C = window.TT_CONFIG, L = window.TT_live, R = C.rules, W = window.WR_TRACK;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>';
@@ -331,6 +331,85 @@
     close_by: { btn: "I've arrived", next: "arrived", note: "The customer has been told you're close." },
     arrived: { btn: "Job complete", next: "completed", note: "Quote any extra work in the app before you start it." }
   };
+  // ---------------------------------------------------------------- location
+  /*
+    Three states on the job screen: ask (explain, then prompt), map (tracking), or a line saying why there's
+    no map. Tracking runs only between "On my way" and "I've arrived" — drawJob decides that from the status,
+    so there's no way to leave it running by forgetting to stop it.
+  */
+  var loc = { map: null, declined: false, perm: null, atDoor: false };
+
+  function locShow(which, why) {
+    $("#loc-ask").hidden = which !== "ask";
+    $("#j-map").hidden = which !== "map";
+    $("#loc-why").hidden = which !== "why";
+    if (which === "why") $("#loc-why").textContent = why;
+  }
+
+  function sendFix(body) {
+    var j = st.feed && st.feed.job;
+    if (!j) return Promise.reject(new Error("no job"));
+    return L.http("POST", "tradie/jobs/" + j.id + "/track", body).then(function (r) {
+      // The server geofences: it moves the job to "close by" itself and tells us when we're at the door.
+      if (r.at_door !== loc.atDoor) { loc.atDoor = !!r.at_door; paintDoor(); }
+      if (r.status && j.status !== r.status) { j.status = r.status; drawJob(j); }
+      if (loc.map) loc.map.stale(false);
+      return r;
+    });
+  }
+
+  // At the door: say so and make the arrive button the obvious thing to press. It is never pressed for them —
+  // arriving takes the customer's card, so that stays a decision a person makes.
+  function paintDoor() {
+    var j = st.feed && st.feed.job;
+    var on = loc.atDoor && j && (j.status === "on_way" || j.status === "close_by");
+    $("#primary").classList.toggle("at-door", !!on);
+    if (on) $("#j-status").textContent = "Looks like you're there. Tap when you're at the door.";
+  }
+
+  function startTracking(j) {
+    if (!W.supported()) return locShow("why", "This phone can't share location, so the customer sees your arrival time instead.");
+    if (loc.declined) return locShow("why", "Location is off. The customer sees your arrival time instead — tap \"On my way\" again to turn it on.");
+    W.permission().then(function (p) {
+      loc.perm = p;
+      if (p === "denied") return locShow("why", "Location is blocked for this site in your phone's settings. The customer still sees your arrival time.");
+      if (p !== "granted") return locShow("ask");
+      locShow("map");
+      drawMap(j);
+      W.start(j.id, sendFix, function (p2) { if (loc.map) loc.map.setMe(p2); });
+    });
+  }
+
+  function drawMap(j) {
+    if (loc.map) { if (j.at) loc.map.setDest(j.at); return; }
+    loc.map = WR_MAP.create($("#j-map"), {
+      dest: j.at || null, inPage: true,
+      onFail: function () { loc.map = null; locShow("why", "The map couldn't load. Everything else works as normal."); }
+    });
+  }
+
+  function stopTracking() {
+    W.stop();
+    loc.atDoor = false;
+    if (loc.map) { loc.map.destroy(); loc.map = null; }
+  }
+
+  $("#loc-go").addEventListener("click", function () {
+    var b = this; busy(b, true, "Waiting");
+    W.ask().then(function (r) {
+      busy(b, false);
+      loc.perm = r;
+      var j = st.feed && st.feed.job;
+      if (r === "granted") { if (j) startTracking(j); return; }
+      if (r === "denied") return locShow("why", "No problem. The customer sees your arrival time instead.");
+      locShow("why", "Couldn't get a location just now. The customer sees your arrival time instead.");
+    });
+  });
+  $("#loc-no").addEventListener("click", function () {
+    loc.declined = true;
+    locShow("why", "No problem. The customer sees your arrival time instead.");
+  });
+
   function openJob() { if (st.feed && st.feed.job) { drawJob(st.feed.job); go("job"); } }
   function drawJob(j) {
     var f = FLOW[j.status]; if (!f) return;
@@ -339,6 +418,10 @@
     $("#j-who").textContent = [j.customer_name, j.access].filter(Boolean).join(". ");
     $("#j-desc").textContent = [j.issue, j.description].filter(Boolean).join(": ");
     $("#j-by").textContent = time(j.arrive_by); $("#j-arrive").hidden = j.status === "arrived";
+    // Location while driving, and not a minute either side of that.
+    if (j.status === "on_way" || j.status === "close_by") startTracking(j);
+    else { stopTracking(); locShow("none"); }
+    paintDoor();
     $("#j-nav").href = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(j.address || j.suburb);
     $("#j-call").href = j.customer_phone ? "tel:" + j.customer_phone : "#";
     $("#primary").textContent = f.btn; $("#j-status").textContent = f.note;
@@ -359,7 +442,15 @@
     var next = FLOW[j.status].next, b = this;
     if (next === "completed" && !confirm("Mark the job complete? The customer will be asked to confirm.")) return;
     busy(b, true);
-    L.http("POST", "tradie/jobs/" + j.id + "/status", { status: next }).then(function (f) {
+    // Arriving is the tap that charges the customer's call-out, so send where they were when they pressed it.
+    // Waits a moment for a fix but never blocks the tap on one: no signal still means arrived.
+    var fix = next === "arrived" && W.supported() ? W.once(4000) : Promise.resolve(null);
+    fix.then(function (at) {
+      var body = { status: next };
+      if (at) { body.lat = at.lat; body.lng = at.lng; body.accuracy = at.accuracy; }
+      return L.http("POST", "tradie/jobs/" + j.id + "/status", body);
+    }).then(function (f) {
+      if (next === "arrived") stopTracking();
       if (next === "completed") { st.feed = f; return showDone(j); }
       render(f);
     }).catch(oops).then(function () { busy(b, false); });

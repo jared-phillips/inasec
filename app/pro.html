@@ -164,6 +164,16 @@
       <div class="steps-mini" id="j-steps"><span>On way</span><span>Close</span><span>Arrived</span><span>Done</span></div>
       <div><h2 id="j-addr"></h2><p class="muted" style="margin-top:4px" id="j-who"></p></div>
       <p id="j-desc" class="quote-desc"></p>
+
+      <!-- Location. One of these three shows at a time: the ask, the map, or the reason there's no map. -->
+      <div class="loc-ask" id="loc-ask" hidden>
+        <b>Let the customer see you coming</b>
+        <p class="small">While you're driving to a job, your location shows on the customer's map so they know you're on the way and roughly how far off you are. It starts when you tap "On my way" and stops the moment you arrive — never between jobs, and never when you're offline.</p>
+        <div class="actions2"><button class="btn btn-primary btn-sm" id="loc-go">Turn on location</button><button class="btn btn-secondary btn-sm" id="loc-no">Not now</button></div>
+      </div>
+      <div class="map-wrap" id="j-map" hidden></div>
+      <p class="small muted" id="loc-why" hidden></p>
+
       <div class="arrive" id="j-arrive"><span>Arrive by</span><b id="j-by"></b></div>
       <div class="actions2"><a class="btn btn-secondary btn-sm" id="j-nav" target="_blank" rel="noopener">Directions</a><a class="btn btn-secondary btn-sm" id="j-call">Call</a></div>
       <div class="note" id="j-quote" hidden></div>
@@ -236,6 +246,8 @@
 </div>
 
 <script src="lib/status.js"></script>
+<script src="lib/map.js"></script>
+<script src="lib/track.js"></script>
 <script src="lib/live.js"></script>
 <script src="pro.js"></script>
 </body>

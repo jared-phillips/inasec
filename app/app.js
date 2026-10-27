@@ -215,9 +215,45 @@
     $("#t-pro").innerHTML = '<div class="avatar">' + esc(t.initials) + '</div><div><div class="pro-name">' + esc(t.full) + '</div><div class="pro-meta">' + STAR + esc(t.rating) + " WizzRepairs, " + esc(t.google) + " Google</div><div class=\"pro-meta\">Licence " + esc(t.licence) + '</div></div><div style="text-align:right"><div class="plate">' + esc(t.plate) + '</div><div class="pro-meta" style="margin-top:6px;justify-content:flex-end">' + esc(t.vehicle) + "</div></div>";
     $("#wait-tip").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>' + WAIT[job.trade] + "</span>";
     $("#wait-tip").hidden = st === "arrived";
+    drawTracking(job);
     $("#cancel-job").hidden = st === "arrived" || !$("#cancel-box").hidden;
     if (st === "arrived") $("#cancel-box").hidden = true;
     if (st !== "booked") alertOnce(st, job);
+  }
+
+  /*
+    The tradie on a map, while they're driving here.
+
+    The map only appears once there's a position to show, so it never sits there empty implying we've lost
+    someone. The tradie's app only sends fixes while it's open and in the foreground — a web app can't do it
+    with the screen off — so gaps are normal and expected. When the last fix goes stale the marker dims and the
+    line underneath says how old it is; the "Arriving by" time above is the promise either way, and it never
+    moves because of a GPS reading.
+  */
+  var tmap = null;
+  function drawTracking(job) {
+    var tk = job.tracking;
+    if (!tk) {
+      if (tmap) { tmap.destroy(); tmap = null; }
+      $("#t-map").hidden = true; $("#t-ago").hidden = true;
+      return;
+    }
+    $("#t-map").hidden = false;
+    if (!tmap) {
+      tmap = WR_MAP.create($("#t-map"), {
+        dest: job.at || null, inPage: true,
+        onFail: function () { tmap = null; $("#t-map").hidden = true; }
+      });
+    }
+    if (job.at) tmap.setDest(job.at);
+    tmap.setMe({ lat: tk.lat, lng: tk.lng, heading: tk.heading });
+    tmap.stale(tk.stale);
+
+    var mins = Math.round(tk.age_sec / 60);
+    $("#t-ago").hidden = false;
+    $("#t-ago").textContent = tk.stale
+      ? (mins < 60 ? "Last seen " + mins + " min ago. Going by their arrival time until they're moving again." : "Going by their arrival time.")
+      : (tk.away_m != null && tk.away_m < 1000 ? "About " + (Math.round(tk.away_m / 100) * 100) + " m away" : "Moving now");
   }
 
   // ---------- quote (live) ----------
