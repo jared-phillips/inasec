@@ -9,18 +9,36 @@ window.TT_CONFIG = {
   launchZone: "Eastern Suburbs",     // start in one zone, branch out later
   zonePostcodes: ["2021", "2022", "2024", "2025", "2026", "2027", "2028", "2029", "2031", "2032", "2033", "2034", "2035", "2036"],
   hours: { open: 7, close: 22, label: "7am to 10pm, every day" },
+  // Suburbs in the launch zone, for the map on the home page. Centre points are approximate.
+  zoneAreas: [
+    { pc: "2021", name: "Paddington",      lat: -33.8846, lng: 151.2290 },
+    { pc: "2022", name: "Bondi Junction",  lat: -33.8928, lng: 151.2478 },
+    { pc: "2024", name: "Bronte, Waverley", lat: -33.9020, lng: 151.2600 },
+    { pc: "2025", name: "Woollahra",       lat: -33.8870, lng: 151.2400 },
+    { pc: "2026", name: "Bondi",           lat: -33.8910, lng: 151.2740 },
+    { pc: "2027", name: "Edgecliff, Darling Point", lat: -33.8720, lng: 151.2370 },
+    { pc: "2028", name: "Double Bay",      lat: -33.8780, lng: 151.2440 },
+    { pc: "2029", name: "Rose Bay",        lat: -33.8710, lng: 151.2690 },
+    { pc: "2031", name: "Randwick, Clovelly", lat: -33.9140, lng: 151.2440 },
+    { pc: "2032", name: "Kingsford",       lat: -33.9240, lng: 151.2270 },
+    { pc: "2033", name: "Kensington",      lat: -33.9070, lng: 151.2230 },
+    { pc: "2034", name: "Coogee",          lat: -33.9200, lng: 151.2550 },
+    { pc: "2035", name: "Maroubra",        lat: -33.9480, lng: 151.2420 },
+    { pc: "2036", name: "Matraville, Malabar", lat: -33.9620, lng: 151.2330 }
+  ],
 
   // Call-out is tiered by how fast the tradie can arrive. Faster costs more because they drop other work.
   // The tradie picks their arrival time when they send an offer; the tier sets the price.
+  // These are the DEFAULT fee card. Each tradie (and each repair type) can have its own card, set by ops in the
+  // Ops sheet's "Fee cards" tab (table fee_cards). The server always prices an offer from the tradie's card.
   callOutTiers: [
-    { maxMin: 30,  price: 190, label: "Under 30 min" },
-    { maxMin: 60,  price: 150, label: "Under 1 hour" },
-    { maxMin: 120, price: 120, label: "Under 2 hours" }
+    { key: "fast",  maxMin: 30,  price: 190, label: "Under 30 min" },
+    { key: "hour",  maxMin: 60,  price: 150, label: "Under 1 hour" },
+    { key: "later", maxMin: 600, price: 120, label: "Later today" }   // any time later, as long as it's before closing
   ],
   fees: {
     booking: 6.99,           // paid by the customer, kept by WizzRepairs
-    platformShare: 0.30,     // WizzRepairs keeps this share of the call-out; tradie gets the rest (TBC, 30–33%)
-    quoteShare: 0.30,        // WizzRepairs share of on-site repair work quoted and paid in the app (TBC)
+    platformShare: 0.30,     // DEFAULT card: WizzRepairs keeps this share of the call-out. Negotiated per tradie on their fee card.
     tradieSaas: 99,          // per month, from month 13
     tradieFreeMonths: 12,
     cardPct: 0.0175, cardFixed: 0.30   // Stripe AU domestic card estimate
@@ -28,13 +46,14 @@ window.TT_CONFIG = {
   rules: {
     maxOffers: 3,            // customer sees up to 3 offers
     offerWindowSec: 120,     // tradie has 2 minutes to respond
-    noTradieMin: 10,         // no offers in 10 min: tell the customer, release the hold
-    lateGraceMin: 10,        // tradie more than 10 min late on their own ETA forfeits the call-out payout
+    noTradieMin: 20,         // no offers in 20 min: tell the customer, release the hold
+    lateGraceMin: 20,        // tradie more than 20 min late on their own ETA forfeits the call-out payout
     confirmDays: 20,         // customer must confirm the job within 20 business days
     payoutDays: "1 to 3 business days",
     autoReleaseHours: 48,    // payout released this long after "Job complete" if the customer hasn't confirmed or reported a problem (TBC)
     chooseWindowMin: 30,     // customer has this long to choose an offer before the request closes (free)
-    maxQuoteItem: 20000      // largest single quote line, in dollars
+    scheduleDays: 7,         // "Pick a time": how far ahead a customer can book
+    windowHours: 2           // ...and how wide the arrival window they pick is
   },
 
   // Live location, while a tradie is driving to a job and not a minute longer.
@@ -51,6 +70,21 @@ window.TT_CONFIG = {
     // Attribution is required and MapLibre renders it from the style automatically — don't hide it.
     tiles: "https://tiles.openfreemap.org/styles/positron"
   },
+
+  // Severe weather alerts to tradies (api/_lib/weather.js). Bureau of Meteorology NSW warnings feed, free and keyless.
+  // A warning naming one of these hazards AND one of these areas is pushed (and texted) to every approved tradie, once.
+  weatherAlerts: {
+    feedUrl: "http://www.bom.gov.au/fwo/IDZ00054.warnings_nsw.xml",
+    everyMin: 15,
+    sms: true,
+    hazards: ["severe thunderstorm", "flood", "heavy rain", "heavy rainfall", "damaging wind", "severe weather"],
+    areas: ["sydney", "metropolitan"]
+  },
+
+  // Customer <-> tradie contact. Nobody's number is ever shown to the other side.
+  // Messages: in the app, and texted from our relay number (SMS_RELAY_NUMBER) so replies by text come back through us.
+  // Calls: bridged by the voice provider from the same number (VOICE_* env vars). Off until those are set.
+  contact: { maxMessage: 600, noAccessMaxMetres: 200, noAccessMinAttempts: 1, evidenceDays: 90 },
 
   // Cancellation (recommended policy, 13 Oct 2026; confirm with your lawyer before launch).
   // Free: before booking, within freeMin of booking, before the tradie sets off, or if the tradie is
@@ -146,11 +180,18 @@ window.TT_send = function (url, payload) {
     .then(function (j) { if (j && j.ok === false) throw new Error(j.why || j.error || "it was rejected"); return j; });
 };
 
-window.TT_tierFor = function (etaMin) {
+// Which call-out tier an arrival time falls in, priced from a fee card ({ fast, hour, later } in dollars).
+// No card = the default prices above. Returns { key, maxMin, price, label } or null (too far: offer not allowed).
+window.TT_tierFor = function (etaMin, card) {
   var t = window.TT_CONFIG.callOutTiers;
-  for (var i = 0; i < t.length; i++) if (etaMin <= t[i].maxMin) return t[i];
-  return null; // too far: offer not allowed
+  for (var i = 0; i < t.length; i++) if (etaMin <= t[i].maxMin) {
+    var price = card && card[t[i].key] != null ? Number(card[t[i].key]) : t[i].price;
+    return { key: t[i].key, maxMin: t[i].maxMin, price: price, label: t[i].label };
+  }
+  return null;
 };
+// The tier for a booking the customer scheduled ("Pick a time"): always the later-today rate.
+window.TT_laterTier = function (card) { var t = window.TT_CONFIG.callOutTiers; return window.TT_tierFor(t[t.length - 1].maxMin, card); };
 
 // All-in price the customer pays for a call-out. Show this figure first, everywhere a price appears.
 window.TT_total = function (callOut) { return Math.round((callOut + window.TT_CONFIG.fees.booking) * 100) / 100; };

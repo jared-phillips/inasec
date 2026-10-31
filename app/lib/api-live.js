@@ -1,6 +1,6 @@
 /*
   Live data adapter for the customer app. Replaces the demo TT_api (lib/api.js) when TT_CONFIG.customerLive is true.
-  Same interface, plus booking with a real card hold and quote approval. Server: api/v1.js.
+  Same interface, plus booking with a real card hold and messages relayed through WizzRepairs. Server: api/v1.js.
 */
 (function () {
   var C = window.TT_CONFIG, L = window.TT_live;
@@ -21,7 +21,7 @@
     createJob: function (req) {
       var self = this;
       return self.signIn(req.mobile).then(function () {
-        return L.http("POST", "jobs", { trade: req.trade, issue: req.issue, description: req.description, when: req.when, address: req.address,
+        return L.http("POST", "jobs", { trade: req.trade, issue: req.issue, description: req.description, when: req.when, window_start: req.window_start, address: req.address,
           postcode: req.postcode, access: req.access, name: req.name });
       }).then(function (j) { emit(j.id, j); return j; }, function (e) {
         if (e.code === "job_open" && e.data && e.data.job_id) return refresh(e.data.job_id);
@@ -64,16 +64,9 @@
     confirmJob: function (id, stars, note) { return L.http("POST", "jobs/" + id + "/confirm", { rating: stars || 5, review: note || "" }).then(function (j) { emit(id, j); return j; }); },
     reportProblem: function (id, text) { return L.http("POST", "jobs/" + id + "/problem", { text: text }).then(function (j) { emit(id, j); return j; }); },
 
-    decideQuote: function (id, quoteId, approve) {
-      return L.http("POST", "jobs/" + id + "/quotes/" + quoteId + "/" + (approve ? "approve" : "decline")).then(function (r) {
-        if (!r.requires_action) { emit(id, r.job); return r.job; }
-        // The bank wants the customer to confirm (3-D Secure)
-        return L.stripe().then(function (s) { return s.handleNextAction({ clientSecret: r.client_secret }); }).then(function (x) {
-          if (x.error) throw new Error(x.error.message);
-          return L.http("POST", "jobs/" + id + "/quotes/" + quoteId + "/paid", { payment_intent: r.payment_intent });
-        }).then(function (r2) { emit(id, r2.job); return r2.job; });
-      });
-    },
+    messages: function (id) { return L.http("GET", "jobs/" + id + "/messages"); },
+    sendMessage: function (id, body) { return L.http("POST", "jobs/" + id + "/messages", { body: body }); },
+    call: function (id) { return L.http("POST", "jobs/" + id + "/call"); },
 
     waitlist: function (p) { return L.http("POST", "waitlist", p); },
     enableAlerts: function () { return L.enablePush(); },

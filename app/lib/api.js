@@ -40,10 +40,13 @@
     // Stack rank: arrival time first, then Google rating, then WizzRepairs rating
     return offers.slice().sort(function (a, b) { return a.eta_min - b.eta_min || b.google - a.google || b.rating - a.rating; });
   }
-  function makeOffer(t) {
-    var tier = window.TT_tierFor(t.eta);
-    return Object.assign({ offer_id: "o_" + t.id, eta_min: t.eta, call_out: tier.price, tier: tier.label, received_at: Date.now() }, t);
+  // Each example tradie has their own fee card, like the real thing (Ops sheet > Fee cards).
+  var CARDS = { t1: { fast: 190, hour: 150, later: 120 }, t2: { fast: 185, hour: 145, later: 115 }, t3: { fast: 199, hour: 155, later: 125 } };
+  function makeOffer(t, job) {
+    var w = job && job.window, tier = w ? window.TT_laterTier(CARDS[t.id]) : window.TT_tierFor(t.eta, CARDS[t.id]);
+    return Object.assign({ offer_id: "o_" + t.id, eta_min: w ? Math.round((w.end - Date.now()) / 60000) : t.eta, call_out: tier.price, tier: w ? "In your window" : tier.label, received_at: Date.now() }, t, w ? { eta: Math.round((w.end - Date.now()) / 60000) } : {});
   }
+  var chats = {};
   /*
     A van driving towards the job, for the demo only. The live app gets these positions from the tradie's phone
     (api/_lib/tradie.js track). Here they're interpolated along a straight line so the tracking screen can be
@@ -78,12 +81,13 @@
     createJob: function (req) {
       var id = "TT-" + Math.random().toString(36).slice(2, 7).toUpperCase();
       jobs[id] = Object.assign({ id: id, status: "requested", events: [{ status: "requested", at: Date.now() }], offers: [], created_at: Date.now() }, req);
+      if (req.when === "schedule" && req.window_start) jobs[id].window = { start: req.window_start, end: req.window_start + (C.rules.windowHours || 2) * 3600000 };
       post("jobRequest", { job: jobs[id] });
       later(id, 1500, function () { set(id, "offers"); });
       POOL.forEach(function (t, i) {
         later(id, 3500 + i * 3000, function () {
           if (jobs[id].status !== "offers") return;
-          jobs[id].offers = rank(jobs[id].offers.concat(makeOffer(t)));
+          jobs[id].offers = rank(jobs[id].offers.concat(makeOffer(t, jobs[id])));
           jobs[id].events.push({ status: "offer", at: Date.now(), name: t.name, eta: t.eta });
           emit(id);
         });
@@ -103,7 +107,7 @@
       var j = jobs[id], o = j.offers.find(function (x) { return x.offer_id === offerId; });
       clear(id);
       j.handed_back = null;
-      set(id, "booked", { tradie: o, call_out: o.call_out, booking_fee: C.fees.booking, arrive_by: Date.now() + o.eta_min * 60000, booked_at: Date.now() });
+      set(id, "booked", { tradie: o, call_out: o.call_out, booking_fee: C.fees.booking, arrive_by: j.window ? j.window.end : Date.now() + o.eta_min * 60000, booked_at: Date.now() });
       runStages(id);
       return Promise.resolve();
     },
@@ -135,6 +139,16 @@
     },
     reportProblem: function (id, text) { jobs[id].problem = text || "Reported"; post("jobStatus", { job_id: id, status: "disputed", note: text }); emit(id); return Promise.resolve(); },
 
+    /* Messages with the tradie. LIVE: GET/POST jobs/:id/messages (relayed by text, numbers private). Here the tradie answers. */
+    messages: function (id) { return Promise.resolve({ messages: clone(chats[id] || []), open: true, calls: false, texts_reply: true }); },
+    sendMessage: function (id, body) {
+      var list = chats[id] = chats[id] || [], t = (jobs[id] && jobs[id].tradie) || { name: "Sam" };
+      list.push({ id: list.length + 1, from: "customer", body: body, via: "app", at: Date.now() });
+      setTimeout(function () { list.push({ id: list.length + 1, from: "tradie", body: "Thanks, got it. " + t.name + " here, see you soon.", via: "sms", at: Date.now() }); }, 2500 / speed);
+      return this.messages(id);
+    },
+    call: function (id) { var t = (jobs[id] && jobs[id].tradie) || {}; return Promise.resolve({ ok: true, calling: true, message: "In the live app we ring your phone and connect you to " + (t.name || "your tradie") + ". Neither number is shared." }); },
+
     /* Demo helpers for journey-board deep links and the "Skip ahead" button */
     seed: function (trade, state) {
       var self = this;
@@ -161,7 +175,7 @@
       else if (j.status === "offers") {
         var have = j.offers.map(function (o) { return o.offer_id; });
         var gone = j.handed_back ? j.handed_back.offer_id : null;
-        POOL.forEach(function (t) { var o = makeOffer(t); if (have.indexOf(o.offer_id) < 0 && o.offer_id !== gone) j.offers.push(o); });
+        POOL.forEach(function (t) { var o = makeOffer(t, j); if (have.indexOf(o.offer_id) < 0 && o.offer_id !== gone) j.offers.push(o); });
         j.offers = rank(j.offers); emit(id);
       }
     },

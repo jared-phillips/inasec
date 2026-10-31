@@ -66,13 +66,22 @@
     toast(fill(a.title, j), fill(a.body, j));
   }
 
-  // ---------- home ----------
+  // ---------- home: choose what needs fixing, then Next ----------
   $("#tiles").innerHTML = C.trades.map(function (t) {
-    return '<button class="tile" data-trade="' + t.id + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[t.id] || "") + '</svg><b>' + t.label + "</b></button>";
+    return '<button class="tile" role="radio" aria-checked="false" data-trade="' + t.id + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[t.id] || "") + '</svg><b>' + t.label + "</b></button>";
   }).join("");
   $("#hours-pill").textContent = "Open " + C.hours.label.replace(", every day", "");
   $$("[data-zone]").forEach(function (e) { e.textContent = C.launchZone; });
-  $("#tiles").addEventListener("click", function (e) { var b = e.target.closest("[data-trade]"); if (b) pickTrade(b.getAttribute("data-trade")); });
+  $$("[data-notradie]").forEach(function (e) { e.textContent = C.rules.noTradieMin; });
+  function chooseTile(id) {
+    state.trade = id; state.tilePicked = true;
+    $$("#tiles [data-trade]").forEach(function (b) { b.setAttribute("aria-checked", String(b.getAttribute("data-trade") === id)); });
+    var t = trade(); $("#home-next").disabled = false;
+    $("#home-next").textContent = "Next: " + t.label.toLowerCase();
+  }
+  $("#tiles").addEventListener("click", function (e) { var b = e.target.closest("[data-trade]"); if (b) chooseTile(b.getAttribute("data-trade")); });
+  $("#tiles").addEventListener("dblclick", function (e) { var b = e.target.closest("[data-trade]"); if (b) pickTrade(b.getAttribute("data-trade")); });
+  $("#home-next").addEventListener("click", function () { if (state.tilePicked) pickTrade(state.trade); });
 
   function pickTrade(id) {
     state.trade = id; var t = trade();
@@ -91,7 +100,51 @@
     state.photos.push(f.name);
   });
 
-  $$("[data-next]").forEach(function (b) { b.addEventListener("click", function () { go(b.getAttribute("data-next")); checkZone(); }); });
+  // ---------- when: now, later today, or a window the customer picks ----------
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function hourLabel(h) { var x = h % 12 || 12; return x + (h < 12 ? "am" : "pm"); }
+  function buildDays() {
+    var days = [], d = new Date(); d.setHours(0, 0, 0, 0);
+    for (var i = 0; i < (C.rules.scheduleDays || 7); i++) {
+      var x = new Date(d.getTime() + i * 86400000);
+      if (slots(x).length) days.push(x);
+    }
+    $("#sched-day").innerHTML = days.map(function (x, i) {
+      var lbl = i === 0 && x.toDateString() === new Date().toDateString() ? "Today" : x.toDateString() === new Date(Date.now() + 86400000).toDateString() ? "Tomorrow" : x.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+      return '<option value="' + x.getTime() + '">' + lbl + "</option>";
+    }).join("");
+    buildTimes();
+  }
+  // Window start times on the hour, inside opening hours, starting at least an hour from now.
+  function slots(day) {
+    var out = [], w = C.rules.windowHours || 2;
+    for (var h = C.hours.open; h + w <= C.hours.close; h++) {
+      var t = new Date(day); t.setHours(h, 0, 0, 0);
+      if (t.getTime() >= Date.now() + 60 * 60000) out.push(t);
+    }
+    return out;
+  }
+  function buildTimes() {
+    var day = new Date(+$("#sched-day").value), w = C.rules.windowHours || 2;
+    $("#sched-time").innerHTML = slots(day).map(function (t) { return '<option value="' + t.getTime() + '">' + hourLabel(t.getHours()) + " to " + hourLabel(t.getHours() + w) + "</option>"; }).join("");
+    schedNote();
+  }
+  function schedNote() {
+    var v = +$("#sched-time").value;
+    $("#sched-note").textContent = v ? "Tradies offer to come in this window. You'll pay the later-in-the-day call-out rate." : "";
+  }
+  function windowStart() { var w = ($('input[name="when"]:checked') || {}).value; return w === "schedule" ? (+$("#sched-time").value || null) : null; }
+  $("#sched-day").addEventListener("change", buildTimes);
+  $("#sched-time").addEventListener("change", schedNote);
+  $$('input[name="when"]').forEach(function (r) { r.addEventListener("change", function () {
+    var on = r.value === "schedule" && r.checked; if (r.checked) $("#sched").hidden = !on;
+    if (on) buildDays();
+  }); });
+
+  $$("[data-next]").forEach(function (b) { b.addEventListener("click", function () {
+    if (b.getAttribute("data-next") === "details" && ($('input[name="when"]:checked') || {}).value === "schedule" && !windowStart()) return toast("Choose a time", "Pick a day and an arrival window.");
+    go(b.getAttribute("data-next")); checkZone();
+  }); });
 
   // ---------- details: zone check + waitlist ----------
   function postcode() { var m = $("#addr").value.match(/\b(2\d{3})\b/); return m ? m[1] : null; }
@@ -101,6 +154,14 @@
     return inside;
   }
   $("#addr").addEventListener("input", checkZone);
+  if (window.WR_ADDRESS) WR_ADDRESS.attach($("#addr"));
+  // The address typed on the home page comes with them, so they don't type it twice.
+  function carriedAddress() {
+    var q = null;
+    try { q = new URLSearchParams(location.search).get("where"); } catch (_) {}
+    return (q && q.trim()) || (window.WR_ADDRESS ? WR_ADDRESS.recall() : "");
+  }
+  (function () { var a = carriedAddress(); if (a) { $("#addr").value = a; } })();
   $("#join-waitlist").addEventListener("click", function () {
     var payload = { postcode: postcode(), trade: state.trade, mobile: $("#mobile").value };
     var url = C.endpoints.waitlist;
@@ -121,7 +182,7 @@
     state.issue = ($('input[name="issue"]:checked') || {}).value; seen = {};
     api.createJob({
       trade: state.trade, issue: state.issue, description: $("#desc").value, photos: state.photos,
-      when: ($('input[name="when"]:checked') || {}).value, address: $("#addr").value, access: $("#access").value,
+      when: ($('input[name="when"]:checked') || {}).value, window_start: windowStart(), address: $("#addr").value, access: $("#access").value,
       postcode: postcode(), name: $("#name").value, mobile: $("#mobile").value, alerts: state.alerts
     }).then(function (job) {
       b.disabled = false; watch(job.id); go("offers");
@@ -138,8 +199,8 @@
     state.job = job;
     var st = job.status;
     if (st === "requested" || st === "offers") renderOffers(job);
-    if (st === "arrived" && job.quote && (job.quote.status === "sent" || job.quote.status === "failed")) renderQuote(job);
-    else if (["booked", "on_way", "close_by", "arrived"].indexOf(st) > -1) renderTrack(job);
+    if (["booked", "on_way", "close_by", "arrived"].indexOf(st) > -1 && current() !== "chat") renderTrack(job);
+    if (["booked", "on_way", "close_by", "arrived", "completed"].indexOf(st) > -1) watchChat(job);
     if (st === "disputed") toFinal("We're looking into it", "Thanks for telling us. We've held the payment and will contact you shortly.");
     if (st === "completed") toConfirm(job);
     if (st === "cancelled" && job.cancel_fee) toFinal("Job cancelled", "We've charged the " + money(job.cancel_fee) + " cancellation fee instead of the call-out. Most of it goes to " + job.tradie.name + " for their travel time.");
@@ -150,15 +211,21 @@
   function offerCard(o, i, list) {
     var topRated = list.reduce(function (a, b) { return (b.google || 0) > (a.google || 0) ? b : a; }, list[0]);
     var tags = [];
-    if (i === 0) tags.push('<span class="tag go">Fastest</span>');
+    if (i === 0 && !(state.job && state.job.window)) tags.push('<span class="tag go">Fastest</span>');
     if (o === topRated && list.length > 1 && o.google) tags.push('<span class="tag">Top rated on Google</span>');
     return '<article class="offer-card' + (i === 0 ? " first" : "") + '">' +
-      '<div class="offer-top"><div class="offer-eta"><b>' + esc(o.eta_min) + ' min</b><span>Arrives by ' + time(Date.now() + o.eta_min * 60000) + '</span></div>' +
+      '<div class="offer-top"><div class="offer-eta">' + etaBlock(o) + '</div>' +
       '<div class="offer-price"><b>' + money(window.TT_total(o.call_out)) + '</b><span>total</span><span>incl. ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
       (tags.length ? '<div class="tagline">' + tags.join("") + "</div>" : "") +
       '<div class="who-row"><div class="avatar">' + esc(o.initials) + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Licence ' + esc(o.licence) + ", " + esc(o.vehicle) + "</div></div></div>" +
       '<div class="ratings"><div><b>' + (o.rating ? STAR + esc(o.rating) : "New") + '</b><span>WizzRepairs, ' + esc(o.jobs) + ' jobs</span></div><div><b>' + (o.google ? STAR + esc(o.google) : "–") + '</b><span>Google' + (o.google ? ", " + esc(o.googleCount) + " reviews" : "") + "</span></div></div>" +
       '<button class="btn btn-primary" data-choose="' + esc(o.offer_id) + '">Choose ' + esc(o.name) + "</button></article>";
+  }
+  function windowText(w) { return w ? new Date(w.start).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }) + ", " + time(w.start) + " to " + time(w.end) : ""; }
+  function etaBlock(o) {
+    var w = state.job && state.job.window;
+    if (w) return "<b>In your window</b><span>" + esc(windowText(w)) + "</span>";
+    return "<b>" + esc(o.eta_min) + " min</b><span>Arrives by " + time(Date.now() + o.eta_min * 60000) + "</span>";
   }
   function renderOffers(job) {
     if (current() !== "offers" && current() !== "pay") go("offers", { replace: true });
@@ -169,20 +236,24 @@
     $("#handback-note").hidden = !job.handed_back;
     if (job.handed_back) $("#handback-text").textContent = job.handed_back.name + " can't make it. You haven't been charged. Choose another tradie or wait for more offers.";
     $("#offer-list").innerHTML = job.offers.map(offerCard).join("");
-    job.offers.forEach(function (o) { alertOnce("offer:" + o.offer_id, job, o); });
+    job.offers.forEach(function (o) {
+      if (job.window) { if (state.alerts && !seen["offer:" + o.offer_id]) { seen["offer:" + o.offer_id] = 1; toast("New offer", o.name + " can come in your window."); } }
+      else alertOnce("offer:" + o.offer_id, job, o);
+    });
     if (job.handed_back) alertOnce("handed_back:" + job.handed_back.offer_id, job, job.handed_back);
   }
   $("#offer-list").addEventListener("click", function (e) {
     var b = e.target.closest("[data-choose]"); if (!b) return;
     var o = state.job.offers.find(function (x) { return x.offer_id === b.getAttribute("data-choose"); });
     state.chosen = o;
-    $("#pay-pro").innerHTML = '<div class="avatar">' + esc(o.initials) + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Arrives by ' + time(Date.now() + o.eta_min * 60000) + "</div></div><div></div>";
+    var w = state.job && state.job.window;
+    $("#pay-pro").innerHTML = '<div class="avatar">' + esc(o.initials) + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">' + (w ? "Arrives " + esc(windowText(w)) : "Arrives by " + time(Date.now() + o.eta_min * 60000)) + "</div></div><div></div>";
     $("#pay-tier").textContent = o.tier;
     $("#pay-call").textContent = money(o.call_out); $("#pay-book").textContent = money(C.fees.booking);
     $("#pay-total").textContent = money(window.TT_total(o.call_out));
     var cx = C.cancellation;
     $("#pay-cancel-t").textContent = "Free to cancel until " + o.name + " sets off, in the first " + cx.freeMin + " minutes, or if they're more than " + C.rules.lateGraceMin + " minutes late. After that it's " + money(cx.fee) + ".";
-    $("#pay-note").textContent = "We hold " + money(window.TT_total(o.call_out)) + " on your card and charge it when " + o.name + " arrives. If " + o.name + " quotes extra work, you approve and pay for it in the app.";
+    $("#pay-note").textContent = "We hold " + money(window.TT_total(o.call_out)) + " on your card and charge it when " + o.name + " arrives. That covers the call-out. Any repair work and extra parts are agreed and paid between you and " + o.name + ".";
     $("#book").textContent = "Book " + o.name + " for " + money(window.TT_total(o.call_out));
     go("pay");
     if (LIVE) {
@@ -256,25 +327,6 @@
       : (tk.away_m != null && tk.away_m < 1000 ? "About " + (Math.round(tk.away_m / 100) * 100) + " m away" : "Moving now");
   }
 
-  // ---------- quote (live) ----------
-  function renderQuote(job) {
-    var q = job.quote, t = job.tradie;
-    if (current() !== "quote") { go("quote", { replace: true }); alertOnce("quote:" + q.id, job); }
-    $("#q-id").textContent = job.id;
-    $("#q-h").textContent = q.status === "failed" ? "Your card was declined for this quote" : t.name + " has quoted for extra work";
-    $("#q-lines").innerHTML = q.items.map(function (i) { return '<div class="line"><span>' + esc(i.desc) + '</span><span class="amt">' + money(i.amount) + "</span></div>"; }).join("") +
-      '<div class="line total"><span>Total</span><span class="amt">' + money(q.total) + "</span></div>";
-    $("#q-note").textContent = q.note || "";
-    $("#q-approve").textContent = (q.status === "failed" ? "Try again: pay " : "Approve and pay ") + money(q.total);
-  }
-  function decide(approve, btn) {
-    var q = state.job.quote, label = btn.textContent; btn.disabled = true; btn.textContent = approve ? "Paying" : "Declining";
-    api.decideQuote(state.jobId, q.id, approve).then(function () { toast(approve ? "Approved and paid" : "Quote declined", approve ? state.job.tradie.name + " can go ahead." : state.job.tradie.name + " has been told."); go("track", { replace: true }); renderTrack(state.job); })
-      .catch(function (e) { toast("That didn't go through", e.message); }).then(function () { btn.disabled = false; btn.textContent = label; });
-  }
-  $("#q-approve").addEventListener("click", function () { decide(true, this); });
-  $("#q-decline").addEventListener("click", function () { decide(false, this); });
-
   // ---------- confirm ----------
   function toConfirm(job) {
     if (current() === "confirm") return;
@@ -286,8 +338,7 @@
     $("#receipt").innerHTML =
       '<div class="line"><span>Call-out<small>' + esc(t.tier) + "</small></span><span class=\"amt\">" + money(job.call_out) + "</span></div>" +
       '<div class="line"><span>Booking fee</span><span class="amt">' + money(job.booking_fee) + "</span></div>" +
-      (job.paid && job.paid.quote ? '<div class="line"><span>Extra work</span><span class="amt">' + money(job.paid.quote) + "</span></div>" : "") +
-      '<div class="line total"><span>Charged</span><span class="amt">' + money(window.TT_total(job.call_out) + ((job.paid && job.paid.quote) || 0)) + "</span></div>";
+      '<div class="line total"><span>Charged by WizzRepairs</span><span class="amt">' + money(window.TT_total(job.call_out)) + "</span></div>";
     $("#problem-box").hidden = true; $("#not-done").hidden = false;
     go("confirm", { replace: true });
   }
@@ -337,16 +388,70 @@
   $("#hb").addEventListener("click", function () { api.handBack(state.jobId); });
   document.addEventListener("click", function (e) {
     var a = e.target.closest("[data-act]"); if (!a) return;
-    var t = (state.job && state.job.tradie) || {};
-    if (LIVE && t.phone) { location.href = (a.getAttribute("data-act") === "msg" ? "sms:" : "tel:") + t.phone; return; }
-    if (a.getAttribute("data-act") === "msg") toast("Message " + t.name, "Your number stays private."); else toast("Calling " + t.name, "Your number stays private.");
+    if (a.getAttribute("data-act") === "msg") openChat(); else placeCall();
   });
+
+  // ---------- messages and calls with the tradie (through WizzRepairs: numbers stay private) ----------
+  var chat = { stop: null, seen: 0, list: [], jobId: null, info: {} };
+  function watchChat(job) {
+    if (chat.jobId === job.id && chat.stop) return;
+    if (chat.stop) chat.stop();
+    chat.jobId = job.id; chat.list = []; chat.seen = +(sessionGet("wr_chat_seen_" + job.id) || 0);
+    var load = function () { return Promise.resolve(api.messages(job.id)).then(drawChat).catch(function () {}); };
+    chat.stop = window.TT_live && LIVE ? TT_live.every(5000, load) : (load(), (function () { var t = setInterval(load, 3000); return function () { clearInterval(t); }; })());
+  }
+  function sessionGet(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }
+  function sessionSet(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }
+  function drawChat(r) {
+    if (!r) return;
+    chat.info = r; var list = r.messages || [], t = (state.job && state.job.tradie) || {};
+    var fresh = list.length !== chat.list.length; chat.list = list;
+    if (current() === "chat") { chat.seen = list.length; sessionSet("wr_chat_seen_" + chat.jobId, String(chat.seen)); }
+    var unread = list.slice(chat.seen).filter(function (m) { return m.from !== "customer"; }).length;
+    $("#msg-badge").hidden = !unread; $("#msg-badge").textContent = unread;
+    if (unread && fresh) { var m = list[list.length - 1]; if (m.from === "tradie") toast("Message from " + (t.name || "your tradie"), m.body); }
+    $("#chat-title").textContent = t.name ? "Message " + t.name : "Messages";
+    $("#chat-note").textContent = r.open === false ? "Messages for this job have closed." : "Your number stays private. " + (t.name || "They") + " also gets your message as a text" + (r.texts_reply ? " and can reply by text." : ".");
+    $("#chat-form").hidden = r.open === false;
+    if (!fresh && $("#chat-list").childElementCount) return;
+    $("#chat-list").innerHTML = list.length ? list.map(function (m) {
+      var cls = m.from === "customer" ? "me" : m.from === "system" ? "sys" : "them";
+      return '<div class="bubble ' + cls + '">' + esc(m.body) + "<time>" + time(m.at) + (m.via === "sms" ? " · by text" : "") + "</time></div>";
+    }).join("") : '<p class="chat-empty">Say hello, share a gate code, or tell ' + esc(t.name || "your tradie") + " anything they should know before they arrive.</p>";
+    var sc = $("#chat-list"); sc.scrollTop = sc.scrollHeight;
+  }
+  function openChat() {
+    if (!state.jobId) return toast("No tradie booked yet", "You can message them once you've booked.");
+    go("chat");
+    chat.seen = chat.list.length; sessionSet("wr_chat_seen_" + chat.jobId, String(chat.seen)); $("#msg-badge").hidden = true;
+    $("#chat-list").innerHTML = ""; drawChat(chat.info.messages ? chat.info : { messages: chat.list });
+    Promise.resolve(api.messages(state.jobId)).then(drawChat).catch(function () {});
+    setTimeout(function () { $("#chat-in").focus(); }, 50);
+  }
+  $("#chat-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var v = $("#chat-in").value.trim(), b = $("#chat-send"); if (!v) return;
+    b.disabled = true;
+    Promise.resolve(api.sendMessage(state.jobId, v)).then(function (r) { $("#chat-in").value = ""; $("#chat-list").innerHTML = ""; drawChat(r); })
+      .catch(function (err) { toast("Not sent", err.message); }).then(function () { b.disabled = false; $("#chat-in").focus(); });
+  });
+  function placeCall() {
+    var t = (state.job && state.job.tradie) || {};
+    if (!state.jobId) return;
+    Promise.resolve(api.call(state.jobId)).then(function (r) { toast("Calling " + (t.name || "your tradie"), (r && r.message) || "Your number stays private."); })
+      .catch(function (err) {
+        if (err.code === "calls_off") { toast("Message " + (t.name || "your tradie") + " instead", "Calling through the app is coming soon. Messages reach them as a text."); openChat(); }
+        else toast("Call didn't connect", err.message);
+      });
+  }
+  $("#chat-call").addEventListener("click", placeCall);
 
   // ---------- deep links: #plumber, #demo-offers, #demo-track, #demo-close, #demo-confirm, #demo-handback, #demo-none ----------
   function route() {
     var h = (location.hash || "").slice(1);
     if (!h) return;
-    if (C.trades.some(function (t) { return t.id === h; })) { pickTrade(h); return; }
+    if (C.trades.some(function (t) { return t.id === h; })) { chooseTile(h); pickTrade(h); return; }
+    if (h === "chat" && state.jobId) { openChat(); return; }
     var m = h.match(/^demo-(offers|track|close|confirm|handback|none)$/);
     if (!m) return;
     var target = { offers: "offers", track: "on_way", close: "close_by", confirm: "completed", handback: "handback", none: "no_offers" }[m[1]];
@@ -357,6 +462,7 @@
   if (LIVE) {
     // Real bookings: no example values, and pick up a job already in progress on this phone.
     ["#addr", "#access", "#name", "#mobile"].forEach(function (s) { $(s).value = ""; });
+    $("#addr").value = carriedAddress();
     $("#cancel-box").hidden = true;
     api.ready().then(function () { return api.current(); }).then(function (job) { if (job) { watch(job.id); } else route(); }).catch(function () { route(); });
   } else route();

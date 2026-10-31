@@ -13,10 +13,11 @@
  *
  * Production (22 Oct 2026): the apps run on Vercel + Neon Postgres. Put the API URL in Config > app_api_url and
  * the shared secret in Script properties > OPS_SHARED_SECRET, then re-run "3. Install automations". From then on:
- *  - every minute, syncFromApp() copies every change (tradies, jobs, offers, quotes, payments, payouts) into the tabs
+ *  - every minute, syncFromApp() copies every change (tradies, jobs, offers, fee cards, messages, payments, payouts) into the tabs
  *    and emails ops about anything that needs a person (new applications, no offers, problems, failed payouts);
  *  - edits ops make here go back to the app: Tradies.status (approve/suspend), notes, Google rating,
- *    and the Jobs.ops_action dropdown (hold_payout, release_payout, cancel_and_refund);
+ *    the Jobs.ops_action dropdown (hold_payout, release_payout, cancel_and_refund), and the Fee cards tab
+ *    (each tradie's call-out prices and WizzRepairs' share, optionally per repair type);
  *  - the old web endpoints for jobs and applications are switched off so nothing is recorded twice.
  *
  * Rules kept here:
@@ -48,6 +49,7 @@ const LISTS = {
   payout_status: ['waiting_confirmation', 'scheduled', 'paid', 'forfeited', 'held', 'failed'],
   offer_status: ['sent', 'chosen', 'not_chosen', 'withdrawn', 'expired', 'handed_back'],
   ops_action: ['hold_payout', 'release_payout', 'cancel_and_refund'],
+  tier: ['fast', 'hour', 'later'],
   quote_status: ['sent', 'approved', 'declined', 'paid', 'failed', 'withdrawn'],
   payment_status: ['pending', 'held', 'captured', 'cancelled', 'failed', 'refunded'],
   payout_state: ['pending', 'held', 'released', 'forfeited', 'failed', 'reversed'],
@@ -86,14 +88,27 @@ const SCHEMA = {
       ['stripe_payment_intent', 't'], ['rating', 'n'], ['review', 't'], ['tradie_rating_of_customer', 'n'], ['problem', 't'],
       ['payout_status', 't', 'payout_status'], ['payout_hold', 'b'], ['quote_total', 'cur'], ['quote_status', 't', 'quote_status'],
       ['handed_back_by', 't'], ['ops_action', 't', 'ops_action'],
-      ['photos_ref', 't'], ['job_token_hash', 't'], ['last_chased_at', 'dt'], ['notes', 't']],
+      ['photos_ref', 't'], ['job_token_hash', 't'], ['last_chased_at', 'dt'], ['notes', 't'],
+      ['window_start', 'dt'], ['window_end', 'dt'], ['wizz_pct', 'n'], ['no_access_evidence', 't']],
     fx: ['customer_total', 'late', 'wizz_share', 'tradie_payout', 'confirm_overdue']
   },
   Offers: {
     key: 'offer_ref',
     cols: [['offer_ref', 't'], ['sent_at', 'dt'], ['job_id', 't'], ['tradie_id', 't'], ['eta_min', 'n'], ['call_out', 'cur'],
-      ['licence_number', 't'], ['status', 't', 'offer_status'], ['notes', 't']],
+      ['licence_number', 't'], ['status', 't', 'offer_status'], ['notes', 't'], ['tier', 't', 'tier'], ['wizz_pct', 'n'], ['fee_card_id', 't']],
     fx: ['tradie_name']
+  },
+  // Each tradie's call-out prices and WizzRepairs' share. Edit a row here and it's saved to the app.
+  // Leave tradie_id blank for everyone, trade blank for every repair type. A new row gets its fee_card_id from the app.
+  'Fee cards': {
+    key: 'fee_card_id',
+    cols: [['fee_card_id', 't'], ['tradie_id', 't'], ['business_name', 't'], ['trade', 't', 'trades'], ['fast_30min', 'cur'],
+      ['within_1hr', 'cur'], ['later_today', 'cur'], ['wizz_pct', 'n'], ['switched_off', 'b'], ['note', 't'], ['updated_by', 't'], ['updated_at', 'dt']],
+    fx: []
+  },
+  Messages: {
+    key: 'message_id',
+    cols: [['message_id', 't'], ['sent_at', 'dt'], ['job_id', 't'], ['from', 't'], ['via', 't'], ['texted', 'b'], ['body', 't']], fx: []
   },
   Quotes: {
     key: 'quote_id',
@@ -141,15 +156,15 @@ const CONFIG_DEFAULTS = [
   ['platform_share', 0.30, 'Share of the call-out kept by WizzRepairs. TO BE CONFIRMED (30 to 33%)'],
   ['tier1_max_min', 30, 'Arrival under 30 min'], ['tier1_price', 190, 'Call-out, excluding the booking fee'],
   ['tier2_max_min', 60, 'Arrival under 1 hour'], ['tier2_price', 150, ''],
-  ['tier3_max_min', 120, 'Arrival under 2 hours'], ['tier3_price', 120, ''],
+  ['tier3_max_min', 600, 'Later today (before closing)'], ['tier3_price', 120, 'Defaults only. Each tradie\'s real prices are on the Fee cards tab.'],
   ['cancel_fee', 49, 'Charged after the tradie sets off. Includes the booking fee.'],
   ['cancel_tradie_gets', 35, 'Paid to the tradie out of the cancellation fee'],
   ['free_cancel_min', 5, 'Free cancellation window after booking'],
   ['no_access_wait_min', 15, 'Tradie waits this long before the call-out becomes payable'],
-  ['late_grace_min', 10, 'More than this late on their own ETA: tradie forfeits the call-out payout'],
+  ['late_grace_min', 20, 'More than this late on their own ETA: tradie forfeits the call-out payout'],
   ['offer_window_sec', 120, 'Tradie has this long to respond to an offer'],
   ['max_offers', 3, 'Offers shown to the customer'],
-  ['no_tradie_min', 10, 'No offers after this long: tell the customer, release the hold'],
+  ['no_tradie_min', 20, 'No offers after this long: tell the customer, release the hold'],
   ['confirm_business_days', 20, 'Customer must confirm the job within this many business days'],
   ['confirm_calendar_days', 28, 'Used by the confirm_overdue column (about 20 business days)'],
   ['id_max_days', 30, 'Photo ID is deleted after the check, and never kept longer than this'],
@@ -166,7 +181,7 @@ const CONFIG_DEFAULTS = [
   ['onboarding_event_keyword', 'Intro Call', 'Booked events whose title contains this are treated as onboarding calls'],
   ['verify_api_url', '', 'Full URL of /api/verify-tradie once the site is on Vercel. Blank = mark needs_review.'],
   ['storm_feed_url', 'http://www.bom.gov.au/fwo/IDZ00054.warnings_nsw.xml', 'BOM NSW warnings. Confirm the feed ID before relying on it.'],
-  ['storm_keywords', 'Severe Thunderstorm,Flood,Damaging Winds', ''],
+  ['storm_keywords', 'Severe Thunderstorm,Flood,Damaging Winds,Heavy Rain,Severe Weather', 'The app also pushes and texts these warnings to tradies itself (config.js weatherAlerts).'],
   ['site_url', 'https://wizzrepairs.com', ''],
   ['admin_url', 'https://wizzrepairs.com/admin/', 'ID check screen on Vercel. Used by the check_id_link column.'],
   ['app_api_url', '', 'Production API, e.g. https://wizzrepairs.com/api/v1. When set: this sheet mirrors the app every minute, ops edits go back to the app, and the old web endpoints are off.'],
@@ -331,7 +346,7 @@ function buildFormulas_(ss) {
     Jobs: {
       customer_total: `=ARRAYFORMULA(IF(A2:A="",,IF(${j('call_out')}="","",${j('call_out')}+${j('booking_fee')})))`,
       late: `=ARRAYFORMULA(IF(A2:A="",,IF(((${j('arrived_at')}="")+(${j('arrive_by')}=""))>0,"",${j('arrived_at')}>${j('arrive_by')}+${cfgRef_('late_grace_min')}/1440)))`,
-      wizz_share: `=ARRAYFORMULA(IF(A2:A="",,IF(${j('call_out')}="","",ROUND(${j('call_out')}*${cfgRef_('platform_share')},2))))`,
+      wizz_share: `=ARRAYFORMULA(IF(A2:A="",,IF(${j('call_out')}="","",ROUND(${j('call_out')}*IF(${j('wizz_pct')}="",${cfgRef_('platform_share')},${j('wizz_pct')}/100),2))))`,
       tradie_payout: `=ARRAYFORMULA(IF(A2:A="",,IF(${j('call_out')}="","",IF(${j('late')}=TRUE,0,${j('call_out')}-${j('wizz_share')}))))`,
       confirm_overdue: `=ARRAYFORMULA(IF(A2:A="",,IF((${j('status')}="completed")*(${j('completed_at')}<>"")*(TODAY()-${j('completed_at')}>${cfgRef_('confirm_calendar_days')}),"Yes","")))`
     },
@@ -418,7 +433,9 @@ function buildReadme_(sh) {
     ['Tradies: one row per application or tradie. Key: tradie_id.', ''],
     ['Jobs: one row per customer request. Key: job_id. tradie_id points at the Tradies tab.', ''],
     ['Offers: one row per tradie offer on a job.', ''],
-    ['Quotes, Payments, Payouts: on-site quotes, card payments and tradie payouts, copied from the app every minute.', ''],
+    ['Fee cards: what each tradie charges for a call-out (arrives in 30 min, within 1 hour, later today) and the share WizzRepairs keeps (wizz_pct, e.g. 30). Edit a row and it saves to the app. Blank tradie_id = everyone; blank trade = every repair type. The most specific card wins. Tick switched_off to stop using a card. Changes apply to new offers only.', ''],
+    ['Messages: every message between customers and tradies. Neither side sees the other\'s number.', ''],
+    ['Payments, Payouts: card payments and tradie payouts, copied from the app every minute. (Quotes is no longer used: repair work is agreed between the customer and the tradie.)', ''],
     ['Working from this sheet: change Tradies > status to approve (active) or pause (suspended) a tradie. Use Jobs > ops_action to hold or release a payout, or cancel and refund a job. Notes save back to the app.', ''],
     ['Waitlist: people outside the launch zone.', ''],
     ['Requests: complaints, cancellation-fee disputes and privacy requests. The public forms write here.', ''],
@@ -1270,12 +1287,20 @@ function alertOps_(a) {
 function onOpsEdit(e) {
   if (!e || !e.range || !appMode_()) return;
   const r = e.range, sh = r.getSheet(), tab = sh.getName();
-  if (['Tradies', 'Jobs'].indexOf(tab) === -1 || r.getNumRows() !== 1 || r.getNumColumns() !== 1 || r.getRow() < 2) return;
+  if (['Tradies', 'Jobs', 'Fee cards'].indexOf(tab) === -1 || r.getNumRows() !== 1 || r.getNumColumns() !== 1 || r.getRow() < 2) return;
   HDR_CACHE = {};
   const h = headers_(tab), col = r.getColumn(), name = Object.keys(h).find(n => h[n] === col), row = r.getRow();
   const cell = k => sh.getRange(row, h[k]).getValue();
   let body = null;
-  if (tab === 'Tradies') {
+  if (tab === 'Fee cards') {
+    if (['fee_card_id', 'business_name', 'updated_by', 'updated_at'].indexOf(name) !== -1) return;
+    // Save once the three prices and the share are all filled in.
+    const need = ['fast_30min', 'within_1hr', 'later_today', 'wizz_pct'];
+    if (need.some(k => cell(k) === '')) { toast_('Fee card: fill in ' + need.join(', ') + ' and it will save.'); return; }
+    body = { action: 'fee_card_save', fee_card_id: String(cell('fee_card_id') || ''), tradie_id: String(cell('tradie_id') || '').trim(),
+      trade: String(cell('trade') || '').trim(), fast_30min: cell('fast_30min'), within_1hr: cell('within_1hr'), later_today: cell('later_today'),
+      wizz_pct: cell('wizz_pct'), active: cell('switched_off') !== true, note: String(cell('note') || '') };
+  } else if (tab === 'Tradies') {
     const id = cell('tradie_id');
     if (!id) return;
     if (name === 'status') body = { action: 'tradie_status', tradie_id: id, status: String(e.value || '') };
@@ -1296,7 +1321,11 @@ function onOpsEdit(e) {
   if (!body) return;
   body.by = Session.getActiveUser().getEmail() || 'ops';
   try {
-    appCall_('post', 'ops/action', body);
+    const out = appCall_('post', 'ops/action', body);
+    if (tab === 'Fee cards' && out.fee_card) {
+      sh.getRange(row, h.fee_card_id).setValue(out.fee_card.id);
+      r.setNote('');
+    }
     log_('info', 'onOpsEdit', JSON.stringify(body).slice(0, 400));
     toast_('Saved to the app: ' + body.action.replace(/_/g, ' '));
     if (name === 'ops_action') { r.setNote('Done ' + fmtDate_(new Date()) + ' by ' + body.by + ': ' + body.action); r.clearContent(); }
@@ -1304,7 +1333,7 @@ function onOpsEdit(e) {
     log_('error', 'onOpsEdit', err.message + ' ' + JSON.stringify(body).slice(0, 300));
     toast_('Not saved to the app: ' + err.message);
     r.setNote('Not saved to the app (' + fmtDate_(new Date()) + '): ' + err.message);
-    if (name !== 'notes') r.setValue(e.oldValue === undefined ? '' : e.oldValue);
+    if (name !== 'notes' && tab !== 'Fee cards') r.setValue(e.oldValue === undefined ? '' : e.oldValue);
   }
 }
 

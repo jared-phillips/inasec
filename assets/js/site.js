@@ -15,11 +15,13 @@
   var tiersBox = document.getElementById("tiers");
   if (tiersBox && C.callOutTiers) {
     // Lead with the all-in total (call-out + booking fee). Components sit underneath.
-    var rows = C.callOutTiers.map(function (t) { return '<div class="bill-row"><span>Arrives in ' + t.label.toLowerCase() + "<small>$" + t.price + " call-out + $" + f.booking.toFixed(2) + " booking fee</small></span><b>$" + window.TT_total(t.price).toFixed(2) + "</b></div>"; }).join("");
+    var rows = C.callOutTiers.map(function (t) { return '<div class="bill-row"><span>' + (t.key === "later" ? "Arrives later today" : "Arrives in " + t.label.toLowerCase()) + "<small>$" + t.price + " call-out + $" + f.booking.toFixed(2) + " booking fee</small></span><b>$" + window.TT_total(t.price).toFixed(2) + "</b></div>"; }).join("");
     tiersBox.querySelectorAll(".bill-row").forEach(function (r) { r.remove(); });
     tiersBox.insertAdjacentHTML("afterbegin", rows);
   }
   document.querySelectorAll("[data-hours]").forEach(function (e) { e.textContent = C.hours.label; });
+  document.querySelectorAll("[data-grace]").forEach(function (e) { e.textContent = (C.rules || {}).lateGraceMin; });
+  document.querySelectorAll("[data-zone]").forEach(function (e) { e.textContent = C.launchZone; });
 
   // Webhook poster (Make.com custom webhooks accept JSON POST)
   window.TT_post = function (key, payload) {
@@ -48,10 +50,14 @@
       var t = C.trades.find(function (x) { return x.id === e.target.value; }); if (!t) return;
       go.textContent = "Get offers from " + (t.id === "flood" ? "water extraction teams" : t.label.toLowerCase() + "s");
     });
+    // The address comes with them into the app, so they never type it twice.
+    var where = document.getElementById("where");
+    if (where && window.WR_ADDRESS) { WR_ADDRESS.attach(where); if (!where.value) where.value = WR_ADDRESS.recall(); }
     document.getElementById("book").addEventListener("submit", function (e) {
       e.preventDefault();
-      var picked = tradesBox.querySelector("input:checked");
-      location.href = "app/index.html" + (picked ? "#" + picked.value : "");
+      var picked = tradesBox.querySelector("input:checked"), addr = where ? where.value.trim() : "";
+      if (addr && window.WR_ADDRESS) WR_ADDRESS.remember(addr);
+      location.href = "app/index.html" + (addr ? "?where=" + encodeURIComponent(addr) : "") + (picked ? "#" + picked.value : "");
     });
   }
 

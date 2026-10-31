@@ -3,12 +3,14 @@
   vercel.json rewrites /api/v1/<anything> here. Every route returns JSON.
 
   Customer:  POST /jobs, GET /jobs/current, GET /jobs/:id, POST /jobs/:id/book, POST /jobs/:id/booked,
-             POST /jobs/:id/cancel, POST /jobs/:id/quotes/:qid/approve|decline|paid, POST /jobs/:id/confirm, POST /jobs/:id/problem
+             POST /jobs/:id/cancel, POST /jobs/:id/confirm, POST /jobs/:id/problem
   Tradie:    GET /tradie/me, POST /tradie/apply, PUT /tradie/draft (part-finished application), PATCH /tradie/me, POST /tradie/online, GET /tradie/feed,
              POST /tradie/offers/:jobId, POST /tradie/offers/:jobId/pass, POST /tradie/offers/:jobId/withdraw,
-             POST /tradie/jobs/:id/status, /track (live position while driving), /no-access, /hand-back, /quote, /rate-customer,
+             POST /tradie/jobs/:id/status, /track (live position while driving), /no-access, /hand-back, /rate-customer,
              GET /tradie/earnings, GET /tradie/history, POST /tradie/payouts/setup, GET /tradie/payouts/status, POST /tradie/payouts/dashboard
   Sign in:   POST /auth/start { phone }, POST /auth/verify { phone, code } -> { token, user }
+  Contact:   GET|POST /jobs/:id/messages, POST /jobs/:id/call, and the same under /tradie/jobs/:id (numbers never shared)
+  Webhooks:  POST /sms/inbound, /voice/bridge, /voice/inbound   (?key=RELAY_WEBHOOK_KEY; from ClickSend or Twilio)
   Anyone:    GET /public-config, POST /waitlist, POST /push/subscribe (signed in)
   Ops sheet: GET /ops/export?since=, POST /ops/tick, POST /ops/action   (Authorization: Bearer OPS_SHARED_SECRET)
 */
@@ -19,6 +21,7 @@ const customer = require("./_lib/customer");
 const tradie = require("./_lib/tradie");
 const ops = require("./_lib/ops");
 const db = require("./_lib/db");
+const relay = require("./_lib/relay");
 
 const JOB = "(WR-[A-Z0-9]{5})", ID = "([0-9a-f-]{36})";
 
@@ -44,7 +47,8 @@ const routes = [
   })],
   ["GET", "health", async () => {
     const out = { db: "missing", tables: 0, sign_in: (process.env.AUTH_SECRET || "").length >= 32, sms: sms.configured(), payments: !!process.env.STRIPE_SECRET_KEY,
-      webhooks: !!process.env.STRIPE_WEBHOOK_SECRET, push: !!process.env.VAPID_PUBLIC_KEY, ops_sheet: (process.env.OPS_SHARED_SECRET || "").length >= 32 };
+      webhooks: !!process.env.STRIPE_WEBHOOK_SECRET, push: !!process.env.VAPID_PUBLIC_KEY,
+      sms_relay: !!process.env.SMS_RELAY_NUMBER, calls: relay.voiceConfigured(), ops_sheet: (process.env.OPS_SHARED_SECRET || "").length >= 32 };
     if (!db.dbUrl()) return out;
     try {
       await db.ensureSchema();
@@ -72,9 +76,9 @@ const routes = [
   ["POST", `jobs/${JOB}/book`, async (req, b, m) => customer.book(await currentUser(req), m[1], b.offer_id)],
   ["POST", `jobs/${JOB}/booked`, async (req, b, m) => customer.confirmBooking(await currentUser(req), m[1], b.payment_intent)],
   ["POST", `jobs/${JOB}/cancel`, async (req, b, m) => customer.cancel(await currentUser(req), m[1])],
-  ["POST", `jobs/${JOB}/quotes/${ID}/approve`, async (req, b, m) => customer.decideQuote(await currentUser(req), m[1], m[2], true)],
-  ["POST", `jobs/${JOB}/quotes/${ID}/decline`, async (req, b, m) => customer.decideQuote(await currentUser(req), m[1], m[2], false)],
-  ["POST", `jobs/${JOB}/quotes/${ID}/paid`, async (req, b, m) => customer.quotePaid(await currentUser(req), m[1], m[2], b.payment_intent)],
+  ["GET", `jobs/${JOB}/messages`, async (req, b, m) => customer.messages(await currentUser(req), m[1])],
+  ["POST", `jobs/${JOB}/messages`, async (req, b, m) => customer.sendMessage(await currentUser(req), m[1], b)],
+  ["POST", `jobs/${JOB}/call`, async (req, b, m) => customer.call(await currentUser(req), m[1])],
   ["POST", `jobs/${JOB}/confirm`, async (req, b, m) => customer.confirm(await currentUser(req), m[1], b)],
   ["POST", `jobs/${JOB}/problem`, async (req, b, m) => customer.problem(await currentUser(req), m[1], b)],
 
@@ -90,15 +94,24 @@ const routes = [
   ["POST", `tradie/offers/${JOB}/withdraw`, async (req, b, m) => tradie.withdraw(await currentUser(req), m[1])],
   ["POST", `tradie/jobs/${JOB}/status`, async (req, b, m) => tradie.setStatus(await currentUser(req), m[1], b.status, b)],
   ["POST", `tradie/jobs/${JOB}/track`, async (req, b, m) => tradie.track(await currentUser(req), m[1], b)],
-  ["POST", `tradie/jobs/${JOB}/no-access`, async (req, b, m) => tradie.noAccess(await currentUser(req), m[1])],
+  ["POST", `tradie/jobs/${JOB}/no-access`, async (req, b, m) => tradie.noAccess(await currentUser(req), m[1], b)],
+  ["POST", `tradie/jobs/${JOB}/no-access/photo`, async (req, b, m) => tradie.noAccessPhotoUrl(await currentUser(req), m[1], b)],
   ["POST", `tradie/jobs/${JOB}/hand-back`, async (req, b, m) => tradie.handBack(await currentUser(req), m[1])],
-  ["POST", `tradie/jobs/${JOB}/quote`, async (req, b, m) => tradie.sendQuote(await currentUser(req), m[1], b)],
+  ["GET", `tradie/jobs/${JOB}/messages`, async (req, b, m) => tradie.messages(await currentUser(req), m[1])],
+  ["POST", `tradie/jobs/${JOB}/messages`, async (req, b, m) => tradie.sendMessage(await currentUser(req), m[1], b)],
+  ["POST", `tradie/jobs/${JOB}/call`, async (req, b, m) => tradie.call(await currentUser(req), m[1])],
   ["POST", `tradie/jobs/${JOB}/rate-customer`, async (req, b, m) => tradie.rateCustomer(await currentUser(req), m[1], b)],
   ["GET", "tradie/earnings", async (req) => tradie.earnings(await currentUser(req))],
   ["GET", "tradie/history", async (req) => tradie.history(await currentUser(req))],
   ["POST", "tradie/payouts/setup", async (req) => tradie.stripeOnboard(await currentUser(req), origin())],
   ["GET", "tradie/payouts/status", async (req) => tradie.stripeStatus(await currentUser(req))],
   ["POST", "tradie/payouts/dashboard", async (req) => tradie.stripeDashboard(await currentUser(req))],
+
+  // relay webhooks (SMS and voice provider). Authenticated by ?key=RELAY_WEBHOOK_KEY.
+  ["POST", "sms/inbound", async (req, b) => relay.inbound(req, b)],
+  ["POST", "voice/bridge", async (req) => relay.bridge(req)],
+  ["GET", "voice/bridge", async (req) => relay.bridge(req)],
+  ["POST", "voice/inbound", async (req, b) => relay.voiceInbound(req, b)],
 
   // ops sheet
   ["GET", "ops/export", async (req) => { opsOnly(req); const t = await ops.tick(); return Object.assign(await ops.exportSince(qs(req).get("since")), { tick: t }); }],
@@ -123,7 +136,9 @@ module.exports = async (req, res) => {
       if (!m) continue;
       if (req.method !== method) continue;
       const body = method === "GET" ? {} : await readJson(req);
-      return send(res, 200, await fn(req, body, m));
+      const out = await fn(req, body, m);
+      if (out && out.__xml) { res.statusCode = 200; res.setHeader("Content-Type", "text/xml; charset=utf-8"); res.setHeader("Cache-Control", "no-store"); return res.end(out.__xml); }
+      return send(res, 200, out);
     }
     return send(res, 404, { error: "not_found", message: "No such endpoint." });
   } catch (e) {

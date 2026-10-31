@@ -10,6 +10,10 @@
 
   SMS_FROM is the sender ID shown on the message. Australian alphanumeric sender IDs are
   limited to 11 characters and can't receive replies, which is fine for a one-way code.
+
+  SMS_RELAY_NUMBER is a real mobile number we rent (ClickSend dedicated number or a Twilio number) that CAN
+  receive replies. Messages between a customer and their tradie are sent from it, so a reply comes back to us
+  (POST /api/v1/sms/inbound) and we pass it on. Neither side ever sees the other's number. See api/_lib/relay.js.
 */
 const { fail } = require("./http");
 
@@ -36,8 +40,8 @@ async function post(url, opts) {
 }
 
 const providers = {
-  async clicksend(to, text) {
-    const from = process.env.SMS_FROM || "";
+  async clicksend(to, text, fromOverride) {
+    const from = fromOverride || process.env.SMS_FROM || "";
     const msg = { source: "wizzrepairs", body: text, to };
     if (from) msg.from = from;
     const body = await post("https://rest.clicksend.com/v3/sms/send", {
@@ -53,9 +57,9 @@ const providers = {
     if (j && j.response_code && !/^SUCCESS$/i.test(j.response_code)) throw new Error("sms rejected: " + j.response_code);
   },
 
-  async twilio(to, text) {
+  async twilio(to, text, fromOverride) {
     const sid = need("SMS_USER");
-    const form = new URLSearchParams({ To: to, From: need("SMS_FROM"), Body: text });
+    const form = new URLSearchParams({ To: to, From: fromOverride || need("SMS_FROM"), Body: text });
     await post(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
       method: "POST",
       headers: { Authorization: basic(sid, need("SMS_KEY")), "Content-Type": "application/x-www-form-urlencoded" },
@@ -63,11 +67,11 @@ const providers = {
     });
   },
 
-  async cellcast(to, text) {
+  async cellcast(to, text, fromOverride) {
     const body = await post("https://cellcast.com.au/api/v3/send-sms", {
       method: "POST",
       headers: { APPKEY: need("SMS_KEY"), "Content-Type": "application/json" },
-      body: JSON.stringify({ sms_text: text, numbers: [to], from: process.env.SMS_FROM || undefined }),
+      body: JSON.stringify({ sms_text: text, numbers: [to], from: fromOverride || process.env.SMS_FROM || undefined }),
     });
     let j = null;
     try { j = JSON.parse(body); } catch (_) {}
@@ -96,4 +100,16 @@ async function send(to, text) {
   }
 }
 
-module.exports = { send, setSender, configured };
+// Any other text (relay, alerts). Throws a plain error; the caller decides what anyone sees. `from` defaults to SMS_FROM.
+async function raw(to, text, from) {
+  if (sender) return sender(to, text, from);
+  const name = (process.env.SMS_PROVIDER || "clicksend").toLowerCase();
+  const fn = providers[name];
+  if (!fn) throw new Error("Unknown SMS_PROVIDER: " + name);
+  return fn(to, text, from);
+}
+
+// The number customer <-> tradie texts are sent from. Null until one is rented and set.
+function relayNumber() { return process.env.SMS_RELAY_NUMBER || null; }
+
+module.exports = { send, raw, setSender, configured, relayNumber };

@@ -37,6 +37,14 @@ module.exports = async (req, res) => {
     tracking = gone.length;
   } catch (e) { console.error("tracking sweep failed", e.message); }
 
-  console.log(JSON.stringify({ job: "purge-ids", checked: folders.length, purged: purged.length, audit_failed: auditFailed, tracking_swept: tracking }));
+  // "Can't get in" door photos: kept long enough to settle a dispute (contact.evidenceDays), then deleted.
+  let evidence = 0;
+  try {
+    const days = Number((require("../_lib/rules").C().contact || {}).evidenceDays || 90);
+    const old = (await list("jobs")).filter((o) => o.id && Date.parse(o.created_at) < Date.now() - days * 86400000);
+    if (old.length) { await remove(old.map((o) => o.id)); evidence = old.length; }
+  } catch (e) { console.error("evidence sweep failed", e.message); }
+
+  console.log(JSON.stringify({ job: "purge-ids", evidence_purged: evidence, checked: folders.length, purged: purged.length, audit_failed: auditFailed, tracking_swept: tracking }));
   return res.status(200).json({ checked: folders.length, purged: purged.length, audit_failed: auditFailed, tracking_swept: tracking });
 };

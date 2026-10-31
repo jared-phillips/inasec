@@ -38,7 +38,8 @@
         <p class="muted">Go online when you have a gap. Send an offer with your arrival time. Get paid through the app. No lead fees, no bidding.</p>
       </div>
       <ul class="ticks">
-        <li>Keep 70% of every call-out and quote</li>
+        <li>Call-out rates agreed with you, paid through the app</li>
+        <li>Repair work is yours to quote and charge</li>
         <li>Free for your first 12 months</li>
         <li>Paid to your bank within days of each job</li>
       </ul>
@@ -93,7 +94,7 @@
         <h2>Agreement</h2>
         <label class="field"><span>How did you hear about us?</span><select class="input" name="referral"><option value="">Choose one</option><option>Another tradie</option><option>Social media</option><option>Google</option><option>Trade supplier</option><option>We called you</option><option>Other</option></select></label>
         <label class="toggle-row"><span>I'll arrive by the time I promise, show my licence on request, and treat every home with respect.</span><input type="checkbox" name="code_of_conduct" required data-label="the code of conduct"></label>
-        <label class="toggle-row"><span>Jobs and repair work for customers I meet through WizzRepairs are quoted and paid through WizzRepairs.</span><input type="checkbox" name="on_platform" required data-label="keeping payments on WizzRepairs"></label>
+        <label class="toggle-row"><span>Call-outs for customers I meet through WizzRepairs are booked and paid through WizzRepairs, and I'll contact them through the app.</span><input type="checkbox" name="on_platform" required data-label="keeping payments on WizzRepairs"></label>
         <label class="toggle-row"><span>I agree to the <a href="../tradie-terms.html" target="_blank" rel="noopener">tradie terms</a> and <a href="../privacy.html" target="_blank" rel="noopener">privacy policy</a>.</span><input type="checkbox" name="terms" required data-label="the tradie terms"></label>
       </div>
       <p class="danger" id="ap-err" role="alert"></p>
@@ -152,7 +153,7 @@
       <p id="of-desc" class="quote-desc"></p>
       <div class="field"><span>How soon can you be there?</span><div class="eta-pick" id="eta-pick"></div></div>
       <div class="lines" id="earn"></div>
-      <p class="small muted">Your licence number is attached to the offer. If you arrive more than <span data-grace>10</span> minutes after your time, the call-out isn't paid to you.</p>
+      <p class="small muted">Your licence number is attached to the offer. If you arrive more than <span data-grace>20</span> minutes after your time, the call-out isn't paid to you.</p>
     </div>
     <div class="foot" style="grid-template-columns:1fr 2fr"><button class="btn btn-secondary" id="pass">Pass</button><button class="btn btn-primary" id="send-offer">Send offer</button></div>
   </section>
@@ -175,27 +176,39 @@
       <p class="small muted" id="loc-why" hidden></p>
 
       <div class="arrive" id="j-arrive"><span>Arrive by</span><b id="j-by"></b></div>
-      <div class="actions2"><a class="btn btn-secondary btn-sm" id="j-nav" target="_blank" rel="noopener">Directions</a><a class="btn btn-secondary btn-sm" id="j-call">Call</a></div>
-      <div class="note" id="j-quote" hidden></div>
+      <div class="actions3"><a class="btn btn-secondary btn-sm" id="j-nav" target="_blank" rel="noopener">Directions</a><button class="btn btn-secondary btn-sm act" id="j-msg"><span class="badge" id="j-badge" hidden></span>Message</button><button class="btn btn-secondary btn-sm" id="j-call">Call</button></div>
+      <p class="small muted">Calls and messages go through WizzRepairs, so neither of you sees the other's number.</p>
       <p id="j-status" class="muted" aria-live="polite"></p>
       <button class="btn btn-primary big-action" id="primary">On my way</button>
-      <button class="btn btn-secondary" id="quote-btn" hidden>Quote extra work</button>
+      <p class="small muted" id="j-repair" hidden>Quote any repair work to the customer directly. If they go ahead, they pay you, not through the app.</p>
+
+      <!-- Can't get in: evidence before the call-out is payable without access -->
+      <div class="evidence" id="na-box" hidden>
+        <b>Can't get in?</b>
+        <p class="small">To keep the call-out without getting in, we need a record that you were there and tried:</p>
+        <ol>
+          <li id="na-step-photo">Take a photo of the door or entrance</li>
+          <li id="na-step-gps">Tap "I'm at the door" so we can confirm your location and text the customer</li>
+          <li id="na-step-contact">Call or message the customer through the app</li>
+          <li id="na-step-wait">Wait <span data-nawait>15</span> minutes, then finish as a call-out</li>
+        </ol>
+        <label class="btn btn-secondary btn-sm" id="na-photo-btn">Take a photo of the door<input type="file" accept="image/*" capture="environment" id="na-photo" hidden></label>
+        <button class="btn btn-primary btn-sm" id="na-go" disabled>I'm at the door</button>
+        <p class="small muted" id="na-status" aria-live="polite"></p>
+      </div>
       <button class="link" id="no-access" hidden>Can't get in</button>
       <button class="link" id="cant">I can't make it</button>
     </div>
   </section>
 
-  <!-- Quote builder -->
-  <section class="screen" data-screen="quote" hidden>
-    <header class="bar"><button class="icon-btn" data-to="job" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button><span class="bar-title">Quote extra work</span><span></span></header>
-    <div class="scroll">
-      <p class="muted">The customer approves and pays in the app before you start. The call-out is already paid.</p>
-      <div id="q-items" style="display:grid;gap:8px"></div>
-      <button class="btn btn-secondary btn-sm" id="q-add" style="width:auto;justify-self:start">Add a line</button>
-      <label class="field"><span>Note for the customer <small>(optional)</small></span><textarea class="input" id="q-note" placeholder="What you'll do and how long it takes"></textarea></label>
-      <div class="lines" id="q-sum"></div>
+  <!-- Messages with the customer (masked: neither number is shared) -->
+  <section class="screen" data-screen="chat" hidden>
+    <header class="bar"><button class="icon-btn" data-to="job" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button><span class="bar-title" id="chat-title">Messages</span><button class="link" id="chat-call">Call</button></header>
+    <div class="scroll chat" id="chat-list" aria-live="polite"></div>
+    <div class="foot chat-foot">
+      <p class="small muted" id="chat-note">Your number stays private. The customer also gets your message as a text.</p>
+      <form class="chat-form" id="chat-form"><input class="input" id="chat-in" maxlength="600" placeholder="Type a message" autocomplete="off" aria-label="Message"><button class="btn btn-primary" id="chat-send" type="submit">Send</button></form>
     </div>
-    <div class="foot"><button class="btn btn-primary" id="q-send">Send quote</button></div>
   </section>
 
   <!-- Done -->

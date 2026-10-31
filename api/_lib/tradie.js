@@ -1,4 +1,4 @@
-/* Tradie actions: application, profile, Stripe payouts, going online, offers, the job itself, quotes and earnings. */
+/* Tradie actions: application, profile, Stripe payouts, going online, offers, the job itself and earnings. */
 const db = require("./db");
 const R = require("./rules");
 const J = require("./jobs");
@@ -9,6 +9,8 @@ const { stripe, configured: payConfigured } = require("./pay");
 const { fail, text } = require("./http");
 const { event } = require("./events");
 const { tradieId } = require("./ids");
+const F = require("./fees");
+const relay = require("./relay");
 
 const num = db.num;
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -225,12 +227,15 @@ async function feed(user) {
   const sent = await db.q(`select o.*, j.issue, j.address, j.postcode, j.trade, j.status as job_status from offers o join jobs j on j.id = o.job_id
       where o.tradie_id = $1 and o.status = 'sent' and j.status = 'offers'`, [t.id]);
   for (const j of offersOpen) await J.sweepJob(j);
-  const view = async (j) => Object.assign(await J.tradieJobView(j, t.id), { expires_at: J.ms(j.expires_at) });
+  // Each open job carries this tradie's own prices for it (their fee card for that repair type).
+  const view = async (j) => Object.assign(await J.tradieJobView(j, t.id), { expires_at: J.ms(j.expires_at),
+    prices: F.priceList(await F.cardFor(t.id, j.trade)), closes_in_min: Number.isFinite(R.minutesToClose()) ? R.minutesToClose() : null });
   return {
     online: t.online, status: t.status,
     job: active ? await J.tradieJobView(active, t.id) : null,
     offers: await Promise.all(offersOpen.filter((j) => j.status === "offers").map(view)),
-    sent: sent.map((o) => ({ job_id: o.job_id, issue: o.issue, suburb: J.suburb(o.address, o.postcode), eta_min: o.eta_min, call_out: num(o.call_out), sent_at: J.ms(o.created_at) })),
+    sent: sent.map((o) => ({ job_id: o.job_id, issue: o.issue, suburb: J.suburb(o.address, o.postcode), eta_min: o.eta_min, call_out: num(o.call_out),
+      you_get: R.split(o.call_out, o.platform_pct).amount, sent_at: J.ms(o.created_at) })),
     waiting: await Promise.all(waitingOn.map((j) => J.tradieJobView(j, t.id))),
   };
 }
@@ -291,12 +296,28 @@ async function stopTracking(jobId, runner = db) {
   await runner.q("delete from job_tracking where job_id = $1", [jobId]);
 }
 
+/*
+  An offer. The price always comes from the tradie's fee card (api/_lib/fees.js), never from the app, and the
+  card's price and share are copied onto the offer so a later card change can't move it.
+  Arrival: "now" and "later today" jobs take the tradie's ETA, which must land before closing time. A job the
+  customer scheduled for a window is priced at the later-today rate and is due by the end of that window.
+*/
 async function sendOffer(user, jobId, b) {
   const C = R.C();
   const t = await activeTradie(user);
-  const eta = parseInt(b.eta_min, 10);
-  const tier = R.tierFor(eta);
-  if (!eta || eta < 5 || !tier) fail(400, "bad_eta", "Choose an arrival time within 2 hours.");
+  const pre = await db.one("select * from jobs where id = $1", [jobId]);
+  if (!pre) fail(404, "not_found", "That job has gone.");
+  const card = await F.cardFor(t.id, pre.trade);
+  let eta, tier;
+  if (pre.window_end) {
+    eta = Math.max(1, Math.round((new Date(pre.window_end).getTime() - Date.now()) / 60000));
+    tier = R.laterTier(card);
+  } else {
+    eta = parseInt(b.eta_min, 10);
+    tier = R.tierFor(eta, card);
+    if (!eta || eta < 5 || !tier) fail(400, "bad_eta", "Choose an arrival time for today.");
+    if (eta > R.minutesToClose()) fail(400, "after_hours", `That's after we close (${C.hours.label.replace(", every day", "")}). Choose an earlier time.`);
+  }
   const busy = await db.one("select 1 from jobs where tradie_id = $1 and status = any($2::text[])", [t.id, J.ACTIVE]);
   if (busy) fail(409, "busy", "Finish your current job first.");
   const out = await db.tx(async (x) => {
@@ -307,18 +328,20 @@ async function sendOffer(user, jobId, b) {
     if (new Date(d.expires_at) < new Date()) return { err: "expired" };
     const n = await x.one("select count(*)::int as n from offers where job_id = $1 and status = 'sent'", [jobId]);
     if (n.n >= C.rules.maxOffers) return { err: "job_full" };
-    const o = await x.one(`insert into offers (job_id, tradie_id, eta_min, call_out, licence_number) values ($1,$2,$3,$4,$5)
-      on conflict (job_id, tradie_id) do update set status = 'sent', eta_min = excluded.eta_min, call_out = excluded.call_out, created_at = now()
-      where offers.status in ('withdrawn') returning *`, [jobId, t.id, eta, tier.price, t.licence_number]);
+    const o = await x.one(`insert into offers (job_id, tradie_id, eta_min, call_out, licence_number, platform_pct, fee_card_id, tier) values ($1,$2,$3,$4,$5,$6,$7,$8)
+      on conflict (job_id, tradie_id) do update set status = 'sent', eta_min = excluded.eta_min, call_out = excluded.call_out,
+        platform_pct = excluded.platform_pct, fee_card_id = excluded.fee_card_id, tier = excluded.tier, created_at = now()
+      where offers.status in ('withdrawn') returning *`, [jobId, t.id, eta, tier.price, t.licence_number, card.platform_pct, card.id, tier.key]);
     if (!o) return { err: "already_sent" };
     await x.q("update dispatches set response = 'offered' where job_id = $1 and tradie_id = $2", [jobId, t.id]);
-    await event(x, jobId, "offer", "tradie", { eta_min: eta, call_out: tier.price }, { tradie_id: t.id });
+    await event(x, jobId, "offer", "tradie", { eta_min: eta, call_out: tier.price, tier: tier.key, fee_card: card.id || "default" }, { tradie_id: t.id });
     return { job, offer: o };
   });
   const why = { job_closed: "This job has closed.", not_offered: "This job wasn't sent to you.", expired: "Time's up for this job.", job_full: "The customer already has enough offers.", already_sent: "You've already sent an offer." };
   if (out.err) fail(409, out.err, why[out.err]);
-  await push.notify(out.job.customer_id, { title: "New offer", body: `${t.first_name} can be there in ${eta} min.`, url: "/app/", tag: "job-" + jobId });
-  return { ok: true, offer: { job_id: jobId, eta_min: eta, call_out: tier.price, you_get: R.split(tier.price, "call_out").amount } };
+  const body = pre.window_end ? `${t.first_name} can come in your chosen window.` : `${t.first_name} can be there in ${eta} min.`;
+  await push.notify(out.job.customer_id, { title: "New offer", body, url: "/app/", tag: "job-" + jobId });
+  return { ok: true, offer: { job_id: jobId, eta_min: eta, call_out: tier.price, you_get: R.split(tier.price, card.platform_pct).amount } };
 }
 
 async function pass(user, jobId) {
@@ -354,10 +377,6 @@ async function setStatus(user, jobId, status, b) {
   const t = await mine(user);
   const job = await myJob(t, jobId);
   if (!(NEXT[job.status] || []).includes(status)) fail(409, "bad_step", "That step doesn't apply right now.");
-  if (status === "completed") {
-    const pending = await db.one("select 1 from quotes where job_id = $1 and status in ('sent','approved')", [jobId]);
-    if (pending) fail(409, "quote_pending", "Wait for the customer to approve or decline your quote.");
-  }
   const updated = await db.tx(async (x) => {
     let extra = "";
     const args = [jobId, status, job.status];
@@ -397,27 +416,79 @@ async function setStatus(user, jobId, status, b) {
   return feed(user);
 }
 
-// Arrived but can't get in. First tap logs it and tells the customer; after the wait, the call-out is payable.
-async function noAccess(user, jobId) {
-  const C = R.C();
+/*
+  Arrived but can't get in. The call-out becomes payable without the customer letting anyone in, so it needs
+  evidence that holds up if the customer later says nobody came:
+
+    1st tap  must carry a GPS fix within contact.noAccessMaxMetres of the address, and a photo of the door or
+             entrance already uploaded (noAccessPhoto). We keep the fix and the photo against the job, text the
+             customer from the relay number ("Sam is at your door...") and push them.
+    wait     cancellation.noAccessWaitMin minutes.
+    2nd tap  only if the tradie has tried to reach the customer through the app at least
+             contact.noAccessMinAttempts times since the first tap (a message or a call; both are logged by
+             api/_lib/relay.js). Then the job completes as a call-out and ops are alerted.
+
+  The customer can still report a problem afterwards, which holds the payout while ops look at the evidence.
+*/
+async function noAccess(user, jobId, b = {}) {
+  const C = R.C(), K = C.contact || {};
   const t = await mine(user);
   const job = await myJob(t, jobId);
   if (job.status !== "arrived") fail(409, "bad_step", "Tap \"I've arrived\" first.");
   const wait = C.cancellation.noAccessWaitMin;
   if (!job.no_access_at) {
-    await db.q("update jobs set no_access_at = now() where id = $1", [jobId]);
-    await event(db, jobId, "no_access", "tradie", null, { tradie_id: t.id, alert: true });
-    await push.notify(job.customer_id, { title: `${t.first_name} can't get in`, body: `They're at the door. Let them in or call them within ${wait} minutes.`, url: "/app/", tag: "job-" + jobId });
+    const here = { lat: Number(b.lat), lng: Number(b.lng) };
+    if (!G.ok(here)) fail(400, "need_location", "Turn on location so we can confirm you're at the address. If you can't, call us.");
+    const dest = await G.jobPoint(job);
+    const away = G.metresBetween(here, dest);
+    const max = K.noAccessMaxMetres || 200;
+    if (away != null && away > max) fail(409, "too_far", `Your phone puts you about ${Math.round(away / 10) * 10} m from the address. Get to the door first.`);
+    const photo = await noAccessPhotoOnFile(jobId);
+    if (!photo) fail(400, "need_photo", "Take a photo of the door or entrance first.");
+    const acc = Number.isFinite(Number(b.accuracy)) ? Math.round(Number(b.accuracy)) : null;
+    await db.q(`update jobs set no_access_at = now(), no_access_lat = $2, no_access_lng = $3, no_access_accuracy_m = $4,
+      no_access_away_m = $5, no_access_photo = $6 where id = $1`, [jobId, here.lat, here.lng, acc, away, photo]);
+    await event(db, jobId, "no_access", "tradie", { away_m: away, photo: true }, { tradie_id: t.id, alert: true });
+    await push.notify(job.customer_id, { title: `${t.first_name} can't get in`, body: `They're at the door. Let them in, or reply within ${wait} minutes.`, url: "/app/#chat", tag: "job-" + jobId });
+    try {
+      await relay.deliver(job, "tradie", `I'm at the door and can't get in. Please let me in, or reply here. After ${wait} minutes the call-out is payable.`, "app");
+      await db.q("update jobs set no_access_texted_at = now() where id = $1", [jobId]);
+    } catch (e) { console.error("no-access text", jobId, e.message); }
     return Object.assign(await feed(user), { wait_min: wait });
   }
   const left = Math.ceil(wait - (Date.now() - new Date(job.no_access_at).getTime()) / 60000);
-  if (left > 0) fail(409, "wait", `Wait ${left} more minute${left === 1 ? "" : "s"} and try calling again.`);
-  await db.q("update quotes set status = 'withdrawn' where job_id = $1 and status = 'sent'", [jobId]);
+  if (left > 0) fail(409, "wait", `Wait ${left} more minute${left === 1 ? "" : "s"}, and call or message the customer through the app.`);
+  // Counted from after our own "I'm at the door" text went out, so that text isn't mistaken for a try.
+  const tries = await relay.attemptsSince(jobId, job.no_access_texted_at || job.no_access_at);
+  if (tries < (K.noAccessMinAttempts || 1)) fail(409, "contact_first", "Call or message the customer through the app first, so there's a record you tried.");
   await db.tx(async (x) => {
     const j = await x.one("update jobs set status = 'completed', completed_at = now() where id = $1 and status = 'arrived' returning *", [jobId]);
-    if (j) { await M.createPayouts(x, j); await event(x, jobId, "no_access_complete", "tradie", null, { tradie_id: t.id, alert: true }); }
+    if (j) { await M.createPayouts(x, j); await event(x, jobId, "no_access_complete", "tradie", { contact_attempts: tries }, { tradie_id: t.id, alert: true }); }
   });
   return feed(user);
+}
+
+// The door photo: one private file per job, uploaded straight from the tradie's phone.
+const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "image/webp": "webp" };
+async function noAccessPhotoUrl(user, jobId, b) {
+  const t = await mine(user);
+  const job = await myJob(t, jobId);
+  if (job.status !== "arrived") fail(409, "bad_step", "Tap \"I've arrived\" first.");
+  const ext = PHOTO_TYPES[b.type];
+  if (!ext) fail(400, "bad_type", "Use a photo (JPG, PNG or HEIC).");
+  if (!(b.size > 0 && b.size <= 10 * 1024 * 1024)) fail(400, "too_big", "Photos must be under 10 MB.");
+  const docs = require("./docs");
+  const old = (await docs.list("jobs/" + jobId)).filter((o) => o.id && o.name.startsWith("no-access."));
+  if (old.length) await docs.remove(old.map((o) => o.id));
+  const path = `jobs/${jobId}/no-access.${ext}`;
+  return { url: await docs.signedWrite(path, b.type, 10 * 1024 * 1024), path, method: "PUT" };
+}
+async function noAccessPhotoOnFile(jobId) {
+  const docs = require("./docs");
+  try {
+    const f = (await docs.list("jobs/" + jobId)).find((o) => o.id && o.name.startsWith("no-access."));
+    return f ? (f.id.startsWith("jobs/") ? f.id : `jobs/${jobId}/${f.name}`) : null;
+  } catch (e) { console.error("photo check", jobId, e.message); return null; }
 }
 
 async function handBack(user, jobId) {
@@ -442,24 +513,10 @@ async function handBack(user, jobId) {
   return feed(user);
 }
 
-async function sendQuote(user, jobId, b) {
-  const C = R.C();
-  const t = await mine(user);
-  const job = await myJob(t, jobId);
-  if (job.status !== "arrived") fail(409, "bad_step", "You can quote once you've arrived.");
-  const items = [].concat(b.items || []).slice(0, 20).map((i) => ({ desc: text(i.desc, 120), amount: R.round2(i.amount) }))
-    .filter((i) => i.desc && i.amount > 0 && i.amount <= C.rules.maxQuoteItem);
-  if (!items.length) fail(400, "no_items", "Add at least one item with a price.");
-  const total = R.round2(items.reduce((s, i) => s + i.amount, 0));
-  const busy = await db.one("select 1 from quotes where job_id = $1 and status = 'approved'", [jobId]);
-  if (busy) fail(409, "quote_processing", "The last quote is being paid. Wait a moment.");
-  await db.q("update quotes set status = 'withdrawn' where job_id = $1 and status in ('sent','failed')", [jobId]);
-  const q = await db.one("insert into quotes (job_id, tradie_id, items, total, note) values ($1,$2,$3,$4,$5) returning *",
-    [jobId, t.id, JSON.stringify(items), total, text(b.note, 500)]);
-  await event(db, jobId, "quote_sent", "tradie", { quote_id: q.id, total }, { tradie_id: t.id });
-  await push.notify(job.customer_id, { title: `Quote from ${t.first_name}: $${total.toFixed(2)}`, body: "Review and approve it in the app before work starts.", url: "/app/", tag: "job-" + jobId });
-  return feed(user);
-}
+// Messages and calls with the customer, through our relay (numbers stay private).
+async function messages(user, jobId) { return relay.list(await myJob(await mine(user), jobId)); }
+async function sendMessage(user, jobId, b) { const job = await myJob(await mine(user), jobId); await relay.deliver(job, "tradie", b.body, "app"); return relay.list(job); }
+async function call(user, jobId) { return relay.call(await myJob(await mine(user), jobId), "tradie"); }
 
 async function rateCustomer(user, jobId, b) {
   const t = await mine(user);
@@ -496,4 +553,4 @@ async function history(user) {
 }
 
 module.exports = { apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
-  setStatus, track, stopTracking, noAccess, handBack, sendQuote, rateCustomer, earnings, history, saveDraft };
+  setStatus, track, stopTracking, noAccess, noAccessPhotoUrl, handBack, rateCustomer, messages, sendMessage, call, earnings, history, saveDraft };

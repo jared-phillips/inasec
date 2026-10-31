@@ -21,8 +21,7 @@
   function toast(t, b) { var el = $("#toast"); $("#toast-t").textContent = t; $("#toast-b").textContent = b || ""; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(function () { el.classList.remove("show"); }, 3800); }
   function oops(e) { toast("That didn't work", e && e.message); }
   function trade(id) { return C.trades.find(function (t) { return t.id === id; }) || { label: id }; }
-  function share(kind) { return kind === "quote" ? (C.fees.quoteShare != null ? C.fees.quoteShare : C.fees.platformShare) : C.fees.platformShare; }
-  function youGet(gross, kind) { return Math.round((gross - Math.round(gross * share(kind) * 100) / 100) * 100) / 100; }
+  // What the tradie receives comes from the server (their own fee card), never worked out here.
   // localStorage can be missing or throw (private browsing); the app works without it.
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { return null; } }
   function busy(btn, on, label) { if (!btn) return; if (on) { btn._t = btn.textContent; btn.disabled = true; btn.textContent = label || "Working"; } else { btn.disabled = false; if (btn._t) btn.textContent = btn._t; } }
@@ -196,11 +195,14 @@
     $("#st-today").textContent = whole(s.today); $("#st-pending").textContent = whole(s.pending); $("#st-ontime").textContent = (s.on_time || 100) + "%";
     // One thing to do at a time: until they can be paid, that's the only ask on this screen.
     $("#payouts-nudge").hidden = !needPayouts;
-    $("#push-nudge").hidden = needPayouts || L.pushState() === "granted" || L.pushState() === "unsupported";
+    // iPhones only allow web push once the app is on the home screen, so say how instead of hiding the ask.
+    var iosTab = /iP(hone|ad|od)/.test(navigator.userAgent) && !(window.navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
+    $("#push-nudge").hidden = needPayouts || L.pushState() === "granted" || (L.pushState() === "unsupported" && !iosTab);
+    if (iosTab && L.pushState() === "unsupported") $("#push-nudge span").innerHTML = "<b>Get job alerts on your iPhone</b>Tap Share, then \"Add to Home Screen\". Open WizzRepairs Pro from there and turn alerts on.";
     $("#online").disabled = needPayouts;
     if (needPayouts) { $("#on-h").textContent = "Almost there"; $("#on-s").textContent = "Set up payouts to start taking jobs"; }
   }
-  $("#push-nudge").addEventListener("click", function () { L.enablePush().then(function (r) { if (r === "on") { toast("Job alerts on", "We'll ping you when a job comes in."); } else if (r === "denied") toast("Alerts are blocked", "Turn on notifications for this site in your phone settings."); drawMe(); }); });
+  $("#push-nudge").addEventListener("click", function () { if (L.pushState() === "unsupported") return; L.enablePush().then(function (r) { if (r === "on") { toast("Job alerts on", "We'll ping you when a job comes in."); } else if (r === "denied") toast("Alerts are blocked", "Turn on notifications for this site in your phone settings."); drawMe(); }); });
 
   function startPolling() { if (st.stopPoll) return; st.stopPoll = L.every(5000, poll); if (!st.ticker) st.ticker = setInterval(tick, 1000); }
   // Stripe onboarding finishes in a browser tab we don't control, and a tradie may well come back
@@ -218,7 +220,7 @@
   }
   function stopPolling() { if (st.stopPoll) st.stopPoll(); st.stopPoll = null; }
   function poll() {
-    if (["home", "offer", "job", "quote"].indexOf(cur()) < 0) return null;
+    if (["home", "offer", "job", "chat"].indexOf(cur()) < 0) return null;
     return L.http("GET", "tradie/feed").then(render).catch(function (e) { if (e.code === "sign_in") { stopPolling(); go("welcome"); } });
   }
 
@@ -240,13 +242,13 @@
     $("#offers-box").hidden = !f.offers.length;
     $("#offers").innerHTML = f.offers.map(function (o) {
       return '<button class="offer-row" data-offer="' + o.id + '"><span class="top"><b>' + esc(o.issue) + '</b><span class="cdown" data-exp="' + o.expires_at + '"></span></span>' +
-        '<span class="muted small">' + esc(trade(o.trade).label) + ", " + esc(o.suburb) + (o.when !== "now" ? " · " + (o.when === "today" ? "later today" : "scheduled") : "") + "</span></button>";
+        '<span class="muted small">' + esc(trade(o.trade).label) + ", " + esc(o.suburb) + (o.window ? " · " + windowText(o.window) : o.when === "today" ? " · later today" : "") + "</span></button>";
     }).join("");
     if (f.offers.length && prev && prev.offers && f.offers.some(function (o) { return !prev.offers.some(function (p) { return p.id === o.id; }); })) { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (_) {} }
     $("#searching").hidden = !f.online || !!f.job || f.offers.length > 0;
     // Sent
     $("#sent-box").hidden = !f.sent.length;
-    $("#sent").innerHTML = f.sent.map(function (s) { return '<div class="line"><span>' + esc(s.issue) + "<small>" + esc(s.suburb) + " · " + s.eta_min + ' min · you get ' + money(youGet(s.call_out, "call_out")) + '</small></span><button class="link" data-withdraw="' + s.job_id + '">Withdraw</button></div>'; }).join("");
+    $("#sent").innerHTML = f.sent.map(function (s) { return '<div class="line"><span>' + esc(s.issue) + "<small>" + esc(s.suburb) + " · " + s.eta_min + ' min · you get ' + money(s.you_get) + '</small></span><button class="link" data-withdraw="' + s.job_id + '">Withdraw</button></div>'; }).join("");
     // Waiting on customers
     $("#wait-box").hidden = !f.waiting.length;
     $("#waiting").innerHTML = f.waiting.map(function (j) { return '<div class="line"><span>' + esc(j.issue) + "<small>" + esc(j.suburb) + (j.status === "disputed" ? " · customer reported a problem, we'll be in touch" : " · waiting for the customer to confirm") + '</small></span><span class="amt">' + money(j.you_get) + "</span></div>"; }).join("");
@@ -293,33 +295,48 @@
   });
 
   // ---------------------------------------------------------------- offer
-  var ETAS = [20, 30, 45, 60, 90, 120];
+  // Arrival options. Each is priced from this tradie's own fee card (o.prices, from the server), and anything
+  // that would land after closing time is left out.
+  var ETAS = [20, 30, 45, 60, 90, 120, 180, 240];
+  function windowText(w) { return w ? dateShort(w.start) + ", " + time(w.start) + " to " + time(w.end) : ""; }
+  function priceFor(o, eta) {
+    var t = window.TT_tierFor(eta); if (!t) return null;
+    return (o.prices || []).find(function (p) { return p.key === t.key; }) || null;
+  }
   function openOffer(id) {
     var o = (st.feed.offers || []).find(function (x) { return x.id === id; }); if (!o) return;
     st.offer = o;
     $("#of-trade").textContent = "New " + trade(o.trade).label.toLowerCase() + " job";
     $("#of-issue").textContent = o.issue;
-    $("#of-where").textContent = o.suburb + (o.when === "now" ? ". Wants someone now." : o.when === "today" ? ". Later today." : ". Wants to pick a time.");
+    $("#of-where").textContent = o.suburb + (o.window ? ". Wants you between " + windowText(o.window) + "." : o.when === "today" ? ". Later today." : ". Wants someone now.");
     $("#of-desc").textContent = o.description || "";
-    $("#eta-pick").innerHTML = ETAS.map(function (m) {
-      var t = window.TT_tierFor(m);
-      return '<label><input type="radio" name="eta" value="' + m + '"' + (m === 30 ? " checked" : "") + "><b>" + (m < 60 ? m + " min" : (m / 60) + (m === 60 ? " hr" : " hrs")) + "</b><span>you get " + money(youGet(t.price, "call_out")).replace(".00", "") + "</span></label>";
-    }).join("");
+    if (o.window) {
+      var later = (o.prices || []).find(function (p) { return p.key === "later"; }) || {};
+      $("#eta-pick").innerHTML = '<label style="grid-column:1/-1"><input type="radio" name="eta" value="window" checked><b>In their window</b><span>' + esc(windowText(o.window)) + " · you get " + money(later.you_get).replace(".00", "") + "</span></label>";
+    } else {
+      var open = ETAS.filter(function (m) { return o.closes_in_min == null || m <= o.closes_in_min; });
+      $("#eta-pick").innerHTML = open.map(function (m) {
+        var pr = priceFor(o, m);
+        return '<label><input type="radio" name="eta" value="' + m + '"' + (m === 30 ? " checked" : "") + "><b>" + (m < 60 ? m + " min" : (m / 60) + (m === 60 ? " hr" : " hrs")) + "</b><span>you get " + (pr ? money(pr.you_get).replace(".00", "") : "") + "</span></label>";
+      }).join("");
+      if (!$('input[name="eta"]:checked') && $('input[name="eta"]')) $('input[name="eta"]').checked = true;
+    }
     drawEarn(); go("offer"); tick();
   }
   function drawEarn() {
-    st.eta = +(($('input[name="eta"]:checked') || {}).value) || 30;
-    var t = window.TT_tierFor(st.eta), keep = Math.round(t.price * share("call_out") * 100) / 100;
-    $("#earn").innerHTML = '<div class="line"><span>Call-out<small>' + t.label + '</small></span><span class="amt">' + money(t.price) + "</span></div>" +
-      '<div class="line"><span>WizzRepairs share</span><span class="amt">-' + money(keep) + "</span></div>" +
-      '<div class="line total"><span>You get</span><span class="amt">' + money(t.price - keep) + "</span></div>";
+    var o = st.offer || {}, v = ($('input[name="eta"]:checked') || {}).value;
+    st.eta = v === "window" ? null : (+v || 30);
+    var pr = v === "window" ? (o.prices || []).find(function (p) { return p.key === "later"; }) : priceFor(o, st.eta);
+    if (!pr) { $("#earn").innerHTML = ""; return; }
+    $("#earn").innerHTML = '<div class="line"><span>Customer pays for the call-out<small>' + (v === "window" ? "Their chosen window" : pr.label) + '</small></span><span class="amt">' + money(pr.price) + "</span></div>" +
+      '<div class="line total"><span>You get</span><span class="amt">' + money(pr.you_get) + "</span></div>";
   }
   $("#eta-pick").addEventListener("change", drawEarn);
   $("#pass").addEventListener("click", function () { var o = st.offer; st.offer = null; go("home"); if (o) L.http("POST", "tradie/offers/" + o.id + "/pass").then(poll).catch(function () {}); });
   $("#send-offer").addEventListener("click", function () {
     var o = st.offer, b = this; if (!o) return;
     busy(b, true, "Sending");
-    L.http("POST", "tradie/offers/" + o.id, { eta_min: st.eta }).then(function () {
+    L.http("POST", "tradie/offers/" + o.id, st.eta ? { eta_min: st.eta } : {}).then(function () {
       st.offer = null; go("home"); toast("Offer sent", (o.customer_name || "The customer") + " is choosing from up to " + R.maxOffers + " offers."); return poll();
     }).catch(oops).then(function () { busy(b, false); });
   });
@@ -329,7 +346,7 @@
     booked: { btn: "On my way", next: "on_way", note: "The customer has booked you. Tap when you set off." },
     on_way: { btn: "I've arrived", next: "arrived", note: "The customer can see you're on the way.", alt: "close_by" },
     close_by: { btn: "I've arrived", next: "arrived", note: "The customer has been told you're close." },
-    arrived: { btn: "Job complete", next: "completed", note: "Quote any extra work in the app before you start it." }
+    arrived: { btn: "Job complete", next: "completed", note: "Assess the problem and quote the customer directly for any repair work." }
   };
   // ---------------------------------------------------------------- location
   /*
@@ -423,19 +440,14 @@
     else { stopTracking(); locShow("none"); }
     paintDoor();
     $("#j-nav").href = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(j.address || j.suburb);
-    $("#j-call").href = j.customer_phone ? "tel:" + j.customer_phone : "#";
     $("#primary").textContent = f.btn; $("#j-status").textContent = f.note;
     var order = ["on_way", "close_by", "arrived", "completed"], i = order.indexOf(j.status);
     $$("#j-steps span").forEach(function (e, k) { e.className = k <= i ? "done" : k === i + 1 ? "on" : ""; });
-    $("#quote-btn").hidden = j.status !== "arrived";
-    $("#no-access").hidden = j.status !== "arrived";
-    $("#no-access").textContent = j.no_access_at ? "Still can't get in: finish as a call-out" : "Can't get in";
+    $("#j-repair").hidden = j.status !== "arrived";
+    $("#no-access").hidden = j.status !== "arrived" || !$("#na-box").hidden || !!j.no_access_at;
     $("#cant").hidden = j.status === "arrived";
-    var q = j.quote, qn = $("#j-quote");
-    qn.hidden = !q || q.status === "withdrawn";
-    if (q) qn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><span>Quote ' + money(q.total) + ": " +
-      { sent: "waiting for the customer to approve", approved: "approved, payment going through", paid: "approved and paid. Go ahead.", declined: "declined. Talk it through or finish the call-out.", failed: "the customer's card was declined" }[q.status] + "</span>";
-    $("#primary").disabled = j.status === "arrived" && q && (q.status === "sent" || q.status === "approved");
+    drawNoAccess(j);
+    watchChat(j);
   }
   $("#primary").addEventListener("click", function () {
     var j = st.feed && st.feed.job; if (!j) return;
@@ -455,13 +467,52 @@
       render(f);
     }).catch(oops).then(function () { busy(b, false); });
   });
-  $("#no-access").addEventListener("click", function () {
-    var j = st.feed.job; var w = C.cancellation.noAccessWaitMin;
-    if (!j.no_access_at && !confirm("Tell the customer you're at the door and can't get in? After " + w + " minutes you can finish the job and keep the call-out.")) return;
-    L.http("POST", "tradie/jobs/" + j.id + "/no-access").then(function (f) {
+  // ---------------------------------------------------------------- can't get in: evidence, then wait, then finish
+  var na = { photo: false, uploading: false };
+  $$("[data-nawait]").forEach(function (e) { e.textContent = C.cancellation.noAccessWaitMin; });
+  $("#no-access").addEventListener("click", function () { $("#na-box").hidden = false; this.hidden = true; drawNoAccess(st.feed.job); $("#na-box").scrollIntoView({ behavior: "smooth", block: "center" }); });
+  function drawNoAccess(j) {
+    if (!j || j.status !== "arrived") { $("#na-box").hidden = true; na.photo = false; return; }
+    if (j.no_access_at) $("#na-box").hidden = false;
+    var started = !!j.no_access_at, w = C.cancellation.noAccessWaitMin;
+    var left = started ? Math.max(0, Math.ceil(w - (Date.now() - j.no_access_at) / 60000)) : w;
+    var tried = (chat.list || []).some(function (m) { return m.from === "tradie" && m.at >= (j.no_access_at || Infinity) && !/^I'm at the door and can't get in/.test(m.body); }) || chat.calledAt >= (j.no_access_at || Infinity);
+    $("#na-step-photo").className = na.photo || started ? "done" : "";
+    $("#na-step-gps").className = started ? "done" : "";
+    $("#na-step-contact").className = tried ? "done" : "";
+    $("#na-step-wait").className = started && !left ? "done" : "";
+    $("#na-photo-btn").hidden = started;
+    var b = $("#na-go");
+    if (!started) {
+      b.textContent = "I'm at the door"; b.disabled = !na.photo || na.uploading;
+      $("#na-status").textContent = na.uploading ? "Uploading your photo" : na.photo ? "Photo saved. Now tap \"I'm at the door\"." : "";
+    } else {
+      b.textContent = left ? "Finish as a call-out in " + left + " min" : "Finish as a call-out"; b.disabled = !!left || !tried;
+      $("#na-status").textContent = !tried ? "Call or message the customer through the app so there's a record you tried." : left ? "The customer has been texted. Keep trying to reach them." : "You can finish the job and keep the call-out.";
+    }
+  }
+  $("#na-photo").addEventListener("change", function () {
+    var f = this.files[0], j = st.feed && st.feed.job; if (!f || !j) return;
+    if (f.size > 10 * 1024 * 1024) { toast("Photo too big", "Try again with a smaller photo."); return; }
+    na.uploading = true; drawNoAccess(j);
+    L.http("POST", "tradie/jobs/" + j.id + "/no-access/photo", { type: f.type || "image/jpeg", size: f.size })
+      .then(function (r) { return fetch(r.url, { method: "PUT", headers: { "Content-Type": f.type || "image/jpeg" }, body: f }); })
+      .then(function (r) { if (!r.ok) throw new Error("upload failed"); na.photo = true; })
+      .catch(function (e) { toast("Photo didn't upload", e.message + ". Try again."); })
+      .then(function () { na.uploading = false; drawNoAccess(st.feed.job); });
+  });
+  $("#na-go").addEventListener("click", function () {
+    var j = st.feed.job, b = this, w = C.cancellation.noAccessWaitMin;
+    if (j.no_access_at && !confirm("Finish this job as a call-out? The customer can still tell us if they think that's wrong.")) return;
+    busy(b, true, j.no_access_at ? "Finishing" : "Checking your location");
+    var fix = j.no_access_at ? Promise.resolve(null) : (W.supported() ? W.once(8000) : Promise.resolve(null));
+    fix.then(function (at) {
+      if (!j.no_access_at && !at) throw new Error("We need your location to confirm you're at the address. Allow location for this site, or call us");
+      return L.http("POST", "tradie/jobs/" + j.id + "/no-access", at ? { lat: at.lat, lng: at.lng, accuracy: at.accuracy } : {});
+    }).then(function (f) {
       if (!f.job) return showDone(j);
-      render(f); toast("Customer told", "Wait " + w + " minutes and try calling. Then tap again to finish as a call-out.");
-    }).catch(oops);
+      render(f); toast("Customer told", "We've texted them. Call or message them, and wait " + w + " minutes.");
+    }).catch(oops).then(function () { busy(b, false); if (st.feed && st.feed.job) drawNoAccess(st.feed.job); });
   });
   $("#cant").addEventListener("click", function () {
     var j = st.feed.job;
@@ -469,34 +520,61 @@
     L.http("POST", "tradie/jobs/" + j.id + "/hand-back").then(function (f) { st.lastJob = null; render(f); go("home"); toast("Job handed back", "The customer has been told."); }).catch(oops);
   });
 
-  // ---------------------------------------------------------------- quote
-  function qLine(desc, amt) {
-    var d = document.createElement("div"); d.className = "qline";
-    d.innerHTML = '<input class="input" placeholder="What it is" maxlength="120" value="' + esc(desc || "") + '"><input class="input" inputmode="decimal" placeholder="$0.00" value="' + (amt || "") + '"><button class="icon-btn" aria-label="Remove line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
-    d.querySelector("button").addEventListener("click", function () { d.remove(); qSum(); });
-    $$("input", d).forEach(function (i) { i.addEventListener("input", qSum); });
-    $("#q-items").appendChild(d);
+  // ---------------------------------------------------------------- messages and calls (through WizzRepairs: numbers stay private)
+  var chat = { stop: null, jobId: null, list: [], seen: 0, info: {}, calledAt: 0 };
+  function sget(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }
+  function sset(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }
+  function watchChat(j) {
+    if (!j || chat.jobId === j.id) return;
+    if (chat.stop) chat.stop();
+    chat.jobId = j.id; chat.list = []; chat.seen = +(sget("wr_pchat_" + j.id) || 0);
+    chat.stop = L.every(6000, function () { if (!st.feed || !st.feed.job || st.feed.job.id !== j.id) return null; return L.http("GET", "tradie/jobs/" + j.id + "/messages").then(drawChat); });
   }
-  function qRead() { return $$("#q-items .qline").map(function (r) { var i = $$("input", r); return { desc: i[0].value.trim(), amount: Math.round(parseFloat(i[1].value.replace(/[^\d.]/g, "")) * 100) / 100 }; }).filter(function (x) { return x.desc && x.amount > 0; }); }
-  function qSum() {
-    var items = qRead(), total = items.reduce(function (s, i) { return s + i.amount; }, 0);
-    $("#q-sum").innerHTML = '<div class="line total"><span>Customer pays</span><span class="amt">' + money(total) + "</span></div>" +
-      '<div class="line"><span>WizzRepairs share</span><span class="amt">-' + money(total - youGet(total, "quote")) + "</span></div>" +
-      '<div class="line"><span>You get</span><span class="amt">' + money(youGet(total, "quote")) + "</span></div>";
-    $("#q-send").disabled = !items.length;
+  function drawChat(r) {
+    if (!r) return;
+    var list = r.messages || [], fresh = list.length !== chat.list.length, name = (st.feed && st.feed.job && st.feed.job.customer_name) || "the customer";
+    chat.info = r; chat.list = list;
+    if (cur() === "chat") { chat.seen = list.length; sset("wr_pchat_" + chat.jobId, String(chat.seen)); }
+    var unread = list.slice(chat.seen).filter(function (m) { return m.from === "customer"; }).length;
+    $("#j-badge").hidden = !unread; $("#j-badge").textContent = unread;
+    if (unread && fresh && list[list.length - 1].from === "customer" && cur() !== "chat") toast("Message from " + name, list[list.length - 1].body);
+    $("#chat-title").textContent = "Message " + name;
+    $("#chat-note").textContent = r.open === false ? "Messages for this job have closed." : "Your number stays private. They also get your message as a text" + (r.texts_reply ? " and can reply by text." : ".");
+    $("#chat-form").hidden = r.open === false;
+    if (st.feed && st.feed.job) drawNoAccess(st.feed.job);
+    if (!fresh && $("#chat-list").childElementCount) return;
+    $("#chat-list").innerHTML = list.length ? list.map(function (m) {
+      var cls = m.from === "tradie" ? "me" : m.from === "system" ? "sys" : "them";
+      return '<div class="bubble ' + cls + '">' + esc(m.body) + "<time>" + time(m.at) + (m.via === "sms" ? " · by text" : "") + "</time></div>";
+    }).join("") : '<p class="chat-empty">Let ' + esc(name) + " know you're on the way, or ask anything you need before you arrive.</p>";
+    var sc = $("#chat-list"); sc.scrollTop = sc.scrollHeight;
   }
-  $("#quote-btn").addEventListener("click", function () {
-    $("#q-items").innerHTML = ""; var q = st.feed.job.quote;
-    if (q && (q.status === "declined" || q.status === "failed" || q.status === "sent")) q.items.forEach(function (i) { qLine(i.desc, i.amount); }); else { qLine("Labour"); qLine("Parts"); }
-    $("#q-note").value = (q && q.note) || ""; qSum(); go("quote");
+  function openChat() {
+    var j = st.feed && st.feed.job; if (!j) return;
+    watchChat(j); go("chat");
+    chat.seen = chat.list.length; sset("wr_pchat_" + j.id, String(chat.seen)); $("#j-badge").hidden = true;
+    $("#chat-list").innerHTML = ""; drawChat({ messages: chat.list, open: chat.info.open, texts_reply: chat.info.texts_reply });
+    L.http("GET", "tradie/jobs/" + j.id + "/messages").then(drawChat).catch(function () {});
+    setTimeout(function () { $("#chat-in").focus(); }, 50);
+  }
+  $("#j-msg").addEventListener("click", openChat);
+  $("#chat-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var j = st.feed && st.feed.job, v = $("#chat-in").value.trim(), b = $("#chat-send"); if (!j || !v) return;
+    b.disabled = true;
+    L.http("POST", "tradie/jobs/" + j.id + "/messages", { body: v }).then(function (r) { $("#chat-in").value = ""; $("#chat-list").innerHTML = ""; drawChat(r); })
+      .catch(oops).then(function () { b.disabled = false; $("#chat-in").focus(); });
   });
-  $("#q-add").addEventListener("click", function () { qLine(); });
-  $("#q-send").addEventListener("click", function () {
-    var j = st.feed.job, b = this; busy(b, true, "Sending");
-    L.http("POST", "tradie/jobs/" + j.id + "/quote", { items: qRead(), note: $("#q-note").value }).then(function (f) {
-      render(f); go("job"); toast("Quote sent", "Don't start the extra work until it's approved.");
-    }).catch(oops).then(function () { busy(b, false); });
-  });
+  function placeCall() {
+    var j = st.feed && st.feed.job; if (!j) return;
+    L.http("POST", "tradie/jobs/" + j.id + "/call").then(function (r) { chat.calledAt = Date.now(); drawNoAccess(j); toast("Calling " + (j.customer_name || "the customer"), r.message); })
+      .catch(function (e) {
+        if (e.code === "calls_off") { toast("Message them instead", "Calling through the app is coming soon. Your message reaches them as a text."); openChat(); }
+        else oops(e);
+      });
+  }
+  $("#j-call").addEventListener("click", placeCall);
+  $("#chat-call").addEventListener("click", placeCall);
 
   // ---------------------------------------------------------------- done
   function showDone(j) {
@@ -505,11 +583,10 @@
     var late = !!j.late;
     $("#d-ontime").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span>' + (late ? "You arrived more than " + R.lateGraceMin + " minutes after your time, so the call-out payout is forfeited." : "Nice work. You arrived on time.") + "</span>";
     var lines = [], total = 0;
-    if (j.call_out) { var c = late ? 0 : youGet(j.call_out, "call_out"); total += c; lines.push('<div class="line"><span>Call-out<small>' + money(j.call_out) + " less " + Math.round(share("call_out") * 100) + "%" + (late ? ", forfeited" : "") + '</small></span><span class="amt">' + money(c) + "</span></div>"); }
-    if (j.quote && j.quote.status === "paid") { var q = youGet(j.quote.total, "quote"); total += q; lines.push('<div class="line"><span>Extra work<small>' + money(j.quote.total) + " less " + Math.round(share("quote") * 100) + '%</small></span><span class="amt">' + money(q) + "</span></div>"); }
+    if (j.call_out) { var c = late ? 0 : (j.you_get || 0); total += c; lines.push('<div class="line"><span>Call-out<small>Customer paid ' + money(j.call_out) + (late ? ", forfeited" : "") + '</small></span><span class="amt">' + money(c) + "</span></div>"); }
     lines.push('<div class="line total"><span>You get</span><span class="amt">' + money(total) + "</span></div>");
     $("#d-lines").innerHTML = lines.join("");
-    $("#d-when").textContent = "Paid to your bank once " + (j.customer_name || "the customer") + " confirms, or automatically after " + R.autoReleaseHours + " hours if they don't report a problem. Stripe usually takes " + R.payoutDays + " to land.";
+    $("#d-when").textContent = "Any repair work you quoted is paid to you directly by the customer. The call-out is paid to your bank once " + (j.customer_name || "the customer") + " confirms, or automatically after " + R.autoReleaseHours + " hours if they don't report a problem. Stripe usually takes " + R.payoutDays + " to land.";
     $("#d-rate-h").textContent = "Rate " + (j.customer_name || "the customer");
     $("#rate").innerHTML = [1, 2, 3, 4, 5].map(function (n) { return '<button aria-label="' + n + ' stars" data-s="' + n + '">' + STAR + "</button>"; }).join("");
     $("#rate").onclick = function (e) {
@@ -528,11 +605,11 @@
     L.http("GET", "tradie/earnings").then(function (e) {
       $("#e-week").textContent = whole(e.totals.week); $("#e-month").textContent = whole(e.totals.month); $("#e-pending").textContent = whole(e.totals.pending);
       var free = e.saas_free_until ? new Date(e.saas_free_until).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" }) : null;
-      $("#e-note").textContent = (free ? "No subscription fee until " + free + ". " : "") + "WizzRepairs keeps " + Math.round(C.fees.platformShare * 100) + "% of each call-out and quote. All amounts are what you receive.";
+      $("#e-note").textContent = (free ? "No subscription fee until " + free + ". " : "") + "All amounts are what you receive for call-outs, at the rates agreed with you. Repair work is paid to you directly.";
       var tag = { pending: ["Waiting on customer", ""], held: ["On hold", "bad"], released: ["Paid", "ok"], forfeited: ["Forfeited", "bad"], failed: ["Payout problem", "bad"], reversed: ["Refunded", "bad"] };
       $("#e-list").innerHTML = e.payouts.length ? e.payouts.map(function (p) {
         var t = tag[p.status] || [p.status, ""];
-        var sub = dateShort(p.created_at) + " · " + esc(p.suburb) + " · " + { call_out: "call-out", quote: "extra work", cancel_fee: "cancellation" }[p.kind];
+        var sub = dateShort(p.created_at) + " · " + esc(p.suburb) + " · " + ({ call_out: "call-out", quote: "extra work", cancel_fee: "cancellation" }[p.kind] || p.kind);
         if (p.status === "pending" && p.release_after) sub += " · auto-pays " + dateShort(p.release_after);
         if (p.note) sub += " · " + esc(p.note);
         return '<div class="line"><span>' + esc(p.issue) + "<small>" + sub + '</small></span><span style="display:grid;justify-items:end;gap:4px"><span class="amt">' + money(p.amount) + '</span><span class="status-tag ' + t[1] + '">' + t[0] + "</span></span></div>";
@@ -578,7 +655,7 @@
   window.addEventListener("hashchange", function () {
     var h = location.hash.slice(1);
     if (!st.me || !st.me.tradie) return;
-    if (h === "job" || h === "offers") { go("home"); poll().then(function () { if (h === "job") openJob(); }); }
+    if (h === "job" || h === "offers" || h === "chat") { go("home"); poll().then(function () { if (h === "job") openJob(); if (h === "chat") { openJob(); openChat(); } }); }
     if (h === "earnings") openEarnings();
   });
   if (/^#payouts-(done|retry)/.test(location.hash)) {

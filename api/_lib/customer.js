@@ -8,6 +8,7 @@ const push = require("./push");
 const { fail, text } = require("./http");
 const { event } = require("./events");
 const { jobId } = require("./ids");
+const relay = require("./relay");
 
 const num = db.num;
 
@@ -34,17 +35,37 @@ async function createJob(user, b) {
   const open = await db.one("select id from jobs where customer_id = $1 and status = any($2::text[]) limit 1", [user.id, ["offers", ...J.ACTIVE]]);
   if (open) fail(409, "job_open", "You already have a job in progress.", { job_id: open.id });
 
+  // "Pick a time": an arrival window the customer chose. Must be in open hours, start at least an hour out
+  // and be no more than rules.scheduleDays ahead. Anything else is treated as "now".
+  let when = ["now", "today", "schedule"].includes(b.when) ? b.when : "now", winStart = null, winEnd = null;
+  if (when === "schedule") {
+    const w = scheduleWindow(b.window_start);
+    if (!w) fail(400, "bad_window", `Choose a time between ${C.hours.label.replace(", every day", "")}, from an hour from now and up to ${C.rules.scheduleDays} days ahead.`);
+    winStart = w.start; winEnd = w.end;
+  }
+
   const name = text(b.name, 60);
   if (name && name !== user.first_name) await db.q("update users set first_name = $2 where id = $1", [user.id, name]);
   const job = await db.one(`insert into jobs (id, customer_id, trade, issue, description, when_wanted, address, postcode, access,
-      customer_name, customer_phone, booking_fee) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,
+      customer_name, customer_phone, booking_fee, window_start, window_end) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning *`,
     [jobId(), user.id, trade.id, text(b.issue, 120) || "Something else", text(b.description, 1000),
-      ["now", "today", "schedule"].includes(b.when) ? b.when : "now", address, postcode, text(b.access, 200),
-      name || user.first_name, user.phone, C.fees.booking]);
+      when, address, postcode, text(b.access, 200), name || user.first_name, user.phone, C.fees.booking, winStart, winEnd]);
   await event(db, job.id, "requested", "customer", { trade: trade.id, postcode });
   const n = await J.dispatch(job);
   if (!n) await event(db, job.id, "no_tradie_online", "system", { trade: trade.id, postcode }, { alert: true });
   return J.customerView(job.id);
+}
+
+// Validate a scheduled arrival window. `startMs` is when the window opens (ms since epoch, from the app).
+function scheduleWindow(startMs, now = Date.now()) {
+  const C = R.C();
+  const start = Number(startMs);
+  if (!Number.isFinite(start)) return null;
+  const end = start + C.rules.windowHours * 3600000;
+  if (start < now + 55 * 60000 || start > now + C.rules.scheduleDays * 86400000) return null;
+  const hStart = R.sydneyHour(start), hEnd = R.sydneyHour(end - 1);
+  if (process.env.WR_IGNORE_HOURS !== "1" && (hStart < C.hours.open || hEnd >= C.hours.close || R.sydneyHour(end - 1) < hStart)) return null;
+  return { start: new Date(start), end: new Date(end) };
 }
 
 async function getJob(user, id) {
@@ -126,33 +147,6 @@ async function cancel(user, id) {
   return J.customerView(id);
 }
 
-async function decideQuote(user, id, quoteId, approve) {
-  const job = await ownJob(user, id);
-  const q = await db.one("select * from quotes where id = $1 and job_id = $2", [quoteId, id]);
-  if (!q || !["sent", "failed"].includes(q.status)) fail(409, "quote_gone", "That quote has changed. Check the latest one.");
-  if (job.status !== "arrived") fail(409, "job_moved", "Quotes can only be approved while your tradie is there.");
-  if (!approve) {
-    await db.q("update quotes set status = 'declined', decided_at = now() where id = $1", [q.id]);
-    await event(db, id, "quote_declined", "customer", { quote_id: q.id }, { tradie_id: q.tradie_id });
-    await push.notifyTradies(q.tradie_id, { title: "Quote declined", body: "Talk it through with the customer, or finish the call-out.", url: "/app/pro.html#job", tag: "job-" + id });
-    return { job: await J.customerView(id) };
-  }
-  await db.q("update quotes set status = 'approved', decided_at = now() where id = $1", [q.id]);
-  await event(db, id, "quote_approved", "customer", { quote_id: q.id, total: num(q.total) }, { tradie_id: q.tradie_id });
-  const r = await M.chargeQuote(user, job, q);
-  if (r.requires_action) return { requires_action: true, client_secret: r.client_secret, payment_intent: r.payment_intent };
-  await push.notifyTradies(q.tradie_id, { title: "Quote approved and paid", body: `$${num(q.total).toFixed(2)} approved. Go ahead with the work.`, url: "/app/pro.html#job", tag: "job-" + id });
-  return { job: await J.customerView(id) };
-}
-
-async function quotePaid(user, id, quoteId, pi) {
-  await ownJob(user, id);
-  await M.settleQuotePayment(pi);
-  const q = await db.one("select * from quotes where id = $1", [quoteId]);
-  if (q) await push.notifyTradies(q.tradie_id, { title: "Quote approved and paid", body: `$${num(q.total).toFixed(2)} approved. Go ahead with the work.`, url: "/app/pro.html#job", tag: "job-" + id });
-  return { job: await J.customerView(id) };
-}
-
 async function confirm(user, id, b) {
   const job = await ownJob(user, id);
   if (job.status === "confirmed") return J.customerView(id); // second tap: already done, nothing more to do
@@ -185,6 +179,11 @@ async function problem(user, id, b) {
   return J.customerView(id);
 }
 
+// Messages and calls with the booked tradie, through our relay (numbers stay private).
+async function messages(user, id) { return relay.list(await ownJob(user, id)); }
+async function sendMessage(user, id, b) { const job = await ownJob(user, id); await relay.deliver(job, "customer", b.body, "app"); return relay.list(job); }
+async function call(user, id) { return relay.call(await ownJob(user, id), "customer"); }
+
 async function waitlist(b) {
   const C = R.C();
   const phone = String(b.mobile || "").replace(/[^\d+]/g, "").slice(0, 16);
@@ -193,4 +192,4 @@ async function waitlist(b) {
   return { ok: true };
 }
 
-module.exports = { createJob, getJob, currentJob, book, confirmBooking, notifyBooked, cancel, decideQuote, quotePaid, confirm, problem, waitlist };
+module.exports = { scheduleWindow, createJob, getJob, currentJob, book, confirmBooking, notifyBooked, cancel, confirm, problem, waitlist, messages, sendMessage, call };

@@ -30,10 +30,11 @@
         <h1>What needs fixing?</h1>
         <p class="muted" style="margin-top:6px">Get up to 3 offers from licensed tradies nearby.</p>
       </div>
-      <div class="tiles" id="tiles"></div>
+      <div class="tiles" id="tiles" role="radiogroup" aria-label="What needs fixing"></div>
       <p class="danger"><b>Gas leak, fire or injury?</b> Call 000 first.</p>
       <p class="small muted" style="margin-top:auto;text-align:center">Are you a tradie? <a href="pro.html">Open the tradie app</a></p>
     </div>
+    <div class="foot"><button class="btn btn-primary" id="home-next" disabled>Choose what needs fixing</button></div>
   </section>
 
   <!-- Problem -->
@@ -50,6 +51,13 @@
           <label><input type="radio" name="when" value="now" checked>Now</label>
           <label><input type="radio" name="when" value="today">Later today</label>
           <label><input type="radio" name="when" value="schedule">Pick a time</label>
+        </div>
+        <div class="sched" id="sched" hidden>
+          <div class="row2">
+            <label class="field"><span>Day</span><select class="input" id="sched-day"></select></label>
+            <label class="field"><span>Arrive between</span><select class="input" id="sched-time"></select></label>
+          </div>
+          <small id="sched-note"></small>
         </div></div>
       <div class="note" id="safety"></div>
     </div>
@@ -60,7 +68,7 @@
   <section class="screen" data-screen="details" hidden>
     <header class="bar"><button class="icon-btn" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button><span class="bar-title">Your details</span><span class="stepcount">2 of 2</span></header>
     <div class="scroll">
-      <label class="field"><span>Address</span><input class="input" id="addr" value="12 Arden St, Coogee NSW 2034" autocomplete="street-address"></label>
+      <label class="field"><span>Address</span><input class="input" id="addr" value="12 Arden St, Coogee NSW 2034" autocomplete="street-address" placeholder="Start typing your address"></label>
       <div class="note warn" id="outside" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
         <div style="display:grid;gap:10px"><span>We're only in Sydney's <span data-zone>Eastern Suburbs</span> for now. Join the waitlist and we'll let you know when we reach you.</span><button class="btn btn-secondary btn-sm" id="join-waitlist" style="width:auto;justify-self:start">Join the waitlist</button></div>
@@ -86,7 +94,7 @@
         <div><b id="w-h">Asking tradies nearby</b><p class="small muted" id="w-sub">Offers usually arrive within a few minutes.</p></div>
       </div>
       <div id="offer-list" class="offer-list"></div>
-      <p class="small muted" id="o-foot">Offers are sorted by arrival time, then rating. If no one replies within 10 minutes, you won't be charged.</p>
+      <p class="small muted" id="o-foot">Offers are sorted by arrival time, then rating. If no one replies within <span data-notradie>20</span> minutes, you won't be charged.</p>
     </div>
   </section>
 
@@ -103,7 +111,7 @@
       <div class="note" id="pay-cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="pay-cancel-t">Free to cancel until your tradie sets off.</span></div>
       <div class="pay-opt" id="pay-demo"><span>Apple Pay</span><span>Change</span></div>
       <div id="pay-element" class="pay-el" hidden></div>
-      <p class="small muted" id="pay-note">We hold this on your card and charge it when Sam arrives. If Sam quotes extra work, you approve and pay for it in the app.</p>
+      <p class="small muted" id="pay-note">We hold this on your card and charge it when Sam arrives. It covers the call-out. Any repair work is agreed and paid between you and Sam.</p>
     </div>
     <div class="foot"><button class="btn btn-primary" id="book">Book Sam</button></div>
   </section>
@@ -122,7 +130,7 @@
       <ol class="steps" id="steps"></ol>
       <div class="pro" id="t-pro"></div>
       <div class="actions2">
-        <button class="act" data-act="msg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.2-4.6A8 8 0 1 1 21 12z"/></svg>Message</button>
+        <button class="act" data-act="msg"><span class="badge" id="msg-badge" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.2-4.6A8 8 0 1 1 21 12z"/></svg>Message</button>
         <button class="act" data-act="call"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Call</button>
       </div>
       <div class="note" id="wait-tip"></div>
@@ -135,18 +143,13 @@
     </div>
   </section>
 
-  <!-- Quote from the tradie (live) -->
-  <section class="screen" data-screen="quote" hidden>
-    <header class="bar"><span class="bar-title">Quote for extra work</span><span class="pill" id="q-id">WR</span></header>
-    <div class="scroll">
-      <div><h2 id="q-h">Sam has sent a quote</h2><p class="muted" style="margin-top:6px">Only charged if you approve. Your call-out is already paid.</p></div>
-      <div class="lines" id="q-lines"></div>
-      <p class="quote-desc" id="q-note"></p>
-      <p class="small muted">We'll charge the card you booked with. Talk to your tradie first if anything isn't clear.</p>
-    </div>
-    <div class="foot">
-      <button class="btn btn-primary" id="q-approve">Approve and pay</button>
-      <button class="btn btn-secondary" id="q-decline">Decline</button>
+  <!-- Messages with the tradie (masked: neither number is shared) -->
+  <section class="screen" data-screen="chat" hidden>
+    <header class="bar"><button class="icon-btn" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></button><span class="bar-title" id="chat-title">Messages</span><button class="link" id="chat-call">Call</button></header>
+    <div class="scroll chat" id="chat-list" aria-live="polite"></div>
+    <div class="foot chat-foot">
+      <p class="small muted" id="chat-note">Your number stays private. Messages are also sent to them as a text.</p>
+      <form class="chat-form" id="chat-form"><input class="input" id="chat-in" maxlength="600" placeholder="Type a message" autocomplete="off" aria-label="Message"><button class="btn btn-primary" id="chat-send" type="submit">Send</button></form>
     </div>
   </section>
 
@@ -185,6 +188,7 @@
 </div>
 
 <script src="../assets/js/config.js"></script>
+<script src="../assets/js/address.js"></script>
 <script src="lib/status.js"></script>
 <script src="lib/map.js"></script>
 <script src="lib/api.js"></script>

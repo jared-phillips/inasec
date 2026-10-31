@@ -289,7 +289,6 @@ test("sample jobs fill the portal, and come out again in one go", async () => {
   const earn = (await api("GET", "tradie/earnings", null, F)).body;
   assert.ok(earn.totals.pending > 0, "something waiting to be paid");
   assert.ok(earn.totals.all_time > 0, "and something already paid");
-  assert.ok(earn.payouts.some((p) => p.kind === "quote"), "including quoted work");
   assert.ok(earn.payouts.some((p) => p.kind === "cancel_fee"), "and a cancellation fee");
 
   const me = (await api("GET", "tradie/me", null, F)).body;

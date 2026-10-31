@@ -337,3 +337,81 @@ alter table jobs    add column if not exists geocoded_at timestamptz;   -- set e
 alter table jobs    add column if not exists arrived_lat double precision;
 alter table jobs    add column if not exists arrived_lng double precision;
 alter table jobs    add column if not exists arrived_accuracy_m int;
+
+-- ---------------------------------------------------------------- fee cards (31 Oct 2026)
+-- What each tradie charges for a call-out and what share WizzRepairs keeps. Managed from the Ops sheet's
+-- "Fee cards" tab. Scope: tradie_id null = everyone, trade null = every repair type. See api/_lib/fees.js.
+create table if not exists fee_cards (
+  id            text primary key,                 -- FC-XXXXX
+  tradie_id     text references tradies(id),
+  trade         text,
+  fast          numeric(10,2) not null,           -- arrives within 30 min
+  hour          numeric(10,2) not null,           -- within 1 hour
+  later         numeric(10,2) not null,           -- later in the day, or a scheduled window
+  platform_pct  numeric(6,4) not null,            -- 0.3000 = WizzRepairs keeps 30% of the call-out
+  active        boolean not null default true,
+  note          text,
+  updated_by    text,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create unique index if not exists fee_cards_scope_idx on fee_cards (coalesce(tradie_id, ''), coalesce(trade, '')) where active;
+alter table offers add column if not exists platform_pct numeric(6,4);   -- copied from the card when the offer was sent
+alter table offers add column if not exists fee_card_id  text;
+alter table offers add column if not exists tier         text;           -- fast | hour | later
+alter table jobs   add column if not exists platform_pct numeric(6,4);   -- copied from the chosen offer
+alter table jobs   add column if not exists window_start timestamptz;    -- "Pick a time": the arrival window the customer chose
+alter table jobs   add column if not exists window_end   timestamptz;
+
+-- ---------------------------------------------------------------- messages between customer and tradie
+-- Neither side ever sees the other's number. Messages sent in the app are also texted to the other person
+-- from our relay number; replies to that text come back through /api/v1/sms/inbound and land here.
+create table if not exists messages (
+  id          bigint generated always as identity primary key,
+  job_id      text not null references jobs(id) on delete cascade,
+  sender      text not null check (sender in ('customer','tradie','system')),
+  body        text not null,
+  via         text not null default 'app' check (via in ('app','sms')),
+  texted      boolean not null default false,     -- forwarded to the other person by SMS
+  created_at  timestamptz not null default now()
+);
+create index if not exists messages_job_idx on messages (job_id, id);
+
+-- Masked calls (voice provider bridges both legs; neither number is shown).
+create table if not exists calls (
+  id          uuid primary key default gen_random_uuid(),
+  job_id      text not null references jobs(id) on delete cascade,
+  caller      text not null check (caller in ('customer','tradie')),
+  provider_id text,
+  status      text not null default 'started',
+  created_at  timestamptz not null default now()
+);
+create index if not exists calls_job_idx on calls (job_id);
+
+-- ---------------------------------------------------------------- can't get in: the evidence
+alter table jobs add column if not exists no_access_lat        double precision;
+alter table jobs add column if not exists no_access_lng        double precision;
+alter table jobs add column if not exists no_access_accuracy_m int;
+alter table jobs add column if not exists no_access_away_m     int;
+alter table jobs add column if not exists no_access_photo      text;      -- private storage path, never the image
+alter table jobs add column if not exists no_access_texted_at  timestamptz;
+
+alter table tradies add column if not exists weather_sms boolean not null default true;   -- replied STOP = false
+
+-- ---------------------------------------------------------------- severe weather alerts already sent to tradies
+create table if not exists weather_alerts (
+  id          text primary key,                   -- the Bureau of Meteorology warning id
+  title       text not null,
+  area        text,
+  issued_at   timestamptz,
+  sent_to     int not null default 0,
+  created_at  timestamptz not null default now()
+);
+
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'fee_cards_touch') then
+    create trigger fee_cards_touch before update on fee_cards for each row execute function touch_updated_at();
+  end if;
+end $$;
+create index if not exists fee_cards_updated_idx on fee_cards (updated_at);

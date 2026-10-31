@@ -66,9 +66,10 @@ async function confirmBooking(jobId, piId, actor = "customer") {
     if (pi.amount !== R.cents(R.total(offer.call_out))) return { stale: "amount_mismatch" };
 
     await t.q("update payments set status = 'held', stripe_charge = $2 where stripe_payment_intent = $1", [pi.id, pi.latest_charge || null]);
+    // A scheduled booking is due by the end of the window the customer picked; otherwise by the tradie's own ETA.
     const job2 = await t.one(`update jobs set status = 'booked', tradie_id = $2, offer_id = $3, call_out = $4, eta_min = $5,
-      arrive_by = now() + make_interval(mins => $5), booked_at = now() where id = $1 returning *`,
-      [jobId, offer.tradie_id, offer.id, offer.call_out, offer.eta_min]);
+      platform_pct = $6, arrive_by = coalesce(window_end, now() + make_interval(mins => $5)), booked_at = now() where id = $1 returning *`,
+      [jobId, offer.tradie_id, offer.id, offer.call_out, offer.eta_min, offer.platform_pct]);
     const others = await t.q(`update offers set status = case when id = $2 then 'chosen' else 'not_chosen' end
       where job_id = $1 and status = 'sent' returning tradie_id, status`, [jobId, offer.id]);
     await event(t, jobId, "booked", actor, { offer_id: offer.id, call_out: num(offer.call_out), eta_min: offer.eta_min }, { tradie_id: offer.tradie_id });
@@ -171,20 +172,14 @@ async function createPayouts(t, job) {
   const call = await t.one("select * from payments where job_id = $1 and kind = 'call_out' and status = 'captured' order by created_at desc limit 1", [job.id]);
   const hold = job.payout_hold ? "held" : "pending";
   if (call && job.call_out) {
-    const s = R.split(job.call_out, "call_out");
+    const s = R.split(job.call_out, job.platform_pct);
     const forfeited = job.late === true;
     await t.q(`insert into payouts (tradie_id, job_id, kind, payment_id, gross, platform_fee, amount, status, release_after, note)
       values ($1, $2, 'call_out', $3, $4, $5, $6, $7, now() + make_interval(hours => $8), $9) on conflict do nothing`,
       [job.tradie_id, job.id, call.id, s.gross, s.platform_fee, forfeited ? 0 : s.amount, forfeited ? "forfeited" : hold,
         C.rules.autoReleaseHours, forfeited ? `Arrived more than ${C.rules.lateGraceMin} min after the promised time` : null]);
   }
-  const paid = await t.q(`select p.id, p.amount_captured from payments p where p.job_id = $1 and p.kind = 'quote' and p.status = 'captured'`, [job.id]);
-  for (const p of paid) {
-    const s = R.split(p.amount_captured, "quote");
-    await t.q(`insert into payouts (tradie_id, job_id, kind, payment_id, gross, platform_fee, amount, status, release_after)
-      values ($1, $2, 'quote', $3, $4, $5, $6, $7, now() + make_interval(hours => $8)) on conflict do nothing`,
-      [job.tradie_id, job.id, p.id, s.gross, s.platform_fee, s.amount, hold, C.rules.autoReleaseHours]);
-  }
+  // Repair work is agreed and paid between the customer and the tradie directly, so a call-out is the only payout.
 }
 
 // Send one payout to the tradie's Stripe account. Safe to call twice (idempotency key per payout).

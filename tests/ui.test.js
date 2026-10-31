@@ -76,8 +76,17 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   // ---------- customer books
   const Cu = await openApp("app/index.html", { api, S, phone: "+61400000001", token: CUST });
   await Cu.until(() => Cu.screen() === "home" && Cu.$("#tiles [data-trade]"), "customer home");
+  assert.ok(Cu.$("#home-next").disabled, "Next waits until something is chosen");
   Cu.click('#tiles [data-trade="plumber"]');
+  assert.strictEqual(Cu.screen(), "home", "choosing a trade doesn't jump ahead");
+  assert.strictEqual(Cu.$('#tiles [data-trade="plumber"]').getAttribute("aria-checked"), "true");
+  Cu.click("#home-next");
   await Cu.until(() => Cu.screen() === "issue", "issue");
+  // Pick a time shows a day and window picker
+  Cu.click(Cu.$('input[name="when"][value="schedule"]')); Cu.$('input[name="when"][value="schedule"]').dispatchEvent(new Cu.w.Event("change"));
+  assert.ok(!Cu.$("#sched").hidden && Cu.$("#sched-day").options.length > 0, "time picker shown");
+  Cu.click(Cu.$('input[name="when"][value="now"]')); Cu.$('input[name="when"][value="now"]').dispatchEvent(new Cu.w.Event("change"));
+  assert.ok(Cu.$("#sched").hidden, "and hidden again for now");
   Cu.click('[data-next="details"]');
   Cu.type("#addr", "12 Arden St, Coogee NSW 2034"); Cu.type("#access", "Side gate"); Cu.type("#name", "Jane"); Cu.type("#mobile", "0400000001");
   Cu.click("#send");
@@ -87,7 +96,7 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   await T.until(() => T.$("#offers [data-offer]"), "job offer on tradie home");
   T.click(T.$("#offers [data-offer]"));
   await T.until(() => T.screen() === "offer", "offer screen");
-  assert.match(T.$("#earn").textContent, /You get\$133\.00/, "30 min is the top tier: $190 less 30%");
+  assert.match(T.$("#earn").textContent, /You get\$133\.00/, "30 min is the top tier: $190 less 30% on the default card");
   T.click(T.$('#eta-pick input[value="45"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
   assert.match(T.$("#earn").textContent, /You get\$105\.00/, "45 min: $150 less 30%");
   T.click(T.$('#eta-pick input[value="20"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
@@ -106,7 +115,20 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   // ---------- tradie runs the job
   await T.until(() => T.screen() === "job", "tradie jumps to the job");
   assert.strictEqual(T.$("#j-addr").textContent, "12 Arden St, Coogee NSW 2034");
-  assert.strictEqual(T.$("#j-call").getAttribute("href"), "tel:+61400000001");
+  assert.ok(!/61400000001/.test(T.d.body.innerHTML), "the customer's number is nowhere on the tradie's screen");
+  // Message the customer through the app
+  T.click("#j-msg");
+  await T.until(() => T.screen() === "chat", "tradie chat");
+  T.type("#chat-in", "On my way shortly");
+  T.$("#chat-form").dispatchEvent(new T.w.Event("submit", { cancelable: true }));
+  await T.until(() => /On my way shortly/.test(T.$("#chat-list").textContent), "message shows");
+  await Cu.until(() => !Cu.$("#msg-badge").hidden, "customer sees an unread message");
+  Cu.click(Cu.$('[data-act="msg"]'));
+  await Cu.until(() => Cu.screen() === "chat" && /On my way shortly/.test(Cu.$("#chat-list").textContent), "customer chat");
+  Cu.click(Cu.$('[data-screen="chat"] [data-back]'));
+  await Cu.until(() => Cu.screen() === "track", "back to tracking");
+  T.click(T.$('[data-screen="chat"] [data-to="job"]'));
+  await T.until(() => T.screen() === "job", "back to the job");
   T.click("#primary"); // on my way
   await Cu.until(() => /on the way/.test(Cu.$("#t-h").textContent), "customer sees on the way");
   await T.until(() => T.$("#primary").textContent === "I've arrived" && !T.$("#primary").disabled, "arrive button");
@@ -117,31 +139,16 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   assert.ok(T.$("#j-map").hidden && T.$("#loc-ask").hidden, "no map and no pointless permission prompt");
   assert.strictEqual(Cu.$("#t-map").hidden, true, "and nothing on the customer's map either");
   T.click("#primary");
-  await T.until(() => !T.$("#quote-btn").hidden, "quote button");
-  T.click("#quote-btn");
-  await T.until(() => T.screen() === "quote", "quote builder");
-  const lines = T.d.querySelectorAll("#q-items .qline");
-  T.type(lines[0].querySelectorAll("input")[1], "150"); T.type(lines[1].querySelectorAll("input")[1], "40");
-  assert.match(T.$("#q-sum").textContent, /Customer pays\$190\.00/);
-  T.click("#q-send");
-  await T.until(() => T.screen() === "job" && !T.$("#j-quote").hidden, "quote sent");
-  assert.ok(T.$("#primary").disabled, "can't complete while quote is waiting");
-
-  // ---------- customer approves the quote
-  await Cu.until(() => Cu.screen() === "quote", "customer quote screen");
-  assert.match(Cu.$("#q-lines").textContent, /Total\$190\.00/);
-  Cu.click("#q-approve");
-  await Cu.until(() => Cu.screen() === "track", "back to tracking after paying");
-
-  // ---------- tradie completes
-  await T.until(() => /paid/.test(T.$("#j-quote").textContent) && !T.$("#primary").disabled, "quote paid on tradie side");
+  await T.until(() => T.$("#primary").textContent === "Job complete" && !T.$("#j-repair").hidden, "on site: repair work is between them");
+  assert.ok(!T.$("#no-access").hidden, "can't-get-in is offered");
+  T.w.confirm = () => true;
   T.click("#primary");
   await T.until(() => T.screen() === "done", "done screen");
-  assert.match(T.$("#d-lines").textContent, /You get\$266\.00/, "133 + 133 (190 less 30%)");
+  assert.match(T.$("#d-lines").textContent, /You get\$133\.00/, "190 less 30%");
 
   // ---------- customer confirms
   await Cu.until(() => Cu.screen() === "confirm", "confirm screen");
-  assert.match(Cu.$("#receipt").textContent, /Charged\$386\.99/, "196.99 + 190");
+  assert.match(Cu.$("#receipt").textContent, /Charged by WizzRepairs\$196\.99/, "the call-out total only");
   Cu.click(Cu.$('#stars [data-s="5"]'));
   Cu.click("#confirm");
   await Cu.until(() => Cu.screen() === "final", "final");
@@ -150,7 +157,7 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   T.click("#d-back");
   T.click(T.$('[data-screen="home"] [data-tab="earnings"]'));
   await T.until(() => T.screen() === "earnings" && /Paid/.test(T.$("#e-list").textContent), "earnings list");
-  assert.strictEqual(S.transfers.reduce((s, t) => s + t.amount, 0), 26600);
+  assert.strictEqual(S.transfers.reduce((s, t) => s + t.amount, 0), 13300);
 
   const errs = T.errors.concat(Cu.errors).filter((e) => !/Could not load|navigation|not implemented/i.test(e));
   assert.deepStrictEqual(errs, [], "no script errors");

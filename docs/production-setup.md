@@ -179,3 +179,39 @@ Ops gets an email (to ops@) for: new applications, documents uploaded, a job wit
 - `ops/apps-script/Code.gs`: sync from the app, ops edits back to the app, alerts. The old web endpoints switch off once `app_api_url` is set.
 - `apply.html` now sends tradies into the app to apply, so there's one tradie record.
 - Tests: `tests/api.test.js`, `tests/sheet-sync.test.js`, `tests/ui.test.js` (both apps clicked through end to end).
+
+---
+
+## 31 October 2026 additions (fix list)
+
+### Fee cards
+Each tradie's call-out prices (arrive in 30 min / within 1 hour / later today) and WizzRepairs' share live in the
+`fee_cards` table, managed from the Ops sheet's **Fee cards** tab (paste the new `ops/apps-script/Code.gs`, then run
+**1. Set up or repair the sheet** to create the tab). Blank `tradie_id` = everyone, blank `trade` = every repair type,
+most specific card wins, no card = the defaults in `config.js`. The price and share are copied onto each offer, so a
+card change only affects new offers. The customer never sees the share.
+
+### Masked messages and calls (`api/_lib/relay.js`)
+| Env var | What |
+|---|---|
+| `SMS_RELAY_NUMBER` | A rented mobile number that can receive texts (ClickSend dedicated number, or a Twilio number). Customer/tradie messages are sent from it so replies come back to us. Until it's set, messages still work in the app and are texted one-way with a link back to the chat. |
+| `RELAY_WEBHOOK_KEY` | 24+ random characters. Protects the inbound webhooks below. |
+| `VOICE_USER`, `VOICE_KEY`, `VOICE_NUMBER` | Twilio account SID, auth token and the voice-capable number. Until set, the Call buttons say "message instead". The same Twilio number can be `SMS_RELAY_NUMBER` too. |
+
+Point the provider at:
+- inbound SMS: `https://wizzrepairs.com/api/v1/sms/inbound?key=<RELAY_WEBHOOK_KEY>` (POST)
+- inbound voice (Twilio "A call comes in"): `https://wizzrepairs.com/api/v1/voice/inbound?key=<RELAY_WEBHOOK_KEY>` (POST)
+
+### Can't get in
+First tap needs a GPS fix within 200 m of the address and a door photo (stored privately at `jobs/<job>/no-access.*`,
+deleted after `contact.evidenceDays`, 90 by default). The customer is texted. The job can only be finished as a call-out
+after the wait **and** at least one call or message to the customer through the app.
+
+### Severe weather alerts (`api/_lib/weather.js`)
+Reads the Bureau of Meteorology NSW warnings feed from `ops/tick` (every minute via the sheet, but at most every 15
+minutes). A warning naming storms, flooding, heavy rain or damaging winds for Sydney is pushed to every approved tradie
+and texted to those who are offline, once. Tradies reply STOP to stop the texts. Settings: `config.js weatherAlerts`.
+
+### Address autofill
+Photon (photon.komoot.io, OpenStreetMap, no key) in `assets/js/address.js`. Fair-use public service; if volume grows,
+swap `PROVIDER` for Google Places or a paid Photon/Geoapify plan.

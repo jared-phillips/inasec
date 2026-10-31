@@ -72,7 +72,7 @@ async function offerAndBook(job, tradieToken = TRADIE, eta = 25, custToken = CUS
   return { offer, pi: b.payment_intent };
 }
 
-test("full job: apply, approve, online, offer, book, arrive, quote, complete, confirm, payout", async () => {
+test("full job: apply, approve, online, offer, book, message, arrive, complete, confirm, payout", async () => {
   const tid = await onboardTradie(TRADIE);
   const job = await newJob();
   assert.strictEqual(job.status, "offers");
@@ -81,7 +81,27 @@ test("full job: apply, approve, online, offer, book, arrive, quote, complete, co
   let feed = expectOk(await api("GET", "tradie/feed", null, TRADIE));
   assert.strictEqual(feed.job.id, job.id);
   assert.strictEqual(feed.job.address, "12 Arden St, Coogee NSW 2034", "address shown once booked");
-  assert.strictEqual(feed.job.customer_phone, "+61400000001");
+  assert.strictEqual(feed.job.customer_phone, undefined, "the customer's number is never sent to the tradie");
+  let cv = expectOk(await api("GET", `jobs/${job.id}`, null, CUST));
+  assert.strictEqual(cv.tradie.phone, undefined, "nor the tradie's to the customer");
+
+  // Messages go through us: stored, and texted to the other side without either number being shown.
+  texts.length = 0;
+  let chat = expectOk(await api("POST", `jobs/${job.id}/messages`, { body: "Gate code is 1234" }, CUST));
+  assert.strictEqual(chat.messages.length, 1);
+  assert.ok(texts.some((t) => t.to === "+61400000010" && /Gate code is 1234/.test(t.body) && !/61400000001/.test(t.body)), "tradie texted the message");
+  chat = expectOk(await api("POST", `tradie/jobs/${job.id}/messages`, { body: "Be there in 20" }, TRADIE));
+  assert.deepStrictEqual(chat.messages.map((m) => m.from), ["customer", "tradie"]);
+  assert.ok(texts.some((t) => t.to === "+61400000001" && /Be there in 20/.test(t.body)), "customer texted the reply");
+  assert.strictEqual((await api("POST", `jobs/${job.id}/messages`, { body: "hi" }, CUST2)).status, 404, "someone else can't post into the job");
+  // A reply by text to the relay number comes back into the job.
+  process.env.RELAY_WEBHOOK_KEY = "k".repeat(30);
+  assert.strictEqual((await api("POST", "sms/inbound?key=wrong", { from: "+61400000001", body: "x" })).status, 401);
+  expectOk(await api("POST", "sms/inbound?key=" + "k".repeat(30), { from: "61400000001", body: "Thanks, see you soon" }), "inbound");
+  chat = expectOk(await api("GET", `tradie/jobs/${job.id}/messages`, null, TRADIE));
+  assert.strictEqual(chat.messages[2].body, "Thanks, see you soon"); assert.strictEqual(chat.messages[2].via, "sms");
+  // Calling needs a voice provider; until then the app gets a clear answer, not an error.
+  assert.strictEqual((await api("POST", `jobs/${job.id}/call`, {}, CUST)).body.error, "calls_off");
   assert.strictEqual(feed.job.you_get, 133, "190 less 30%");
 
   // Can't skip ahead
@@ -90,35 +110,27 @@ test("full job: apply, approve, online, offer, book, arrive, quote, complete, co
   expectOk(await api("POST", `tradie/jobs/${job.id}/status`, { status: "arrived" }, TRADIE));
   assert.strictEqual(S.intents[pi].status, "succeeded", "call-out captured on arrival");
 
-  // Quote for the repair work
-  expectOk(await api("POST", `tradie/jobs/${job.id}/quote`, { items: [{ desc: "Replace flexi hose", amount: 120 }, { desc: "Parts", amount: 45.5 }] }, TRADIE));
-  let view = expectOk(await api("GET", `jobs/${job.id}`, null, CUST));
-  assert.strictEqual(view.quote.total, 165.5);
-  assert.strictEqual((await api("POST", `tradie/jobs/${job.id}/status`, { status: "completed" }, TRADIE)).status, 409, "can't finish with a quote waiting");
-  const ap = expectOk(await api("POST", `jobs/${job.id}/quotes/${view.quote.id}/approve`, {}, CUST));
-  assert.strictEqual(ap.job.quote.status, "paid");
-  assert.strictEqual(ap.job.paid.quote, 165.5);
-
   expectOk(await api("POST", `tradie/jobs/${job.id}/status`, { status: "completed" }, TRADIE));
   let payouts = await db.q("select * from payouts where job_id = $1 order by kind", [job.id]);
-  assert.deepStrictEqual(payouts.map((p) => [p.kind, Number(p.amount), p.status]), [["call_out", 133, "pending"], ["quote", 115.85, "pending"]]);
+  assert.deepStrictEqual(payouts.map((p) => [p.kind, Number(p.amount), p.status]), [["call_out", 133, "pending"]]);
 
   view = expectOk(await api("POST", `jobs/${job.id}/confirm`, { rating: 5, review: "Fast" }, CUST));
   assert.strictEqual(view.status, "confirmed");
   payouts = await db.q("select * from payouts where job_id = $1", [job.id]);
   assert.ok(payouts.every((p) => p.status === "released" && p.stripe_transfer_id), "payouts transferred");
-  assert.strictEqual(S.transfers.reduce((s, t) => s + t.amount, 0), 13300 + 11585);
+  assert.strictEqual(S.transfers.reduce((s, t) => s + t.amount, 0), 13300);
   const earn = expectOk(await api("GET", "tradie/earnings", null, TRADIE));
-  assert.strictEqual(earn.totals.all_time, 248.85);
+  assert.strictEqual(earn.totals.all_time, 133);
   const me = expectOk(await api("GET", "tradie/me", null, TRADIE)).tradie;
   assert.strictEqual(me.rating, 5); assert.strictEqual(me.jobs_done, 1);
   assert.ok(pushes.some((p) => /chose you/.test(p.title)), "tradie told they were chosen");
 
   // Ops sheet export
   const ex = expectOk(await api("GET", "ops/export", null, OPS));
-  assert.ok(ex.tables.Jobs.some((j) => j.job_id === job.id && j.payout_status === "paid" && j.quote_total === 165.5));
+  assert.ok(ex.tables.Jobs.some((j) => j.job_id === job.id && j.payout_status === "paid" && j.wizz_pct === 30));
+  assert.strictEqual(ex.tables.Messages.filter((m) => m.job_id === job.id).length, 3, "messages show in the sheet");
   assert.ok(ex.tables.Tradies.some((t) => t.tradie_id === tid && t.mobile === "+61400000010"));
-  assert.ok(ex.tables.Payouts.length >= 2 && ex.tables.Payments.length >= 2 && ex.tables.Quotes.length === 1);
+  assert.ok(ex.tables.Payouts.length >= 1 && ex.tables.Payments.length >= 1 && !ex.tables.Quotes);
   assert.ok(ex.alerts.some((a) => a.kind === "tradie_applied"));
   assert.strictEqual((await api("GET", "ops/export", null, "wrong")).status, 401);
 });
@@ -185,7 +197,7 @@ test("late arrival forfeits the call-out payout", async () => {
 test("no tradie online: request closes as no_offers after the wait, nothing charged", async () => {
   await db.q("update tradies set online = false");
   const job = await newJob(CUST2);
-  await db.q("update jobs set offers_open_at = now() - interval '11 minutes' where id = $1", [job.id]);
+  await db.q("update jobs set offers_open_at = now() - interval '21 minutes' where id = $1", [job.id]);
   const t = expectOk(await api("POST", "ops/tick", {}, OPS));
   assert.ok(t.closed >= 1);
   const v = expectOk(await api("GET", `jobs/${job.id}`, null, CUST2));
@@ -199,7 +211,7 @@ test("rules: outside zone, one open job at a time, offer limits, other people's 
   const job = await newJob(CUST2);
   assert.strictEqual((await api("POST", "jobs", { trade: "plumber", issue: "x", address: "1 Arden St, Coogee NSW 2034" }, CUST2)).status, 409);
   assert.strictEqual((await api("GET", `jobs/${job.id}`, null, CUST)).status, 404, "can't see someone else's job");
-  assert.strictEqual((await api("POST", `tradie/offers/${job.id}`, { eta_min: 200 }, TRADIE)).status, 400, "ETA beyond 2 hours refused");
+  assert.strictEqual((await api("POST", `tradie/offers/${job.id}`, { eta_min: 700 }, TRADIE)).status, 400, "ETA beyond today refused");
   assert.strictEqual((await api("POST", `jobs/${job.id}/book`, { offer_id: "00000000-0000-4000-8000-000000000000" }, CUST2)).status, 409);
   assert.strictEqual((await api("GET", "jobs/current", null)).status, 401, "sign-in required");
   expectOk(await api("POST", `jobs/${job.id}/cancel`, {}, CUST2));
@@ -213,7 +225,7 @@ test("ops can suspend a tradie from the sheet, which takes them offline", async 
   assert.strictEqual((await api("POST", "tradie/online", { online: true }, TRADIE)).status, 403);
 });
 
-test("quote needing 3-D Secure, then the Stripe webhook books a job if the phone dropped out", async () => {
+test("the Stripe webhook books a job if the phone dropped out, and payouts auto-release", async () => {
   // Sam is suspended by the previous test; bring him back.
   const sam = await db.one("select id from tradies where first_name = 'Sam'");
   expectOk(await api("POST", "ops/action", { action: "tradie_status", tradie_id: sam.id, status: "active" }, OPS));
@@ -240,23 +252,14 @@ test("quote needing 3-D Secure, then the Stripe webhook books a job if the phone
   assert.strictEqual((await db.one("select status from jobs where id = $1", [job.id])).status, "booked");
   assert.strictEqual(await call(evt), 200, "duplicate delivery is fine");
 
-  // 3-D Secure on the quote
   expectOk(await api("POST", `tradie/jobs/${job.id}/status`, { status: "on_way" }, TRADIE));
   expectOk(await api("POST", `tradie/jobs/${job.id}/status`, { status: "arrived" }, TRADIE));
-  expectOk(await api("POST", `tradie/jobs/${job.id}/quote`, { items: [{ desc: "New tap", amount: 210 }] }, TRADIE));
-  const q = expectOk(await api("GET", `jobs/${job.id}`, null, CUST)).quote;
-  S.authNext = true;
-  const r = expectOk(await api("POST", `jobs/${job.id}/quotes/${q.id}/approve`, {}, CUST));
-  assert.strictEqual(r.requires_action, true);
-  S.authorise(r.payment_intent); // customer completes 3-D Secure in the app
-  const done = expectOk(await api("POST", `jobs/${job.id}/quotes/${q.id}/paid`, { payment_intent: r.payment_intent }, CUST));
-  assert.strictEqual(done.job.quote.status, "paid");
 
   // Auto-release after the wait if the customer never confirms
   expectOk(await api("POST", `tradie/jobs/${job.id}/status`, { status: "completed" }, TRADIE));
   await db.q("update payouts set release_after = now() - interval '1 minute' where job_id = $1", [job.id]);
   const t = expectOk(await api("POST", "ops/tick", {}, OPS));
-  assert.ok(t.released >= 2);
+  assert.ok(t.released >= 1);
   const outs = await db.q("select status from payouts where job_id = $1", [job.id]);
   assert.ok(outs.every((o) => o.status === "released"));
 });

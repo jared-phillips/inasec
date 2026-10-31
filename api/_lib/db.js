@@ -51,7 +51,17 @@ async function migrate() {
     lat double precision not null, lng double precision not null,
     accuracy_m int, heading int, away_m int, eta_min int,
     at timestamptz not null default now())`);
+  // 31 Oct 2026: fee cards, masked messages and calls, can't-get-in evidence, weather alerts. Everything from the
+  // marker to the end of schema.sql is "if not exists", so a database that predates it gets that block once.
+  const has31 = await pool.query("select to_regclass('public.weather_alerts') as t");
+  if (!(has31.rows[0] && has31.rows[0].t)) {
+    const fs = require("fs"), path = require("path");
+    const file = [path.join(__dirname, "schema.sql"), path.join(process.cwd(), "api/_lib/schema.sql")].find((f) => fs.existsSync(f));
+    const sql = fs.readFileSync(file, "utf8"), at = sql.indexOf(MARK_31OCT);
+    if (at > -1) await pool.query(sql.slice(at));
+  }
 }
+const MARK_31OCT = "-- ---------------------------------------------------------------- fee cards (31 Oct 2026)";
 
 // First use on a fresh database: create the tables from api/_lib/schema.sql (every statement is "if not exists").
 let ready = null;

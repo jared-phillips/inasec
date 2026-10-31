@@ -13,9 +13,12 @@ function send(res, status, body) {
 
 async function readJson(req) {
   if (req.body !== undefined && req.body !== null && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string" && /application\/x-www-form-urlencoded/i.test(String((req.headers || {})["content-type"] || ""))) return Object.fromEntries(new URLSearchParams(req.body));
   if (typeof req.body === "string") { try { return JSON.parse(req.body || "{}"); } catch (_) { fail(400, "bad_json"); } }
   const raw = await readRaw(req);
   if (!raw.length) return {};
+  // SMS and voice providers post forms, not JSON.
+  if (/application\/x-www-form-urlencoded/i.test(String((req.headers || {})["content-type"] || ""))) return Object.fromEntries(new URLSearchParams(raw.toString("utf8")));
   try { return JSON.parse(raw.toString("utf8")); } catch (_) { fail(400, "bad_json"); }
 }
 

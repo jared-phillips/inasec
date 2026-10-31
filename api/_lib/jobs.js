@@ -32,12 +32,15 @@ function tradieCard(t) {
   };
 }
 
+// "Under 30 min", "Under 1 hour", "Later today" or "In your window", from the tier stored on the offer.
+function tierLabel(o, job) {
+  if (job && job.window_start) return "In your window";
+  const t = R.C().callOutTiers.find((x) => x.key === o.tier) || R.tierFor(o.eta_min) || {};
+  return t.label;
+}
+
 const cancelShape = (j) => ({ status: j.status, arrive_by: ms(j.arrive_by), booked_at: ms(j.booked_at) });
 
-async function latestQuote(jobId) {
-  return db.one("select * from quotes where job_id = $1 and status <> 'withdrawn' order by created_at desc limit 1", [jobId]);
-}
-const quoteView = (q) => q && { id: q.id, items: q.items, total: num(q.total), note: q.note, status: q.status, sent_at: ms(q.created_at) };
 
 async function customerView(jobId) {
   const C = R.C();
@@ -48,28 +51,24 @@ async function customerView(jobId) {
     from offers o join tradies t on t.id = o.tradie_id where o.job_id = $1 order by o.eta_min, o.created_at`, [jobId]);
   const card = (o) => Object.assign(tradieCard({ ...o, id: o.tid }), {
     offer_id: o.id, eta_min: o.eta_min, call_out: num(o.call_out), total: R.total(o.call_out),
-    tier: (R.tierFor(o.eta_min) || {}).label, received_at: ms(o.created_at),
+    tier: tierLabel(o, job), received_at: ms(o.created_at),
   });
   const open = offers.filter((o) => o.status === "sent").slice(0, C.rules.maxOffers).map(card);
   const chosen = offers.find((o) => o.id === job.offer_id && o.status === "chosen");
-  // The booked tradie's mobile, only while the job is live, so the customer can call them.
-  const phone = chosen && ACTIVE.includes(job.status)
-    ? (await db.one("select u.phone from tradies t join users u on u.id = t.user_id where t.id = $1", [chosen.tradie_id]) || {}).phone : null;
   const back = job.status === "offers" && job.handed_back_by.length
     ? offers.filter((o) => o.status === "handed_back").sort((a, b) => ms(b.updated_at) - ms(a.updated_at))[0] : null;
   const events = await db.q("select kind, created_at from job_events where job_id = $1 order by id", [jobId]);
-  const paid = await db.one(`select coalesce(sum(amount_captured - amount_refunded) filter (where kind = 'call_out'), 0) as call_out,
-    coalesce(sum(amount_captured - amount_refunded) filter (where kind = 'quote'), 0) as quote from payments where job_id = $1`, [jobId]);
+  const paid = await db.one(`select coalesce(sum(amount_captured - amount_refunded) filter (where kind = 'call_out'), 0) as call_out from payments where job_id = $1`, [jobId]);
   return {
     id: job.id, status: job.status, trade: job.trade, issue: job.issue, description: job.description, when: job.when_wanted,
     address: job.address, postcode: job.postcode, access: job.access, name: job.customer_name,
     created_at: ms(job.created_at), offers_open_at: ms(job.offers_open_at),
-    offers: open, tradie: chosen ? Object.assign(card(chosen), { phone }) : null, handed_back: back ? card(back) : null,
+    offers: open, tradie: chosen ? card(chosen) : null, handed_back: back ? card(back) : null,
     call_out: num(job.call_out), booking_fee: num(job.booking_fee), arrive_by: ms(job.arrive_by), booked_at: ms(job.booked_at),
     arrived_at: ms(job.arrived_at), completed_at: ms(job.completed_at), no_access_at: ms(job.no_access_at),
     cancel: R.cancelTerms(cancelShape(job), Date.now()), cancel_fee: num(job.cancel_fee), cancel_reason: job.cancel_reason,
-    quote: quoteView(await latestQuote(jobId)),
-    paid: { call_out: num(paid.call_out), quote: num(paid.quote) },
+    paid: { call_out: num(paid.call_out) },
+    window: job.window_start ? { start: ms(job.window_start), end: ms(job.window_end) } : null,
     rating: job.rating, problem: job.problem,
     at: job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : null,  // the job's own pin
     tracking: await trackingView(job),
@@ -98,21 +97,21 @@ async function trackingView(job) {
   };
 }
 
-// What a tradie sees about a job. Full address and the customer's number only once they're booked.
+// What a tradie sees about a job. Full address only once they're booked; never the customer's number.
 async function tradieJobView(job, tradieId) {
   const booked = job.tradie_id === tradieId;
-  const q = booked ? await latestQuote(job.id) : null;
-  const split = job.call_out ? R.split(job.call_out, "call_out") : null;
+  const split = job.call_out ? R.split(job.call_out, job.platform_pct) : null;
   return {
     id: job.id, status: job.status, trade: job.trade, issue: job.issue, description: job.description, when: job.when_wanted,
     suburb: suburb(job.address, job.postcode), postcode: job.postcode,
     address: booked ? job.address : null, access: booked ? job.access : null,
     // Where to drive to, on the same terms as the address: only once this tradie has the job.
     at: booked && job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : null,
-    customer_name: job.customer_name, customer_phone: booked && ACTIVE.includes(job.status) ? job.customer_phone : null,
+    customer_name: job.customer_name, // Never the customer's number: calls and texts go through our relay (api/_lib/relay.js).
     call_out: num(job.call_out), eta_min: job.eta_min, arrive_by: ms(job.arrive_by), booked_at: ms(job.booked_at),
     arrived_at: ms(job.arrived_at), no_access_at: ms(job.no_access_at), late: job.late,
-    you_get: split ? split.amount : null, quote: quoteView(q), customer_rating: job.customer_rating,
+    you_get: split ? split.amount : null, customer_rating: job.customer_rating,
+    window: job.window_start ? { start: ms(job.window_start), end: ms(job.window_end) } : null,
   };
 }
 

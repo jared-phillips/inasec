@@ -21,19 +21,30 @@ function load() {
 const C = () => load().TT_CONFIG;
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const cents = (n) => Math.round(Number(n) * 100);
-const tierFor = (eta) => load().TT_tierFor(eta);
+const tierFor = (eta, card) => load().TT_tierFor(eta, card);
+const laterTier = (card) => load().TT_laterTier(card);
 const total = (callOut) => load().TT_total(Number(callOut));
 const cancelTerms = (job, now) => load().TT_cancelTerms(job, now);
-const share = (kind) => (kind === "quote" ? (C().fees.quoteShare ?? C().fees.platformShare) : C().fees.platformShare);
-// What WizzRepairs keeps and what the tradie receives from a gross amount (call-out or quote).
-function split(gross, kind) {
-  const fee = round2(Number(gross) * share(kind));
+// What WizzRepairs keeps and what the tradie receives from a call-out. `pct` comes from the tradie's fee card
+// (copied onto the offer and the job when it was made); anything else falls back to the default share.
+function split(gross, pct) {
+  const n = pct === null || pct === undefined || pct === "" ? NaN : Number(pct);   // numeric columns arrive as strings
+  const share = Number.isFinite(n) ? n : Number(C().fees.platformShare);
+  const fee = round2(Number(gross) * share);
   return { gross: round2(gross), platform_fee: fee, amount: round2(Number(gross) - fee) };
 }
 
 // Is this side ("customer" or "tradie") open for real? The flags live in assets/js/config.js.
 // WR_FORCE_LIVE=1 opens both: used by the tests, and on a Preview deployment you are testing.
 function sideLive(side) { return process.env.WR_FORCE_LIVE === "1" || !!C()[side + "Live"]; }
+
+// Minutes from now until closing time today (Sydney). Infinity when hours are being ignored (tests, previews).
+function minutesToClose(now = Date.now()) {
+  if (process.env.WR_IGNORE_HOURS === "1") return Infinity;
+  const parts = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(now));
+  const h = Number(parts.find((p) => p.type === "hour").value), m = Number(parts.find((p) => p.type === "minute").value);
+  return C().hours.close * 60 - (h * 60 + m);
+}
 
 // Sydney local hour, for service hours.
 function sydneyHour(now = Date.now()) {
@@ -45,4 +56,4 @@ function isOpen(now = Date.now()) {
   return h >= open && h < close;
 }
 
-module.exports = { C, load, round2, cents, tierFor, total, cancelTerms, split, isOpen, sydneyHour, sideLive };
+module.exports = { C, load, round2, cents, tierFor, laterTier, total, cancelTerms, split, isOpen, sydneyHour, minutesToClose, sideLive };
