@@ -71,7 +71,11 @@
     }
     function pick(i) {
       var x = items[i]; if (!x) return;
-      input.value = x.label; close(); last = x.label;
+      // OpenStreetMap often knows the street but not every house on it. Keep the number (and unit) they typed.
+      var typed = (input.value.match(/^\s*((?:\d+[a-z]?\s*\/\s*)?\d+[a-z]?)\s+\S/i) || [])[1];
+      var lbl = !x.hasNumber && typed && !/^\d/.test(x.label) ? typed.replace(/\s+/g, "") + " " + x.label : x.label;
+      x = Object.assign({}, x, { label: lbl });
+      input.value = lbl; close(); last = lbl;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new CustomEvent("address:pick", { bubbles: true, detail: x }));
       remember(x.label);

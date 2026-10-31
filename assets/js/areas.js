@@ -43,7 +43,8 @@
         map.addSource("zone", { type: "geojson", data: { type: "FeatureCollection", features: areas.map(function (a) { return disc(a, 1.25); }) } });
         map.addLayer({ id: "zone-fill", type: "fill", source: "zone", paint: { "fill-color": "#174bff", "fill-opacity": 0.18 } });
         map.addLayer({ id: "zone-line", type: "line", source: "zone", paint: { "line-color": "#174bff", "line-opacity": 0.35, "line-width": 1 } });
-        areas.forEach(function (a) {
+        // On a phone the suburbs are too close together to label legibly; the list above names them.
+        if (box.clientWidth >= 560) areas.forEach(function (a) {
           var el = document.createElement("div"); el.className = "area-label"; el.textContent = a.name.split(",")[0];
           new gl.Marker({ element: el }).setLngLat([a.lng, a.lat]).addTo(map);
         });
