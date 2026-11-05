@@ -124,6 +124,22 @@
       <button class="switch" id="online" aria-pressed="false">
         <span><b id="on-h">You're offline</b><small id="on-s">Go online to get jobs nearby</small></span><span class="knob"></span>
       </button>
+      <!--
+        The shift, and the two dials on how much we're allowed to interrupt. A shift ends by itself, so
+        the end time is shown rather than left to be discovered; snooze is the pressure valve that stops
+        someone switching off for the day; overnight and ringing are opt-in, because 2am work and a
+        ringing phone should be chosen rather than handed out.
+      -->
+      <div id="shift" hidden>
+        <p class="muted" id="shift-until" style="margin:.5rem 0 .25rem"></p>
+        <button class="btn btn-secondary btn-sm" id="snooze">Quiet for 30 min</button>
+        <button class="switch" id="overnight" aria-pressed="false" style="margin-top:.5rem">
+          <span><b>Overnight jobs</b><small>Stay on through to 7am. Fewest tradies on, best rates.</small></span><span class="knob"></span>
+        </button>
+        <button class="switch" id="ring-urgent" aria-pressed="false" style="margin-top:.5rem">
+          <span><b>Ring me for emergencies</b><small>A call if an urgent job goes unanswered. Save our number as a contact and turn on Emergency Bypass so it gets through Do Not Disturb.</small></span><span class="knob"></span>
+        </button>
+      </div>
       <button class="banner" id="payouts-nudge" data-payouts hidden style="border:0;text-align:left;cursor:pointer">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
         <span><b>Set up payouts</b>You're approved. Add your bank details and you can start taking jobs.</span>

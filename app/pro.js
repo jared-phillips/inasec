@@ -226,7 +226,7 @@
 
   function render(f) {
     var prev = st.feed; st.feed = f;
-    setOnlineUi(f.online);
+    setOnlineUi(f.online, f);
     // Newly booked: jump to the job
     if (f.job && (!prev || !prev.job || prev.job.id !== f.job.id) && f.job.status === "booked" && cur() !== "job") { toast((f.job.customer_name || "The customer") + " chose you", "Arrive by " + time(f.job.arrive_by) + "."); openJob(); }
     if (cur() === "job" && f.job) drawJob(f.job);
@@ -267,12 +267,49 @@
     }
   }
 
-  function setOnlineUi(on) {
+  function clockOf(ms) {
+    try { return new Date(ms).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase(); }
+    catch (e) { return ""; }
+  }
+  function setOnlineUi(on, f) {
     $("#online").setAttribute("aria-pressed", !!on);
     $("#on-h").textContent = on ? "You're online" : "You're offline";
     var t = st.me && st.me.tradie;
     $("#on-s").textContent = on ? (t ? t.trades.map(function (x) { return trade(x).label; }).join(", ") + " jobs in your area" : "") : "Go online to get jobs nearby";
+
+    // A shift ends on its own, so say when rather than letting them find out.
+    var sh = $("#shift");
+    if (sh) {
+      sh.hidden = !on;
+      var until = f && f.online_until ? clockOf(f.online_until) : "";
+      var snoozed = f && f.snoozed_until;
+      $("#shift-until").textContent = snoozed
+        ? "Quiet until " + clockOf(f.snoozed_until) + ". Still on shift."
+        : (until ? "On shift until " + until + ". You'll need to switch back on after that." : "");
+      $("#snooze").hidden = !!snoozed;
+      $("#overnight").setAttribute("aria-pressed", !!(f && f.overnight));
+      $("#ring-urgent").setAttribute("aria-pressed", !!(f && f.ring_for_urgent));
+    }
   }
+  $("#snooze").addEventListener("click", function () {
+    L.http("POST", "tradie/snooze", {}).then(function (f) {
+      render(f);
+      toast("Quiet for 30 minutes", "You're still on shift. We'll start sending jobs again after that.");
+    }).catch(oops);
+  });
+  $("#overnight").addEventListener("click", function () {
+    var want = this.getAttribute("aria-pressed") !== "true";
+    L.http("POST", "tradie/online", { online: true, overnight: want }).then(function (f) {
+      render(f);
+      toast(want ? "You're on overnight" : "Overnight off", want ? "On shift through to 7am." : "Your shift ends at the usual time.");
+    }).catch(oops);
+  });
+  $("#ring-urgent").addEventListener("click", function () {
+    var want = this.getAttribute("aria-pressed") !== "true";
+    L.http("PATCH", "tradie/me", { ring_for_urgent: want }).then(function () { return poll(); }).then(function () {
+      toast(want ? "We'll ring you" : "We won't ring you", want ? "Only for urgent jobs nobody has answered." : "Pushes and texts only.");
+    }).catch(oops);
+  });
   $("#online").addEventListener("click", function () {
     var on = this.getAttribute("aria-pressed") !== "true";
     L.http("POST", "tradie/online", { online: on }).then(function (f) {
@@ -284,7 +321,9 @@
         loc.perm = p;
         if (p !== "granted") toast("Turn on location", "Tap \u201cOn my way\u201d on your first job and we'll ask. It's how the customer sees you coming.");
       });
-      toast(on ? "You're online" : "You're offline", on ? "Keep your phone handy." : "You won't get new jobs.");
+      toast(on ? "You're online" : "You're offline",
+        on ? (f.online_until ? "On shift until " + clockOf(f.online_until) + ". Keep your phone handy." : "Keep your phone handy.")
+           : "You won't get new jobs until you switch back on.");
     }).catch(oops);
   });
 
