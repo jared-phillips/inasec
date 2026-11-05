@@ -48,6 +48,9 @@ function profileFields(b) {
   if (b.postcodes !== undefined) out.postcodes = [].concat(b.postcodes).map(String).filter((p) => C.zonePostcodes.includes(p));
   if (b.base_postcode !== undefined) out.base_postcode = /^\d{4}$/.test(String(b.base_postcode)) ? String(b.base_postcode) : null;
   if (b.work_days !== undefined) out.work_days = [].concat(b.work_days).filter((d) => DAYS.includes(d));
+  // Opting in to being rung about emergencies. Their choice, so the most intrusive channel is a
+  // privilege the keen ones take rather than something done to everyone.
+  if (b.ring_for_urgent !== undefined) out.ring_for_urgent = !!b.ring_for_urgent;
   ["licence_expiry", "insurance_expiry", "wc_expiry"].forEach((k) => { if (b[k] !== undefined) out[k] = parseDate(b[k]); });
   // docs_ref is never taken from the browser: the server makes each person's document folder (api/upload-url.js).
   if (b.docs_received !== undefined) out.docs_received = [].concat(b.docs_received).filter((k) => ["id", "licence", "insurance"].includes(k));
@@ -275,7 +278,11 @@ async function feed(user) {
   const view = async (j) => Object.assign(await J.tradieJobView(j, t.id), { expires_at: J.ms(j.expires_at),
     prices: F.priceList(await F.cardFor(t.id, j.trade)), closes_in_min: Number.isFinite(R.minutesToClose()) ? R.minutesToClose() : null });
   return {
-    online: t.online, status: t.status,
+    online: t.online && (!t.online_until || new Date(t.online_until) > new Date()),
+    online_until: J.ms(t.online_until), overnight: !!t.overnight,
+    snoozed_until: t.snooze_until && new Date(t.snooze_until) > new Date() ? J.ms(t.snooze_until) : null,
+    ring_for_urgent: !!t.ring_for_urgent,
+    status: t.status,
     job: active ? await J.tradieJobView(active, t.id) : null,
     offers: await Promise.all(offersOpen.filter((j) => j.status === "offers").map(view)),
     sent: sent.map((o) => ({ job_id: o.job_id, issue: o.issue, suburb: J.suburb(o.address, o.postcode), eta_min: o.eta_min,
@@ -657,4 +664,5 @@ async function history(user) {
 }
 
 module.exports = { recordRepair, apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
-  setStatus, track, stopTracking, noAccess, noAccessPhotoUrl, handBack, rateCustomer, messages, sendMessage, call, earnings, history, saveDraft };
+  setStatus, track, stopTracking, noAccess, noAccessPhotoUrl, handBack, rateCustomer, messages, sendMessage, call, earnings, history, saveDraft,
+  snooze, offline, expiredPapers };

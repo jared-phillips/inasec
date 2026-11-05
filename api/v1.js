@@ -92,7 +92,15 @@ const routes = [
   ["POST", "tradie/apply", async (req, b) => tradie.apply(await currentUser(req), b)],
   ["PUT", "tradie/draft", async (req, b) => tradie.saveDraft(await currentUser(req), b)],
   ["PATCH", "tradie/me", async (req, b) => tradie.update(await currentUser(req), b)],
-  ["POST", "tradie/online", async (req, b) => tradie.setOnline(await currentUser(req), !!b.online)],
+  // Absolute, never a flip: a double tap or a retried request can't leave a tradie in the wrong state.
+  ["POST", "tradie/online", async (req, b) => tradie.setOnline(await currentUser(req), !!b.online, { overnight: !!b.overnight })],
+  ["POST", "tradie/snooze", async (req, b) => tradie.snooze(await currentUser(req), b.minutes)],
+  /*
+    Signing out takes them off shift. Sessions are tokens we don't hold, so there is nothing to revoke
+    here -- but leaving someone online after they signed out is the one state that would have them
+    getting job texts for a shift they think they ended.
+  */
+  ["POST", "tradie/signout", async (req) => { const u = await currentUser(req); const t = await tradie.me(u); if (t.tradie) await tradie.offline(t.tradie.id, "signout"); return { ok: true }; }],
   ["GET", "tradie/feed", async (req) => tradie.feed(await currentUser(req))],
   ["POST", `tradie/offers/${JOB}`, async (req, b, m) => tradie.sendOffer(await currentUser(req), m[1], b)],
   ["POST", `tradie/offers/${JOB}/pass`, async (req, b, m) => tradie.pass(await currentUser(req), m[1])],
@@ -118,6 +126,11 @@ const routes = [
   ["POST", "voice/bridge", async (req) => relay.bridge(req)],
   ["GET", "voice/bridge", async (req) => relay.bridge(req)],
   ["POST", "voice/inbound", async (req, b) => relay.voiceInbound(req, b)],
+  // Ringing a tradie about an emergency: the keypad carries the bands, so a call is a real accept.
+  ["POST", "voice/offer", async (req, b) => relay.voiceOffer(req, b)],
+  ["GET", "voice/offer", async (req, b) => relay.voiceOffer(req, b)],
+  ["POST", "voice/offer-key", async (req, b) => relay.voiceOfferKey(req, b)],
+  ["GET", "voice/offer-key", async (req, b) => relay.voiceOfferKey(req, b)],
 
   // ops sheet
   ["GET", "ops/export", async (req) => { opsOnly(req); const t = await ops.tick(); return Object.assign(await ops.exportSince(qs(req).get("since")), { tick: t }); }],

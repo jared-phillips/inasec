@@ -114,6 +114,10 @@ async function inbound(req, b) {
     if (t) { await event(db, null, "weather_sms_off", "tradie", null, { tradie_id: t.id }); return { ok: true, stopped: true }; }
   }
 
+  // A digit, or ON/OFF/SNOOZE, is a tradie working their shift by text rather than a message for a customer.
+  const cmd = await tradieCommand(phone, body);
+  if (cmd) return cmd;
+
   const job = await jobForPhone(phone);
   if (!job || !contactOpen(job)) {
     // Once a day at most, so a closed loop of auto-replies can't run up a bill.
@@ -126,6 +130,135 @@ async function inbound(req, b) {
   }
   await deliver(job, job.side, body, "sms");
   return { ok: true, matched: true, job_id: job.id };
+}
+
+// ---------------------------------------------------------------- answering an offer without the app
+/*
+  A tradie working their shift by text.
+
+  Accepting has to work with the app closed, because the whole dispatch design rests on the phone never
+  being the thing that has to stay awake. A digit takes the job at that band -- the band is the accept,
+  since it carries both the commitment and the price -- and ON, OFF and SNOOZE run the shift itself, for
+  the tradie in a roof cavity with no data who still has a bar of signal.
+
+  Returns null when the text isn't one of these, so an ordinary message still reaches the customer.
+*/
+const BAND_KEYS = ["fast", "hour", "hrs3", "later"];
+
+async function tradieCommand(phone, body) {
+  const word = String(body).trim().toLowerCase().replace(/[.!]+$/, "");
+  const digit = /^[1-9]$/.test(word) ? Number(word) : null;
+  if (!digit && !["on", "off", "snooze"].includes(word)) return null;
+
+  const t = await db.one("select t.*, u.id as uid from tradies t join users u on u.id = t.user_id where u.phone = $1", [phone]);
+  if (!t) return null;
+  const tradie = require("./tradie");
+  const reply = async (text) => { try { await sms.send(phone, "WizzRepairs: " + text); } catch (e) { console.error("cmd reply", e.message); } };
+
+  if (word === "on" || word === "off") {
+    try {
+      await tradie.setOnline({ id: t.uid }, word === "on");
+      const now = await db.one("select online, online_until from tradies where id = $1", [t.id]);
+      await reply(word === "on"
+        ? `you're online until ${localTime(now.online_until, t.timezone)}. Jobs will come through to this number.`
+        : "you're offline. No more job texts until you go back on.");
+    } catch (e) {
+      await reply(e.body && e.body.message ? e.body.message : "we couldn't change that. Open the app and try there.");
+    }
+    return { ok: true, command: word };
+  }
+
+  if (word === "snooze") {
+    await tradie.snooze({ id: t.uid }, R.C().rules.snoozeMin);
+    await reply(`quiet for ${R.C().rules.snoozeMin} minutes. You're still on shift. Reply ON to come back sooner.`);
+    return { ok: true, command: "snooze" };
+  }
+
+  // A digit answers the offer they were sent most recently and that is still open.
+  const d = await db.one(`select d.*, j.issue, j.address, j.postcode from dispatches d join jobs j on j.id = d.job_id
+    where d.tradie_id = $1 and d.response is null and d.expires_at > now() and j.status = 'offers'
+    order by d.notified_at desc limit 1`, [t.id]);
+  if (!d) { await reply("there's no job waiting on your answer right now."); return { ok: true, command: "stale" }; }
+
+  if (digit === 9) {
+    await tradie.pass({ id: t.uid }, d.job_id);
+    await reply("passed. We've offered it to someone else.");
+    return { ok: true, command: "pass", job_id: d.job_id };
+  }
+  const tier = BAND_KEYS[digit - 1];
+  if (!tier) { await reply(`reply 1 to ${BAND_KEYS.length} for how soon you can be there, or 9 to pass.`); return { ok: true, command: "unknown" }; }
+  try {
+    const out = await tradie.sendOffer({ id: t.uid }, d.job_id, { tier });
+    const o = out.offer || {};
+    await reply(`offer sent: ${o.band || tier}, you get $${o.you_get != null ? o.you_get : "-"}. We'll text you if the customer picks you.`);
+    return { ok: true, command: "offer", job_id: d.job_id, tier };
+  } catch (e) {
+    await reply(e.body && e.body.message ? e.body.message : "that didn't go through. Open the app and try there.");
+    return { ok: true, command: "offer_failed", job_id: d.job_id };
+  }
+}
+
+function localTime(at, tz) {
+  if (!at) return "later today";
+  try {
+    return new Intl.DateTimeFormat("en-AU", { timeZone: tz || "Australia/Sydney", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(at)).replace(/\s/g, "").toLowerCase();
+  } catch { return "later today"; }
+}
+
+/*
+  Ring a tradie about an emergency nobody has answered.
+
+  A call is the only thing available to a web app that behaves like a native alert: saved as a contact
+  with Emergency Bypass on, it rings through Do Not Disturb at two in the morning, which no web push
+  can do. It only ever goes to a tradie who asked to be rung.
+*/
+async function ringOffer(tradie, job) {
+  if (!voiceConfigured() && !dialer) return false;
+  const url = `${appUrl()}/api/v1/voice/offer?job=${encodeURIComponent(job.id)}&tradie=${encodeURIComponent(tradie.id)}&key=${hookKey()}`;
+  return (dialer ? await dialer(tradie.phone, url) : await twilioCall(tradie.phone, url)) || true;
+}
+
+const gather = (action, say, fallback) => twiml(
+  `<Gather numDigits="1" timeout="10" action="${xmlEsc(action)}" method="POST"><Say voice="alice" language="en-AU">${xmlEsc(say)}</Say></Gather>` +
+  `<Say voice="alice" language="en-AU">${xmlEsc(fallback)}</Say><Hangup/>`);
+
+// They answered: read out the job and the bands, and take one key. Four bands and a pass fit a keypad
+// exactly, which is the thing that makes a phone call a real accept and not a cut-down one.
+async function voiceOffer(req, b) {
+  inboundAllowed(req);
+  const p = new URL(req.url, "http://x").searchParams;
+  const jobId = p.get("job") || "", tradieId = p.get("tradie") || "";
+  const J = require("./jobs"), F = require("./fees");
+  const job = await db.one("select * from jobs where id = $1", [jobId]);
+  if (!job || job.status !== "offers") return sorry("That job has already gone. Thanks anyway.");
+  const prices = F.priceList(await F.cardFor(tradieId, job.trade));
+  const bands = prices.map((x, i) => `Press ${i + 1} for ${x.band}, at ${Math.round(x.price)} dollars`).join(". ");
+  const say = `WizzRepairs. ${job.issue}, in ${J.suburb(job.address, job.postcode)}. ${bands}. Press 9 to pass.`;
+  const action = `${appUrl()}/api/v1/voice/offer-key?job=${encodeURIComponent(jobId)}&tradie=${encodeURIComponent(tradieId)}&key=${hookKey()}`;
+  return gather(action, say, "We didn't catch that, so we've left the job in your app.");
+}
+
+async function voiceOfferKey(req, b) {
+  inboundAllowed(req);
+  const p = new URL(req.url, "http://x").searchParams;
+  const jobId = p.get("job") || "", tradieId = p.get("tradie") || "";
+  const digit = String((b && (b.Digits || b.digits)) || "").trim();
+  const t = await db.one("select t.id, u.id as uid from tradies t join users u on u.id = t.user_id where t.id = $1", [tradieId]);
+  if (!t) return sorry("We couldn't match your account. Sorry about that.");
+  const tradie = require("./tradie");
+  if (digit === "9") {
+    try { await tradie.pass({ id: t.uid }, jobId); } catch (_) {}
+    return sorry("No problem. We'll offer it to someone else.");
+  }
+  const tier = BAND_KEYS[Number(digit) - 1];
+  if (!tier) return sorry("We didn't catch that, so we've left the job in your app.");
+  try {
+    const out = await tradie.sendOffer({ id: t.uid }, jobId, { tier });
+    const o = out.offer || {};
+    return sorry(`Thanks. Your offer is in for ${o.band || tier}. We'll text you if the customer picks you.`);
+  } catch (e) {
+    return sorry("That didn't go through. The job is still in your app.");
+  }
 }
 
 // ---------------------------------------------------------------- calls
@@ -205,4 +338,5 @@ async function attemptsSince(jobId, since) {
   return r.n;
 }
 
-module.exports = { list, deliver, inbound, call, bridge, voiceInbound, contactOpen, attemptsSince, voiceConfigured, setDialer, e164 };
+module.exports = { list, deliver, inbound, call, bridge, voiceInbound, contactOpen, attemptsSince, voiceConfigured, setDialer, e164,
+  tradieCommand, ringOffer, voiceOffer, voiceOfferKey, BAND_KEYS };
