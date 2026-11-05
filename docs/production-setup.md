@@ -185,7 +185,7 @@ Ops gets an email (to ops@) for: new applications, documents uploaded, a job wit
 ## 31 October 2026 additions (fix list)
 
 ### Fee cards
-Each tradie's call-out prices (arrive in 30 min / within 1 hour / later today) and WizzRepairs' share live in the
+Each tradie's call-out prices (one per arrival band: under 30 min / 30 min to 1 hr / 1 to 3 hrs / later today) and WizzRepairs' share live in the
 `fee_cards` table, managed from the Ops sheet's **Fee cards** tab (paste the new `ops/apps-script/Code.gs`, then run
 **1. Set up or repair the sheet** to create the tab). Blank `tradie_id` = everyone, blank `trade` = every repair type,
 most specific card wins, no card = the defaults in `config.js`. The price and share are copied onto each offer, so a

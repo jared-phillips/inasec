@@ -27,14 +27,17 @@ window.TT_CONFIG = {
     { pc: "2036", name: "Matraville, Malabar", lat: -33.9620, lng: 151.2330 }
   ],
 
-  // Call-out is tiered by how fast the tradie can arrive. Faster costs more because they drop other work.
-  // The tradie picks their arrival time when they send an offer; the tier sets the price.
+  // Call-out is tiered by how soon the tradie can be there. Faster costs more because they drop other work.
+  // The tradie picks an arrival BAND when they send an offer (not a minute figure). The band sets the price AND
+  // the promise: they are held to the END of the band, and rules.lateGraceMin is measured from there. The last
+  // band means any time later today, so its end is closing time.
   // These are the DEFAULT fee card. Each tradie (and each repair type) can have its own card, set by ops in the
   // Ops sheet's "Fee cards" tab (table fee_cards). The server always prices an offer from the tradie's card.
   callOutTiers: [
-    { key: "fast",  maxMin: 30,  price: 190, label: "Under 30 min" },
-    { key: "hour",  maxMin: 60,  price: 150, label: "Under 1 hour" },
-    { key: "later", maxMin: 600, price: 120, label: "Later today" }   // any time later, as long as it's before closing
+    { key: "fast",  fromMin: 0,   maxMin: 30,  price: 190, label: "Under 30 min",   band: "Under 30 min" },
+    { key: "hour",  fromMin: 30,  maxMin: 60,  price: 150, label: "30 min to 1 hr", band: "30 min - 1 hr" },
+    { key: "hrs3",  fromMin: 60,  maxMin: 180, price: 135, label: "1 to 3 hours",   band: "1 - 3 hrs" },
+    { key: "later", fromMin: 180, maxMin: 600, price: 120, label: "Later today",    band: "3+ hrs, today" }
   ],
   fees: {
     booking: 6.99,           // paid by the customer, kept by WizzRepairs
@@ -59,11 +62,21 @@ window.TT_CONFIG = {
   // Live location, while a tradie is driving to a job and not a minute longer.
   tracking: {
     pingSeconds: 20,         // send a fix at most this often, so one job is a few hundred rows of traffic, not thousands
+    // Adaptive: the server answers every fix with how long to wait before the next one, from how far out they are.
+    // Ten km away nobody is watching the van move; at the end of the street they are. This is the main cost lever:
+    // every fix is one function call and one row write, so slowing the boring part of the drive is free accuracy.
+    pingFarSeconds: 45,      // further out than farMetres
+    farMetres: 4000,
+    pingNearSeconds: 12,     // inside closeByMetres, where the customer is actually watching
     minMoveMetres: 60,       // ...and don't send one at all until they've actually moved this far
     staleSeconds: 150,       // after this with no fix the customer's map stops pretending and shows the time instead
     closeByMetres: 500,      // inside this the job moves itself to "close by" (a status, so it costs nothing to get wrong)
     arrivedMetres: 120,      // inside this we OFFER the arrive button. Arriving takes the customer's card, so a person presses it
     maxAccuracyMetres: 2000, // a fix vaguer than this is a wifi guess, not a location: ignore it
+    // A web app stops sending the moment it's backgrounded, so gaps are normal, not exceptional. After this long
+    // with no fix during a drive we nudge the tradie to bring the app back up, at most gapNudges times per job.
+    gapMinutes: 3,
+    gapNudges: 2,
     roadFactor: 1.35,        // straight line -> road distance, Sydney streets
     urbanKph: 32,            // assumed average speed for the estimate
     // Free basemap: no API key, no request cap, commercial use allowed, OpenStreetMap data.
@@ -100,6 +113,16 @@ window.TT_CONFIG = {
     tradieGets: 35,
     noAccessWaitMin: 15
   },
+
+  // Couldn't get in. The customer paid a call-out and got nothing fixed, which is the worst note to end on, so
+  // the return visit comes with a credit. It is taken out of WizzRepairs' share and never the tradie's, and the
+  // server caps it at our share of that booking, so a discounted job can never pay the tradie more than we
+  // collect. Set credit to 0 to switch the whole thing off.
+  reattempt: { credit: 40, days: 7 },
+
+  // Demand clearly ahead of supply. Says so on the request screen instead of letting someone find out by
+  // waiting 20 minutes. Measured on jobs waiting for offers per tradie who is online and able to take work.
+  surge: { jobsPerTradie: 1.5, minJobs: 3 },
 
   // Onboarding call booking. Paste your sales rep's Calendly event link (e.g. https://calendly.com/name/wizzrepairs-onboarding).
   // In Calendly, add two invitee questions in this order: "Business name" (a1) and "Mobile" (a2) so they prefill.
@@ -180,13 +203,25 @@ window.TT_send = function (url, payload) {
     .then(function (j) { if (j && j.ok === false) throw new Error(j.why || j.error || "it was rejected"); return j; });
 };
 
-// Which call-out tier an arrival time falls in, priced from a fee card ({ fast, hour, later } in dollars).
+// One arrival band by its key, priced from a fee card. The tradie app sends a key, never a minute figure.
+// Returns { key, fromMin, maxMin, price, label, band } or null for a key we don't have.
+window.TT_tierByKey = function (key, card) {
+  var t = window.TT_CONFIG.callOutTiers;
+  for (var i = 0; i < t.length; i++) if (t[i].key === key) {
+    var price = card && card[t[i].key] != null ? Number(card[t[i].key]) : t[i].price;
+    return { key: t[i].key, fromMin: t[i].fromMin || 0, maxMin: t[i].maxMin, price: price, label: t[i].label, band: t[i].band };
+  }
+  return null;
+};
+
+// Which call-out tier an arrival time falls in, priced from a fee card ({ fast, hour, hrs3, later } in dollars).
+// Kept for scheduled windows and for anything still sending a minute figure.
 // No card = the default prices above. Returns { key, maxMin, price, label } or null (too far: offer not allowed).
 window.TT_tierFor = function (etaMin, card) {
   var t = window.TT_CONFIG.callOutTiers;
   for (var i = 0; i < t.length; i++) if (etaMin <= t[i].maxMin) {
     var price = card && card[t[i].key] != null ? Number(card[t[i].key]) : t[i].price;
-    return { key: t[i].key, maxMin: t[i].maxMin, price: price, label: t[i].label };
+    return { key: t[i].key, fromMin: t[i].fromMin || 0, maxMin: t[i].maxMin, price: price, label: t[i].label, band: t[i].band };
   }
   return null;
 };

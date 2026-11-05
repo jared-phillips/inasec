@@ -4,14 +4,14 @@
 
   Customer:  POST /jobs, GET /jobs/current, GET /jobs/:id, POST /jobs/:id/book, POST /jobs/:id/booked,
              POST /jobs/:id/cancel, POST /jobs/:id/confirm, POST /jobs/:id/problem
-  Tradie:    GET /tradie/me, POST /tradie/apply, PUT /tradie/draft (part-finished application), PATCH /tradie/me, POST /tradie/online, GET /tradie/feed,
+  Tradie:    POST /tradie/jobs/:id/repair (what was agreed for the repair; a record, never a charge), GET /tradie/me, POST /tradie/apply, PUT /tradie/draft (part-finished application), PATCH /tradie/me, POST /tradie/online, GET /tradie/feed,
              POST /tradie/offers/:jobId, POST /tradie/offers/:jobId/pass, POST /tradie/offers/:jobId/withdraw,
              POST /tradie/jobs/:id/status, /track (live position while driving), /no-access, /hand-back, /rate-customer,
              GET /tradie/earnings, GET /tradie/history, POST /tradie/payouts/setup, GET /tradie/payouts/status, POST /tradie/payouts/dashboard
   Sign in:   POST /auth/start { phone }, POST /auth/verify { phone, code } -> { token, user }
   Contact:   GET|POST /jobs/:id/messages, POST /jobs/:id/call, and the same under /tradie/jobs/:id (numbers never shared)
   Webhooks:  POST /sms/inbound, /voice/bridge, /voice/inbound   (?key=RELAY_WEBHOOK_KEY; from ClickSend or Twilio)
-  Anyone:    GET /public-config, POST /waitlist, POST /push/subscribe (signed in)
+  Anyone:    GET /public-config, POST /waitlist, POST /callbacks, POST /push/subscribe (signed in)
   Ops sheet: GET /ops/export?since=, POST /ops/tick, POST /ops/action   (Authorization: Bearer OPS_SHARED_SECRET)
 */
 const { send, readJson, fail, HttpError, timingSafeEqual } = require("./_lib/http");
@@ -44,6 +44,9 @@ const routes = [
     stripe_pk: process.env.STRIPE_PUBLISHABLE_KEY || null,
     sign_in: (process.env.AUTH_SECRET || "").length >= 32,
     vapid_public_key: process.env.VAPID_PUBLIC_KEY || null,
+    // Whether we're visibly short of tradies right now, so the app can say so before someone waits 20 minutes
+    // to find out. Never allowed to break this endpoint: no answer just means no banner.
+    surge: await customer.surgeNow().catch(() => false),
   })],
   ["GET", "health", async () => {
     const out = { db: "missing", tables: 0, sign_in: (process.env.AUTH_SECRET || "").length >= 32, sms: sms.configured(), payments: !!process.env.STRIPE_SECRET_KEY,
@@ -60,6 +63,7 @@ const routes = [
   ["POST", "auth/start", async (req, b) => startSignIn(req, b)],
   ["POST", "auth/verify", async (req, b) => verifySignIn(req, b)],
   ["POST", "waitlist", async (req, b) => customer.waitlist(b)],
+  ["POST", "callbacks", async (req, b) => customer.callback(b)],
   ["POST", "push/subscribe", async (req, b) => {
     const u = await currentUser(req);
     const s = b.subscription || {};
@@ -81,6 +85,7 @@ const routes = [
   ["POST", `jobs/${JOB}/call`, async (req, b, m) => customer.call(await currentUser(req), m[1])],
   ["POST", `jobs/${JOB}/confirm`, async (req, b, m) => customer.confirm(await currentUser(req), m[1], b)],
   ["POST", `jobs/${JOB}/problem`, async (req, b, m) => customer.problem(await currentUser(req), m[1], b)],
+  ["POST", `jobs/${JOB}/repair-dispute`, async (req, b, m) => customer.disputeRepair(await currentUser(req), m[1], b)],
 
   // tradie
   ["GET", "tradie/me", async (req) => tradie.me(await currentUser(req))],
@@ -94,6 +99,7 @@ const routes = [
   ["POST", `tradie/offers/${JOB}/withdraw`, async (req, b, m) => tradie.withdraw(await currentUser(req), m[1])],
   ["POST", `tradie/jobs/${JOB}/status`, async (req, b, m) => tradie.setStatus(await currentUser(req), m[1], b.status, b)],
   ["POST", `tradie/jobs/${JOB}/track`, async (req, b, m) => tradie.track(await currentUser(req), m[1], b)],
+  ["POST", `tradie/jobs/${JOB}/repair`, async (req, b, m) => tradie.recordRepair(await currentUser(req), m[1], b)],
   ["POST", `tradie/jobs/${JOB}/no-access`, async (req, b, m) => tradie.noAccess(await currentUser(req), m[1], b)],
   ["POST", `tradie/jobs/${JOB}/no-access/photo`, async (req, b, m) => tradie.noAccessPhotoUrl(await currentUser(req), m[1], b)],
   ["POST", `tradie/jobs/${JOB}/hand-back`, async (req, b, m) => tradie.handBack(await currentUser(req), m[1])],

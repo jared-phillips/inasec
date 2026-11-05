@@ -71,6 +71,7 @@ async function openApp(file, { api, S, phone, token, speed = 150 }) {
   await new Promise((r) => dom.window.addEventListener("load", r));
   const w = dom.window, d = w.document;
   const $ = (s) => d.querySelector(s);
+  const $$ = (s) => [...d.querySelectorAll(s)];
   const screen = () => { const s = [...d.querySelectorAll(".screen")].find((x) => !x.hidden); return s && s.getAttribute("data-screen"); };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function until(fn, what, ms = 6000) {
@@ -80,7 +81,7 @@ async function openApp(file, { api, S, phone, token, speed = 150 }) {
   }
   const click = (s) => { const el = typeof s === "string" ? $(s) : s; if (!el) throw new Error("No element " + s); el.click(); };
   const type = (s, v) => { const el = typeof s === "string" ? $(s) : s; el.value = v; el.dispatchEvent(new w.Event("input", { bubbles: true })); el.dispatchEvent(new w.Event("change", { bubbles: true })); };
-  return { dom, w, d, $, screen, until, click, type, sleep, errors, close: () => { w.__closed = true; w.close(); } };
+  return { dom, w, d, $, $$, screen, until, click, type, sleep, errors, close: () => { w.__closed = true; w.close(); } };
 }
 
 module.exports = { openApp };

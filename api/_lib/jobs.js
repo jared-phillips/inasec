@@ -32,7 +32,13 @@ function tradieCard(t) {
   };
 }
 
-// "Under 30 min", "Under 1 hour", "Later today" or "In your window", from the tier stored on the offer.
+// The short form of an arrival band, for the tradie's own screens ("1 - 3 hrs"). "" for an unknown key.
+function bandLabel(key) {
+  const t = R.C().callOutTiers.find((x) => x.key === key);
+  return t ? (t.band || t.label) : "";
+}
+
+// "Under 30 min", "30 min to 1 hr", "1 to 3 hours", "Later today" or "In your window", from the band on the offer.
 function tierLabel(o, job) {
   if (job && job.window_start) return "In your window";
   const t = R.C().callOutTiers.find((x) => x.key === o.tier) || R.tierFor(o.eta_min) || {};
@@ -51,7 +57,7 @@ async function customerView(jobId) {
     from offers o join tradies t on t.id = o.tradie_id where o.job_id = $1 order by o.eta_min, o.created_at`, [jobId]);
   const card = (o) => Object.assign(tradieCard({ ...o, id: o.tid }), {
     offer_id: o.id, eta_min: o.eta_min, call_out: num(o.call_out), total: R.total(o.call_out),
-    tier: tierLabel(o, job), received_at: ms(o.created_at),
+    tier: tierLabel(o, job), tier_key: o.tier || null, received_at: ms(o.created_at),
   });
   const open = offers.filter((o) => o.status === "sent").slice(0, C.rules.maxOffers).map(card);
   const chosen = offers.find((o) => o.id === job.offer_id && o.status === "chosen");
@@ -67,6 +73,16 @@ async function customerView(jobId) {
     call_out: num(job.call_out), booking_fee: num(job.booking_fee), arrive_by: ms(job.arrive_by), booked_at: ms(job.booked_at),
     arrived_at: ms(job.arrived_at), completed_at: ms(job.completed_at), no_access_at: ms(job.no_access_at),
     cancel: R.cancelTerms(cancelShape(job), Date.now()), cancel_fee: num(job.cancel_fee), cancel_reason: job.cancel_reason,
+    no_offers_cause: job.no_offers_cause || null,
+    late: !!job.late, late_told_at: ms(job.late_told_at),
+    // What the tradie recorded as agreed for the repair itself. A record, not a charge: WizzRepairs never
+    // takes this money. Shown to the customer so there is something to agree or dispute.
+    repair: job.repair_at ? { agreed: num(job.repair_agreed), note: job.repair_note || null, at: ms(job.repair_at),
+      disputed_at: ms(job.repair_disputed_at), dispute: job.repair_dispute || null } : null,
+    credit: num(job.credit) || 0, reattempt_of: job.reattempt_of || null,
+    // This job ended with nobody home, so there's a credit towards a return visit.
+    reattempt: job.reattempt_credit && !job.reattempt_used_on
+      ? { credit: num(job.reattempt_credit), days: R.C().reattempt.days } : null,
     paid: { call_out: num(paid.call_out) },
     window: job.window_start ? { start: ms(job.window_start), end: ms(job.window_end) } : null,
     rating: job.rating, problem: job.problem,
@@ -158,24 +174,128 @@ async function dispatchOpenJobsTo(tradie) {
   return n;
 }
 
+/*
+  Why a request found nobody. "No one is free" and "no one is online for that trade in your area" need
+  different next steps from the customer -- the first is worth trying again in ten minutes, the second is
+  worth booking for later -- so we record which it was rather than giving one vague message for both.
+*/
+async function noOffersCause(jobId) {
+  const d = await db.one("select count(*)::int as n from dispatches where job_id = $1", [jobId]);
+  return d.n ? "all_busy" : "none_online";
+}
+
+/*
+  Tradies who would have been sent this job but for something at our end rather than theirs. Today that is
+  almost always unfinished Stripe payouts: eligibleTradies() requires payouts_enabled, so an approved tradie
+  sitting online with half-finished onboarding is silently invisible, and the customer is told "no one is
+  online in your area" — which is our problem wearing their coat. Counted on every job that finds nobody, so
+  the Ops alert says which it was.
+*/
+async function blockedTradies(job, t = db) {
+  return t.q(`select t.id, t.business_name, t.first_name, u.phone
+    from tradies t join users u on u.id = t.user_id
+    where t.status = 'active' and t.online and not t.payouts_enabled
+      and $1 = any(t.trades) and (cardinality(t.postcodes) = 0 or $2 = any(t.postcodes))
+      and t.last_seen_at > now() - interval '3 hours'
+    limit 20`, [job.trade, job.postcode]);
+}
+
 // Close a request that's waiting on offers. Releases any unfinished card authorisation.
 async function closeRequest(job, status, reason) {
   const { stripe } = require("./pay");
+  const cause = status === "no_offers" ? await noOffersCause(job.id) : null;
+  if (cause) reason = cause === "all_busy"
+    ? "Every tradie nearby was already on a job"
+    : "No one was online for that trade in your area";
   const updated = await db.one(`update jobs set status = $2, cancelled_at = case when $2 = 'cancelled' then now() else cancelled_at end,
-    cancel_reason = $3, cancel_fee = case when $2 = 'cancelled' then 0 else cancel_fee end, cancelled_by = case when $2 = 'cancelled' then 'system' else cancelled_by end
-    where id = $1 and status = 'offers' returning *`, [job.id, status, reason]);
+    cancel_reason = $3, no_offers_cause = coalesce($4, no_offers_cause),
+    cancel_fee = case when $2 = 'cancelled' then 0 else cancel_fee end, cancelled_by = case when $2 = 'cancelled' then 'system' else cancelled_by end
+    where id = $1 and status = 'offers' returning *`, [job.id, status, reason, cause]);
   if (!updated) return null;
   const sent = await db.q("update offers set status = 'expired' where job_id = $1 and status = 'sent' returning tradie_id", [job.id]);
   for (const p of await db.q("select * from payments where job_id = $1 and status = 'pending'", [job.id])) {
     try { await stripe().paymentIntents.cancel(p.stripe_payment_intent); } catch (_) {}
     await db.q("update payments set status = 'cancelled' where id = $1", [p.id]);
   }
-  await event(db, job.id, status, "system", { reason }, { alert: status === "no_offers" });
+  // On a job that found nobody, say whether anyone was blocked at our end. One line in the Ops alert is the
+  // difference between "the market is thin" and "finish Stripe onboarding".
+  const blocked = cause ? await blockedTradies(job) : [];
+  await event(db, job.id, status, "system",
+    Object.assign({ reason, cause }, blocked.length ? { blocked_on_payouts: blocked.length, blocked_tradies: blocked.map((b) => b.id) } : {}),
+    { alert: status === "no_offers" });
   if (sent.length) await push.notifyTradies(sent.map((s) => s.tradie_id), { title: "Job closed", body: `The ${job.issue.toLowerCase()} job in ${suburb(job.address, job.postcode)} has closed.`, url: "/app/pro.html", tag: "job-" + job.id });
   await push.notify(job.customer_id, status === "no_offers"
-    ? { title: "No one is free right now", body: "You haven't been charged. Try again soon or book for later today.", url: "/app/", tag: "job-" + job.id }
+    ? { title: cause === "none_online" ? "No one is online in your area" : "No one is free right now",
+        body: cause === "none_online"
+          ? "You haven't been charged. Book a time instead and we'll line someone up."
+          : "You haven't been charged. Try again in a few minutes, or book a time.",
+        url: "/app/", tag: "job-" + job.id }
     : { title: "Your request has closed", body: reason, url: "/app/", tag: "job-" + job.id });
   return updated;
+}
+
+/*
+  A tradie is driving to a job and we have had no position fix for tracking.gapMinutes.
+
+  This is routine, not a fault: a web app cannot send fixes while it is in the background, so every tradie who
+  switches to their maps app goes quiet. So the response is proportionate. We push them a notification they can
+  tap to bring the app back up, we text them the second time (a push is easy to miss in a car), and after
+  tracking.gapNudges we stop asking. The customer's map already says how old the last fix is and falls back to
+  the arrival time, so nobody is being misled in the meantime. Ops sees one alert per job, for the few drives
+  where tracking never worked at all.
+*/
+async function nudgeLostTracking() {
+  const C = R.C(), T = C.tracking;
+  const gap = Number(T.gapMinutes || 3), max = Number(T.gapNudges || 2);
+  const quiet = await db.q(`select j.id, j.issue, j.tradie_id, j.track_nudges, t.first_name, u.phone, k.at as last_fix
+      from jobs j
+      join tradies t on t.id = j.tradie_id
+      join users u on u.id = t.user_id
+      left join job_tracking k on k.job_id = j.id
+     where j.status in ('on_way', 'close_by')
+       and j.on_way_at < now() - make_interval(mins => $1)
+       and (k.at is null or k.at < now() - make_interval(mins => $1))
+       and j.track_nudges < $2
+     limit 50`, [gap, max]);
+  if (!quiet.length) return 0;
+  const sms = require("./sms");
+  for (const j of quiet) {
+    const n = j.track_nudges + 1;
+    await db.q("update jobs set track_nudges = $2, tracking_lost_at = coalesce(tracking_lost_at, now()) where id = $1", [j.id, n]);
+    await push.notifyTradies(j.tradie_id, { title: "We can't see where you are",
+      body: "Open WizzRepairs and keep it in front while you drive, so your customer can see you coming.",
+      url: "/app/pro.html#job", tag: "track-" + j.id });
+    if (n >= 2 && j.phone && sms.configured()) {
+      try { await sms.raw(j.phone, `WizzRepairs: we've lost your location on the ${String(j.issue).toLowerCase()} job. Open the app and keep it on screen so your customer can see you coming.`); } catch (_) {}
+    }
+    // One line for ops, the first time only: a job where tracking never started is worth a look.
+    if (n === 1) await event(db, j.id, "tracking_lost", "system", { minutes: gap, last_fix: j.last_fix ? new Date(j.last_fix).toISOString() : null }, { tradie_id: j.tradie_id, alert: !j.last_fix });
+  }
+  return quiet.length;
+}
+
+/*
+  The tradie is past the end of the band they offered, plus the grace period, and the customer may well be
+  sitting there watching a map wondering what to do. Cancelling is free at this point (config TT_cancelTerms),
+  so say so, once, rather than leaving them to work it out or to sit on hold.
+*/
+async function tellCustomerLate() {
+  const C = R.C();
+  const grace = Number(C.rules.lateGraceMin);
+  const late = await db.q(`select j.id, j.customer_id, j.arrive_by, t.first_name
+      from jobs j join tradies t on t.id = j.tradie_id
+     where j.status in ('booked', 'on_way', 'close_by')
+       and j.arrive_by < now() - make_interval(mins => $1)
+       and j.late_told_at is null
+     limit 50`, [grace]);
+  for (const j of late) {
+    await db.q("update jobs set late_told_at = now(), late = true where id = $1", [j.id]);
+    await push.notify(j.customer_id, { title: `${j.first_name} is running late`,
+      body: "You can cancel for free and choose someone else, or keep waiting. Nothing has been charged for the call-out.",
+      url: "/app/", tag: "job-" + j.id });
+    await event(db, j.id, "late", "system", { grace_min: grace, arrive_by: new Date(j.arrive_by).toISOString() }, { alert: true });
+  }
+  return late.length;
 }
 
 // Time-based rules for one waiting job. Called when anyone looks at the job and every minute by the sheet sync.
@@ -189,5 +309,5 @@ async function sweepJob(job) {
   return job;
 }
 
-module.exports = { ACTIVE, ms, suburb, tradieCard, customerView, tradieJobView, eligibleTradies, dispatch, dispatchOpenJobsTo,
+module.exports = { ACTIVE, ms, suburb, bandLabel, tierLabel, nudgeLostTracking, tellCustomerLate, blockedTradies, tradieCard, customerView, tradieJobView, eligibleTradies, dispatch, dispatchOpenJobsTo,
   closeRequest, sweepJob, cancelShape };

@@ -22,6 +22,7 @@ const C = () => load().TT_CONFIG;
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const cents = (n) => Math.round(Number(n) * 100);
 const tierFor = (eta, card) => load().TT_tierFor(eta, card);
+const tierByKey = (key, card) => load().TT_tierByKey(key, card);
 const laterTier = (card) => load().TT_laterTier(card);
 const total = (callOut) => load().TT_total(Number(callOut));
 const cancelTerms = (job, now) => load().TT_cancelTerms(job, now);
@@ -56,4 +57,4 @@ function isOpen(now = Date.now()) {
   return h >= open && h < close;
 }
 
-module.exports = { C, load, round2, cents, tierFor, laterTier, total, cancelTerms, split, isOpen, sydneyHour, minutesToClose, sideLive };
+module.exports = { C, load, round2, cents, tierFor, tierByKey, laterTier, total, cancelTerms, split, isOpen, sydneyHour, minutesToClose, sideLive };

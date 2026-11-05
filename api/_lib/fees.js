@@ -1,10 +1,11 @@
 /*
   Fee cards: what each tradie charges for a call-out, and what share WizzRepairs keeps.
 
-  A card has three call-out prices, one per arrival tier (config.js callOutTiers):
-    fast   arrives within 30 minutes
-    hour   arrives within 1 hour
-    later  arrives later in the day (or in a window the customer scheduled)
+  A card has one call-out price per arrival band (config.js callOutTiers):
+    fast   there within 30 minutes
+    hour   there in 30 minutes to an hour
+    hrs3   there in one to three hours
+    later  later today (or in a window the customer scheduled)
   and platform_pct, the share of the call-out WizzRepairs keeps (e.g. 0.30). The tradie gets the rest.
 
   Cards are set by ops in the Ops sheet ("Fee cards" tab) and can be scoped:
@@ -22,7 +23,7 @@ const db = require("./db");
 const R = require("./rules");
 
 const num = db.num;
-const KEYS = ["fast", "hour", "later"];
+const KEYS = ["fast", "hour", "hrs3", "later"];
 
 function defaults() {
   const C = R.C();
@@ -33,7 +34,10 @@ function defaults() {
 
 const shape = (r) => r && {
   id: r.id, tradie_id: r.tradie_id || null, trade: r.trade || null,
-  fast: num(r.fast), hour: num(r.hour), later: num(r.later), platform_pct: Number(r.platform_pct),
+  fast: num(r.fast), hour: num(r.hour),
+  // hrs3 arrived with the four-band change; a card written before it falls back to halfway between.
+  hrs3: num(r.hrs3) != null ? num(r.hrs3) : R.round2((num(r.hour) + num(r.later)) / 2),
+  later: num(r.later), platform_pct: Number(r.platform_pct),
   scope: r.tradie_id ? (r.trade ? "tradie_trade" : "tradie") : (r.trade ? "trade" : "everyone"),
   note: r.note || null,
 };
@@ -50,7 +54,8 @@ async function cardFor(tradieId, trade, runner = db) {
 function priceList(card) {
   return R.C().callOutTiers.map((t) => {
     const price = Number(card[t.key]);
-    return { key: t.key, label: t.label, max_min: t.maxMin, price, you_get: R.split(price, card.platform_pct).amount };
+    return { key: t.key, label: t.label, band: t.band || t.label, from_min: t.fromMin || 0, max_min: t.maxMin,
+      price, you_get: R.split(price, card.platform_pct).amount };
   });
 }
 

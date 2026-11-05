@@ -234,7 +234,8 @@ async function feed(user) {
     online: t.online, status: t.status,
     job: active ? await J.tradieJobView(active, t.id) : null,
     offers: await Promise.all(offersOpen.filter((j) => j.status === "offers").map(view)),
-    sent: sent.map((o) => ({ job_id: o.job_id, issue: o.issue, suburb: J.suburb(o.address, o.postcode), eta_min: o.eta_min, call_out: num(o.call_out),
+    sent: sent.map((o) => ({ job_id: o.job_id, issue: o.issue, suburb: J.suburb(o.address, o.postcode), eta_min: o.eta_min,
+      tier: o.tier || "", band: J.bandLabel(o.tier) || o.eta_min + " min", call_out: num(o.call_out),
       you_get: R.split(o.call_out, o.platform_pct).amount, sent_at: J.ms(o.created_at) })),
     waiting: await Promise.all(waitingOn.map((j) => J.tradieJobView(j, t.id))),
   };
@@ -269,6 +270,13 @@ async function track(user, jobId, b) {
   const dest = await G.jobPoint(job);
   const away = G.metresBetween(here, dest);          // null when the address couldn't be geocoded
   const eta = G.etaMinutes(away);
+  // How long the app should wait before the next fix. Out on Anzac Parade nobody is watching the van inch
+  // along; in the customer's street they are. Every fix costs a function call and a row write, so this is
+  // where the running cost of tracking is actually decided.
+  const nextPing = away == null ? T.pingSeconds
+    : away > T.farMetres ? (T.pingFarSeconds || T.pingSeconds)
+    : away <= T.closeByMetres ? (T.pingNearSeconds || T.pingSeconds)
+    : T.pingSeconds;
 
   await db.q(`insert into job_tracking (job_id, tradie_id, lat, lng, accuracy_m, heading, away_m, eta_min, at)
     values ($1, $2, $3, $4, $5, $6, $7, $8, now())
@@ -287,8 +295,10 @@ async function track(user, jobId, b) {
       await push.notify(job.customer_id, Object.assign(COPY.close_by(t.first_name, job), { url: "/app/", tag: "job-" + jobId }));
     }
   }
+  // A fix arrived, so whatever gap we were nudging about is over.
+  if (job.tracking_lost_at) await db.q("update jobs set tracking_lost_at = null where id = $1", [jobId]);
   return { ok: true, status, away_m: away, eta_min: eta, at_door: away != null && away <= T.arrivedMetres,
-    next_ping_sec: T.pingSeconds, min_move_m: T.minMoveMetres };
+    next_ping_sec: nextPing, min_move_m: T.minMoveMetres };
 }
 
 // Nothing left to follow: drop the row rather than let a last known position linger.
@@ -299,8 +309,14 @@ async function stopTracking(jobId, runner = db) {
 /*
   An offer. The price always comes from the tradie's fee card (api/_lib/fees.js), never from the app, and the
   card's price and share are copied onto the offer so a later card change can't move it.
-  Arrival: "now" and "later today" jobs take the tradie's ETA, which must land before closing time. A job the
-  customer scheduled for a window is priced at the later-today rate and is due by the end of that window.
+
+  Arrival is a BAND the tradie picks (`tier`: fast | hour | hrs3 | later), not a minute figure they type. The
+  band sets the price and the promise: `eta_min` becomes the END of the band, so `arrive_by` is the latest they
+  said they would be there and the lateness forfeit is measured from that. The last band ("later today") ends at
+  closing time, so it is capped to whatever is left of the day.
+
+  A job the customer scheduled for a window is priced at the later-today rate and is due by the end of the window.
+  `eta_min` in the body is still accepted so an old app build keeps working; it is priced the old way.
 */
 async function sendOffer(user, jobId, b) {
   const C = R.C();
@@ -312,6 +328,14 @@ async function sendOffer(user, jobId, b) {
   if (pre.window_end) {
     eta = Math.max(1, Math.round((new Date(pre.window_end).getTime() - Date.now()) / 60000));
     tier = R.laterTier(card);
+  } else if (b.tier) {
+    tier = R.tierByKey(String(b.tier), card);
+    if (!tier) fail(400, "bad_band", "Choose how soon you can be there.");
+    const toClose = R.minutesToClose();
+    const left = Number.isFinite(toClose) ? Math.floor(toClose) : tier.maxMin;
+    // A band is only offerable if it could still start before closing time.
+    if (left <= tier.fromMin) fail(400, "after_hours", `${tier.label} runs past closing time (${C.hours.label.replace(", every day", "")}). Choose a sooner one.`);
+    eta = Math.min(tier.maxMin, left);
   } else {
     eta = parseInt(b.eta_min, 10);
     tier = R.tierFor(eta, card);
@@ -339,9 +363,11 @@ async function sendOffer(user, jobId, b) {
   });
   const why = { job_closed: "This job has closed.", not_offered: "This job wasn't sent to you.", expired: "Time's up for this job.", job_full: "The customer already has enough offers.", already_sent: "You've already sent an offer." };
   if (out.err) fail(409, out.err, why[out.err]);
-  const body = pre.window_end ? `${t.first_name} can come in your chosen window.` : `${t.first_name} can be there in ${eta} min.`;
+  const body = pre.window_end ? `${t.first_name} can come in your chosen window.`
+    : `${t.first_name} can be there ${String(tier.label).toLowerCase()}.`;
   await push.notify(out.job.customer_id, { title: "New offer", body, url: "/app/", tag: "job-" + jobId });
-  return { ok: true, offer: { job_id: jobId, eta_min: eta, call_out: tier.price, you_get: R.split(tier.price, card.platform_pct).amount } };
+  return { ok: true, offer: { job_id: jobId, tier: tier.key, band: tier.band || tier.label, eta_min: eta,
+    call_out: tier.price, you_get: R.split(tier.price, card.platform_pct).amount } };
 }
 
 async function pass(user, jobId) {
@@ -461,11 +487,45 @@ async function noAccess(user, jobId, b = {}) {
   // Counted from after our own "I'm at the door" text went out, so that text isn't mistaken for a try.
   const tries = await relay.attemptsSince(jobId, job.no_access_texted_at || job.no_access_at);
   if (tries < (K.noAccessMinAttempts || 1)) fail(409, "contact_first", "Call or message the customer through the app first, so there's a record you tried.");
+  // The call-out is payable, and the customer has paid for a visit that fixed nothing. A credit towards one
+  // return visit is the only thing that makes that bearable, and it comes out of our share, not the tradie's.
+  const credit = Number((C.reattempt || {}).credit || 0);
   await db.tx(async (x) => {
-    const j = await x.one("update jobs set status = 'completed', completed_at = now() where id = $1 and status = 'arrived' returning *", [jobId]);
-    if (j) { await M.createPayouts(x, j); await event(x, jobId, "no_access_complete", "tradie", { contact_attempts: tries }, { tradie_id: t.id, alert: true }); }
+    const j = await x.one(`update jobs set status = 'completed', completed_at = now(), reattempt_credit = $2
+      where id = $1 and status = 'arrived' returning *`, [jobId, credit || null]);
+    if (j) { await M.createPayouts(x, j); await event(x, jobId, "no_access_complete", "tradie", { contact_attempts: tries, credit }, { tradie_id: t.id, alert: true }); }
   });
+  if (credit) {
+    await push.notify(job.customer_id, { title: "We couldn't get in",
+      body: `The call-out still applies, but here's $${credit} off a return visit in the next ${C.reattempt.days} days.`,
+      url: "/app/", tag: "job-" + jobId });
+  }
   return feed(user);
+}
+
+/*
+  What the tradie and customer agreed for the repair itself.
+
+  WizzRepairs does not touch this money (31 Oct decision: repair work is paid directly). We record it anyway,
+  because without a record a disagreement is one person's word against another's, and we are the ones who put
+  them in a room together. Saved while the tradie is on site or just after, and shown to the customer.
+*/
+async function recordRepair(user, jobId, b = {}) {
+  const t = await mine(user);
+  const job = await myJob(t, jobId);
+  if (!["arrived", "completed", "confirmed", "disputed"].includes(job.status)) fail(409, "bad_step", "Record this once you're on site.");
+  const raw = String(b.agreed ?? "").replace(/[$,\s]/g, "");
+  const agreed = raw === "" ? null : Number(raw);
+  if (agreed !== null && (!Number.isFinite(agreed) || agreed < 0 || agreed > 50000)) fail(400, "bad_amount", "Enter the agreed price, or leave it blank if there's no repair work.");
+  const note = text(b.note, 300) || null;
+  if (agreed === null && !note) fail(400, "nothing_to_save", "Add the agreed price or a note.");
+  const j = await db.one(`update jobs set repair_agreed = $2, repair_note = $3, repair_at = now() where id = $1 returning *`,
+    [jobId, agreed === null ? null : R.round2(agreed), note]);
+  await event(db, jobId, "repair_recorded", "tradie", { agreed: j.repair_agreed === null ? null : Number(j.repair_agreed), note }, { tradie_id: t.id });
+  await push.notify(job.customer_id, { title: agreed === null ? `${t.first_name} added a note about the repair` : `${t.first_name} recorded $${R.round2(agreed)} for the repair`,
+    body: "WizzRepairs doesn't charge this \u2014 you pay your tradie directly. Check it in the app if it doesn't look right.",
+    url: "/app/", tag: "job-" + jobId });
+  return { ok: true, repair: { agreed: j.repair_agreed === null ? null : Number(j.repair_agreed), note: j.repair_note } };
 }
 
 // The door photo: one private file per job, uploaded straight from the tradie's phone.
@@ -552,5 +612,5 @@ async function history(user) {
   return { jobs: await Promise.all(rows.map((j) => J.tradieJobView(j, t.id))) };
 }
 
-module.exports = { apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
+module.exports = { recordRepair, apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
   setStatus, track, stopTracking, noAccess, noAccessPhotoUrl, handBack, rateCustomer, messages, sendMessage, call, earnings, history, saveDraft };

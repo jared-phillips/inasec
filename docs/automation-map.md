@@ -9,7 +9,7 @@ The MVP runs on **Airtable + Make + Stripe + one Vercel function**: the same sta
 | Offers shown to the customer | Up to 3, ranked by arrival time, then Google rating, then Tradetap rating | `config.js → rules.maxOffers` |
 | Tradie response window | 2 minutes | `rules.offerWindowSec` |
 | No offers | After 10 minutes: tell the customer, release the card hold | `rules.noTradieMin` |
-| Call-out tiers | Under 30 min $190, under 1 hr $150, under 2 hrs $120 | `callOutTiers` |
+| Call-out bands | Under 30 min $190, 30-60 min $150, 1-3 hrs $135, later today $120 | `callOutTiers` |
 | Tradetap share of call-out | 30% (TBC). Tradie gets 70% | `fees.platformShare` |
 | Booking fee | $6.99, customer pays, Tradetap keeps | `fees.booking` |
 | Late arrival | More than 10 min after the tradie's own ETA: tradie forfeits the call-out payout | `rules.lateGraceMin` |

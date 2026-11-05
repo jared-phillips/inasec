@@ -91,6 +91,56 @@ async function drivingJob(token = null, CUST = null) {
 const fix = (id, p, token, extra = {}) =>
   api("POST", `tradie/jobs/${id}/track`, Object.assign({ lat: p.lat, lng: p.lng, accuracy: 12 }, extra), token);
 
+/*
+  The ping rate is the running cost of tracking: every fix is one function call and one row write. The server
+  decides it from how far out the tradie is, so the dull part of the drive is cheap and the last block is not.
+*/
+test("the server sets the ping rate from how far away the tradie is", async () => {
+  const { id, tradie: TRADIE } = await drivingJob();
+  const far = expectOk(await fix(id, metresNorth(6000), TRADIE));
+  assert.strictEqual(far.next_ping_sec, T.pingFarSeconds, "6km out: slow down");
+  const mid = expectOk(await fix(id, metresNorth(2000), TRADIE));
+  assert.strictEqual(mid.next_ping_sec, T.pingSeconds, "2km out: normal");
+  const near = expectOk(await fix(id, NEAR, TRADIE));
+  assert.strictEqual(near.next_ping_sec, T.pingNearSeconds, "inside close-by: tighten up");
+  assert.ok(T.pingNearSeconds < T.pingSeconds && T.pingSeconds < T.pingFarSeconds, "and they are in that order");
+});
+
+/*
+  A web app cannot send fixes while it is in the background, so a drive going quiet is normal rather than a
+  fault. We nudge the tradie to bring the app back in front, text them the second time, and then stop asking.
+*/
+test("a drive with no fixes nudges the tradie, twice, and then leaves them alone", async () => {
+  const { id, tradie: TRADIE } = await drivingJob();
+  const J = require("../api/_lib/jobs");
+  expectOk(await api("POST", "push/subscribe", { subscription: { endpoint: "https://push.example/pro-" + id, keys: { p256dh: "k", auth: "a" } } }, TRADIE), "tradie subscribe");
+
+  // A fix just arrived, so there is nothing to nudge about.
+  expectOk(await fix(id, FAR, TRADIE));
+  assert.strictEqual(await J.nudgeLostTracking(), 0, "a drive that is reporting is left alone");
+
+  // Age the drive and the last fix past the gap.
+  const old = `now() - make_interval(mins => ${T.gapMinutes + 2})`;
+  await db.q(`update jobs set on_way_at = ${old} where id = $1`, [id]);
+  await db.q(`update job_tracking set at = ${old} where job_id = $1`, [id]);
+
+  pushes.length = 0; texts.length = 0;
+  assert.strictEqual(await J.nudgeLostTracking(), 1, "first nudge");
+  assert.ok(pushes.some((p) => /can't see where you are/i.test(p.title)), "a push they can tap");
+  assert.strictEqual(texts.length, 0, "no text the first time");
+
+  assert.strictEqual(await J.nudgeLostTracking(), 1, "second nudge");
+  assert.ok(texts.some((t) => /lost your location/i.test(t.body)), "a text the second time, which a driver will see");
+  assert.strictEqual(await J.nudgeLostTracking(), 0, "and then we stop asking");
+
+  // Ops hears about it once, and a fix clears the flag.
+  const ev = await db.q("select kind from job_events where job_id = $1 and kind = 'tracking_lost'", [id]);
+  assert.strictEqual(ev.length, 1, "one line for ops, not one a minute");
+  expectOk(await fix(id, NEAR, TRADIE));
+  const row = await db.one("select tracking_lost_at from jobs where id = $1", [id]);
+  assert.strictEqual(row.tracking_lost_at, null, "a fix means they are back");
+});
+
 test("a fix on the way gives the customer a position, a distance and an age", async () => {
   const { id, cust: CUST, tradie: TRADIE } = await drivingJob();
   const r = expectOk(await fix(id, FAR, TRADIE), "track");

@@ -69,6 +69,9 @@
     call: function (id) { return L.http("POST", "jobs/" + id + "/call"); },
 
     waitlist: function (p) { return L.http("POST", "waitlist", p); },
+    callback: function (p) { return L.http("POST", "callbacks", p); },
+    disputeRepair: function (id, text) { return L.http("POST", "jobs/" + id + "/repair-dispute", { text: text }).then(function (j) { emit(id, j); return j; }); },
+    surge: function () { return L.http("GET", "public-config").then(function (c) { return !!(c && c.surge); }); },
     enableAlerts: function () { return L.enablePush(); },
     handBack: function () {}, fastForward: function () {}, seed: function () { return Promise.reject(new Error("Demo shortcuts are off in live mode")); }
   };

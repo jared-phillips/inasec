@@ -345,9 +345,9 @@ create table if not exists fee_cards (
   id            text primary key,                 -- FC-XXXXX
   tradie_id     text references tradies(id),
   trade         text,
-  fast          numeric(10,2) not null,           -- arrives within 30 min
-  hour          numeric(10,2) not null,           -- within 1 hour
-  later         numeric(10,2) not null,           -- later in the day, or a scheduled window
+  fast          numeric(10,2) not null,           -- there within 30 min
+  hour          numeric(10,2) not null,           -- 30 min to an hour
+  later         numeric(10,2) not null,           -- later today, or a scheduled window
   platform_pct  numeric(6,4) not null,            -- 0.3000 = WizzRepairs keeps 30% of the call-out
   active        boolean not null default true,
   note          text,
@@ -358,7 +358,12 @@ create table if not exists fee_cards (
 create unique index if not exists fee_cards_scope_idx on fee_cards (coalesce(tradie_id, ''), coalesce(trade, '')) where active;
 alter table offers add column if not exists platform_pct numeric(6,4);   -- copied from the card when the offer was sent
 alter table offers add column if not exists fee_card_id  text;
-alter table offers add column if not exists tier         text;           -- fast | hour | later
+alter table offers add column if not exists tier         text;           -- fast | hour | hrs3 | later
+-- The fourth arrival band (one to three hours), added with the band picker. Existing cards are
+-- backfilled to halfway between their one-hour and later-today prices; ops can edit them in the sheet.
+alter table fee_cards add column if not exists hrs3 numeric(10,2);
+update fee_cards set hrs3 = round((hour + later) / 2, 2) where hrs3 is null;
+alter table fee_cards alter column hrs3 set not null;
 alter table jobs   add column if not exists platform_pct numeric(6,4);   -- copied from the chosen offer
 alter table jobs   add column if not exists window_start timestamptz;    -- "Pick a time": the arrival window the customer chose
 alter table jobs   add column if not exists window_end   timestamptz;
@@ -395,6 +400,40 @@ alter table jobs add column if not exists no_access_accuracy_m int;
 alter table jobs add column if not exists no_access_away_m     int;
 alter table jobs add column if not exists no_access_photo      text;      -- private storage path, never the image
 alter table jobs add column if not exists no_access_texted_at  timestamptz;
+-- Live tracking on a web app stops whenever the app is backgrounded. These two record our nudges so we ask the
+-- tradie to bring it back up a couple of times and then leave them alone.
+-- Unhappy paths. Why a request found nobody (so the customer gets the true reason and the right next step),
+-- when we told the customer their tradie was late, and how the job actually ended.
+alter table jobs add column if not exists no_offers_cause text;     -- none_online | all_busy
+alter table jobs add column if not exists late_told_at    timestamptz;
+-- Repair work is agreed and paid directly between customer and tradie (31 Oct decision), so WizzRepairs never
+-- charges it. We still record what was agreed: without it there is nothing to point at when someone disputes.
+alter table jobs add column if not exists repair_agreed      numeric(10,2);
+alter table jobs add column if not exists repair_note        text;
+alter table jobs add column if not exists repair_at          timestamptz;
+alter table jobs add column if not exists repair_disputed_at timestamptz;
+alter table jobs add column if not exists repair_dispute     text;
+-- Couldn't get in: this job grants a credit towards one return visit, spent once (reattempt_used_on).
+-- On the later job, `credit` is what came off the price and `reattempt_of` is where it came from.
+alter table jobs add column if not exists reattempt_credit  numeric(10,2);
+alter table jobs add column if not exists reattempt_used_on text;
+alter table jobs add column if not exists credit            numeric(10,2) not null default 0;
+alter table jobs add column if not exists reattempt_of      text;
+alter table jobs add column if not exists track_nudges     int not null default 0;
+
+-- Someone needs a trade we don't do, or a job outside what the app can take. Better a callback than a
+-- request that quietly finds nobody.
+create table if not exists callbacks (
+  id          bigint generated always as identity primary key,
+  phone       text not null,
+  trade       text,
+  detail      text,
+  postcode    text,
+  status      text not null default 'new',
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+alter table jobs add column if not exists tracking_lost_at timestamptz;
 
 alter table tradies add column if not exists weather_sms boolean not null default true;   -- replied STOP = false
 

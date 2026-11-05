@@ -46,8 +46,8 @@ test.after(async () => { require("../api/_lib/docs").setStorage(null); await poo
 async function job(body = {}) {
   return ok(await api("POST", "jobs", Object.assign({ trade: "plumber", issue: "Blocked drain", address: "12 Arden St, Coogee NSW 2034", name: "Jo", when: "now" }, body), CUST), "create job");
 }
-async function book(j, eta = 25) {
-  ok(await api("POST", `tradie/offers/${j.id}`, { eta_min: eta }, TRADIE), "offer");
+async function book(j, band = "fast") {
+  ok(await api("POST", `tradie/offers/${j.id}`, { tier: band }, TRADIE), "offer");
   const v = ok(await api("GET", `jobs/${j.id}`, null, CUST));
   const b = ok(await api("POST", `jobs/${j.id}/book`, { offer_id: v.offers[0].offer_id }, CUST));
   S.authorise(b.payment_intent);
@@ -61,18 +61,21 @@ test("fee cards: per tradie and per repair type, set from the sheet, priced on t
   let j = await job();
   let feed = ok(await api("GET", "tradie/feed", null, TRADIE));
   const prices = feed.offers.find((o) => o.id === j.id).prices;
-  assert.deepStrictEqual(prices.map((p) => [p.key, p.price, p.you_get]), [["fast", 190, 133], ["hour", 150, 105], ["later", 120, 84]]);
+  assert.deepStrictEqual(prices.map((p) => [p.key, p.price, p.you_get]),
+    [["fast", 190, 133], ["hour", 150, 105], ["hrs3", 135, 94.5], ["later", 120, 84]]);
   await api("POST", `jobs/${j.id}/cancel`, {}, CUST);
 
   // A card for this tradie on plumbing jobs, and one for everyone on electrical
-  const bad = await api("POST", "ops/action", { action: "fee_card_save", tradie_id: tid, trade: "plumber", fast_30min: 5, within_1hr: 160, later_today: 130, wizz_pct: 25 }, OPS);
+  const bad = await api("POST", "ops/action", { action: "fee_card_save", tradie_id: tid, trade: "plumber", fast_30min: 5, within_1hr: 160, within_3hr: 145, later_today: 130, wizz_pct: 25 }, OPS);
   assert.strictEqual(bad.status, 400, "silly prices refused");
-  const card = ok(await api("POST", "ops/action", { action: "fee_card_save", tradie_id: tid, trade: "plumber", fast_30min: 210, within_1hr: 160, later_today: 130, wizz_pct: 25, by: "jared" }, OPS)).fee_card;
+  const gap = await api("POST", "ops/action", { action: "fee_card_save", tradie_id: tid, trade: "plumber", fast_30min: 210, within_1hr: 160, later_today: 130, wizz_pct: 25 }, OPS);
+  assert.strictEqual(gap.status, 400, "a card with a missing band price is refused, not guessed");
+  const card = ok(await api("POST", "ops/action", { action: "fee_card_save", tradie_id: tid, trade: "plumber", fast_30min: 210, within_1hr: 160, within_3hr: 145, later_today: 130, wizz_pct: 25, by: "jared" }, OPS)).fee_card;
   assert.match(card.id, /^FC-/); assert.strictEqual(card.platform_pct, 0.25);
-  ok(await api("POST", "ops/action", { action: "fee_card_save", trade: "electrician", fast_30min: 230, within_1hr: 180, later_today: 140, wizz_pct: "35%" }, OPS));
+  ok(await api("POST", "ops/action", { action: "fee_card_save", trade: "electrician", fast_30min: 230, within_1hr: 180, within_3hr: 160, later_today: 140, wizz_pct: "35%" }, OPS));
 
   j = await job();
-  const offer = await book(j, 20);
+  const offer = await book(j, "fast");
   assert.strictEqual(offer.call_out, 210, "this tradie's plumbing price");
   assert.strictEqual(offer.total, 216.99, "total includes the booking fee");
   assert.strictEqual(offer.tier, "Under 30 min");
@@ -81,7 +84,7 @@ test("fee cards: per tradie and per repair type, set from the sheet, priced on t
   assert.strictEqual(feed.job.you_get, 157.5, "210 less 25%");
 
   // Changing the card doesn't reprice a booking already made
-  ok(await api("POST", "ops/action", { action: "fee_card_save", fee_card_id: card.id, tradie_id: tid, trade: "plumber", fast_30min: 250, within_1hr: 160, later_today: 130, wizz_pct: 40 }, OPS));
+  ok(await api("POST", "ops/action", { action: "fee_card_save", fee_card_id: card.id, tradie_id: tid, trade: "plumber", fast_30min: 250, within_1hr: 160, within_3hr: 145, later_today: 130, wizz_pct: 40 }, OPS));
   ok(await api("POST", `tradie/jobs/${j.id}/status`, { status: "on_way" }, TRADIE));
   ok(await api("POST", `tradie/jobs/${j.id}/status`, { status: "arrived" }, TRADIE));
   ok(await api("POST", `tradie/jobs/${j.id}/status`, { status: "completed" }, TRADIE));
@@ -92,7 +95,7 @@ test("fee cards: per tradie and per repair type, set from the sheet, priced on t
   // Electrical jobs use the everyone-electrical card
   j = await job({ trade: "electrician", issue: "Power out" });
   feed = ok(await api("GET", "tradie/feed", null, TRADIE));
-  assert.deepStrictEqual(feed.offers.find((o) => o.id === j.id).prices.map((x) => x.price), [230, 180, 140]);
+  assert.deepStrictEqual(feed.offers.find((o) => o.id === j.id).prices.map((x) => x.price), [230, 180, 160, 140]);
   await api("POST", `jobs/${j.id}/cancel`, {}, CUST);
 
   // Only one active card per scope, and the sheet sees every card
@@ -100,17 +103,43 @@ test("fee cards: per tradie and per repair type, set from the sheet, priced on t
   assert.strictEqual(n.n, 1);
   const ex = ok(await api("GET", "ops/export", null, OPS));
   const rows = ex.tables["Fee cards"];
-  assert.ok(rows.some((r) => r.fee_card_id === card.id && r.fast_30min === 250 && r.wizz_pct === 40 && r.business_name === "Ava Plumbing"));
+  assert.ok(rows.some((r) => r.fee_card_id === card.id && r.fast_30min === 250 && r.within_3hr === 145 && r.wizz_pct === 40 && r.business_name === "Ava Plumbing"));
   assert.ok(rows.some((r) => r.trade === "electrician" && r.business_name === "Everyone" && r.wizz_pct === 35));
   assert.ok(ex.tables.Offers.some((o) => o.tier === "fast" && o.wizz_pct === 25));
 });
 
-test("later today: an ETA beyond an hour gets the later-today price", async () => {
+test("later today: the last band gets the later-today price", async () => {
   const j = await job({ when: "today" });
-  const offer = await book(j, 180);
+  const offer = await book(j, "later");
   assert.strictEqual(offer.tier, "Later today");
   assert.strictEqual(offer.call_out, 130);
   await finishCancel(j);
+});
+
+/*
+  Arrival bands. The tradie picks a band, not a minute figure, and the band is the promise: the customer is
+  told the band and the tradie is held to the END of it, which is what the late-payout rule measures against.
+*/
+test("arrival bands: four of them, and the band's end is the arrival time", async () => {
+  const j = await job();
+  const prices = ok(await api("GET", "tradie/feed", null, TRADIE)).offers.find((o) => o.id === j.id).prices;
+  assert.deepStrictEqual(prices.map((p) => p.key), ["fast", "hour", "hrs3", "later"], "four bands, cheapest last");
+  assert.deepStrictEqual(prices.map((p) => [p.from_min, p.max_min]), [[0, 30], [30, 60], [60, 180], [180, 600]]);
+
+  // The one-to-three-hours band: priced from the card, and due three hours after booking.
+  const offer = await book(j, "hrs3");
+  assert.strictEqual(offer.tier, "1 to 3 hours", "the customer sees the band, not a minute count");
+  assert.strictEqual(offer.call_out, 145, "the within_3hr price on this tradie's card");
+  assert.strictEqual(offer.eta_min, 180, "held to the end of the band");
+  const row = await db.one("select arrive_by, booked_at, eta_min from jobs where id = $1", [j.id]);
+  const held = (new Date(row.arrive_by).getTime() - new Date(row.booked_at).getTime()) / 60000;
+  assert.ok(Math.abs(held - 180) < 2, "arrive_by is the end of the band, counted from the booking");
+  await finishCancel(j);
+
+  // A band we don't have is refused rather than priced as something else.
+  const j2 = await job();
+  assert.strictEqual((await api("POST", `tradie/offers/${j2.id}`, { tier: "whenever" }, TRADIE)).status, 400);
+  await api("POST", `jobs/${j2.id}/cancel`, {}, CUST);
 });
 
 test("pick a time: a window in open hours, priced at the later rate and due by the end of the window", async () => {
@@ -129,7 +158,7 @@ test("pick a time: a window in open hours, priced at the later rate and due by t
 
 test("can't get in needs GPS at the door, a photo, and a contact attempt", async () => {
   const j = await job();
-  await book(j, 25);
+  await book(j);
   ok(await api("POST", `tradie/jobs/${j.id}/status`, { status: "on_way" }, TRADIE));
   ok(await api("POST", `tradie/jobs/${j.id}/status`, { status: "arrived", lat: -33.9205, lng: 151.2577 }, TRADIE));
 
@@ -165,7 +194,7 @@ test("masked calls: our number rings the caller, then bridges to the other side"
   require("../api/_lib/relay").setDialer(async (to, url) => { dialled.push({ to, url }); return "CA1"; });
   try {
     const j = await job();
-    await book(j, 25);
+    await book(j);
     const r = ok(await api("POST", `jobs/${j.id}/call`, {}, CUST));
     assert.ok(r.calling);
     assert.strictEqual(dialled[0].to, "+61400000101", "rings the customer's own phone first");

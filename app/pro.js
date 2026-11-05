@@ -5,7 +5,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>';
   var DAYS = [["mon", "M"], ["tue", "T"], ["wed", "W"], ["thu", "T"], ["fri", "F"], ["sat", "S"], ["sun", "S"]];
-  var st = { me: null, feed: null, offer: null, eta: 30, lastJob: null, stopPoll: null, ticker: null, rated: 0, docsRef: null, uploads: {} };
+  var st = { me: null, feed: null, offer: null, band: null, lastJob: null, stopPoll: null, ticker: null, rated: 0, docsRef: null, uploads: {} };
 
   // ---------------------------------------------------------------- helpers
   function go(name) {
@@ -248,7 +248,7 @@
     $("#searching").hidden = !f.online || !!f.job || f.offers.length > 0;
     // Sent
     $("#sent-box").hidden = !f.sent.length;
-    $("#sent").innerHTML = f.sent.map(function (s) { return '<div class="line"><span>' + esc(s.issue) + "<small>" + esc(s.suburb) + " · " + s.eta_min + ' min · you get ' + money(s.you_get) + '</small></span><button class="link" data-withdraw="' + s.job_id + '">Withdraw</button></div>'; }).join("");
+    $("#sent").innerHTML = f.sent.map(function (s) { return '<div class="line"><span>' + esc(s.issue) + "<small>" + esc(s.suburb) + " \u00b7 " + esc(s.band || s.eta_min + " min") + ' \u00b7 you get ' + money(s.you_get) + '</small></span><button class="link" data-withdraw="' + s.job_id + '">Withdraw</button></div>'; }).join("");
     // Waiting on customers
     $("#wait-box").hidden = !f.waiting.length;
     $("#waiting").innerHTML = f.waiting.map(function (j) { return '<div class="line"><span>' + esc(j.issue) + "<small>" + esc(j.suburb) + (j.status === "disputed" ? " · customer reported a problem, we'll be in touch" : " · waiting for the customer to confirm") + '</small></span><span class="amt">' + money(j.you_get) + "</span></div>"; }).join("");
@@ -278,6 +278,12 @@
     L.http("POST", "tradie/online", { online: on }).then(function (f) {
       render(f);
       if (on && L.pushState() === "default") L.enablePush().then(drawMe);
+      // Ask for location now, not at the roadside. A tradie who hits the prompt for the first time while
+      // pulling out of a driveway dismisses it, and on a phone that decision is close to permanent.
+      if (on && W.supported()) W.permission().then(function (p) {
+        loc.perm = p;
+        if (p !== "granted") toast("Turn on location", "Tap \u201cOn my way\u201d on your first job and we'll ask. It's how the customer sees you coming.");
+      });
       toast(on ? "You're online" : "You're offline", on ? "Keep your phone handy." : "You won't get new jobs.");
     }).catch(oops);
   });
@@ -295,14 +301,11 @@
   });
 
   // ---------------------------------------------------------------- offer
-  // Arrival options. Each is priced from this tradie's own fee card (o.prices, from the server), and anything
-  // that would land after closing time is left out.
-  var ETAS = [20, 30, 45, 60, 90, 120, 180, 240];
+  // Arrival bands. The tradie picks a band, not a minute figure: each one is priced from their own fee card
+  // (o.prices, from the server) and a band that can no longer start before closing time is left out.
+  // Picking a band is a promise to be there by the END of it.
   function windowText(w) { return w ? dateShort(w.start) + ", " + time(w.start) + " to " + time(w.end) : ""; }
-  function priceFor(o, eta) {
-    var t = window.TT_tierFor(eta); if (!t) return null;
-    return (o.prices || []).find(function (p) { return p.key === t.key; }) || null;
-  }
+  function bandPrice(o, key) { return (o.prices || []).find(function (p) { return p.key === key; }) || null; }
   function openOffer(id) {
     var o = (st.feed.offers || []).find(function (x) { return x.id === id; }); if (!o) return;
     st.offer = o;
@@ -311,13 +314,12 @@
     $("#of-where").textContent = o.suburb + (o.window ? ". Wants you between " + windowText(o.window) + "." : o.when === "today" ? ". Later today." : ". Wants someone now.");
     $("#of-desc").textContent = o.description || "";
     if (o.window) {
-      var later = (o.prices || []).find(function (p) { return p.key === "later"; }) || {};
-      $("#eta-pick").innerHTML = '<label style="grid-column:1/-1"><input type="radio" name="eta" value="window" checked><b>In their window</b><span>' + esc(windowText(o.window)) + " · you get " + money(later.you_get).replace(".00", "") + "</span></label>";
+      var later = bandPrice(o, "later") || {};
+      $("#eta-pick").innerHTML = '<label style="grid-column:1/-1"><input type="radio" name="eta" value="window" checked><b>In their window</b><span>' + esc(windowText(o.window)) + " \u00b7 you get " + money(later.you_get).replace(".00", "") + "</span></label>";
     } else {
-      var open = ETAS.filter(function (m) { return o.closes_in_min == null || m <= o.closes_in_min; });
-      $("#eta-pick").innerHTML = open.map(function (m) {
-        var pr = priceFor(o, m);
-        return '<label><input type="radio" name="eta" value="' + m + '"' + (m === 30 ? " checked" : "") + "><b>" + (m < 60 ? m + " min" : (m / 60) + (m === 60 ? " hr" : " hrs")) + "</b><span>you get " + (pr ? money(pr.you_get).replace(".00", "") : "") + "</span></label>";
+      var open = (o.prices || []).filter(function (p) { return o.closes_in_min == null || p.from_min < o.closes_in_min; });
+      $("#eta-pick").innerHTML = open.map(function (p, i) {
+        return '<label><input type="radio" name="eta" value="' + esc(p.key) + '"' + (i === 0 ? " checked" : "") + "><b>" + esc(p.band || p.label) + "</b><span>you get " + money(p.you_get).replace(".00", "") + "</span></label>";
       }).join("");
       if (!$('input[name="eta"]:checked') && $('input[name="eta"]')) $('input[name="eta"]').checked = true;
     }
@@ -325,18 +327,19 @@
   }
   function drawEarn() {
     var o = st.offer || {}, v = ($('input[name="eta"]:checked') || {}).value;
-    st.eta = v === "window" ? null : (+v || 30);
-    var pr = v === "window" ? (o.prices || []).find(function (p) { return p.key === "later"; }) : priceFor(o, st.eta);
+    st.band = v === "window" ? null : (v || null);
+    var pr = bandPrice(o, v === "window" ? "later" : v);
     if (!pr) { $("#earn").innerHTML = ""; return; }
-    $("#earn").innerHTML = '<div class="line"><span>Customer pays for the call-out<small>' + (v === "window" ? "Their chosen window" : pr.label) + '</small></span><span class="amt">' + money(pr.price) + "</span></div>" +
-      '<div class="line total"><span>You get</span><span class="amt">' + money(pr.you_get) + "</span></div>";
+    $("#earn").innerHTML = '<div class="line"><span>Customer pays for the call-out<small>' + esc(v === "window" ? "Their chosen window" : pr.label) + '</small></span><span class="amt">' + money(pr.price) + "</span></div>" +
+      '<div class="line total"><span>You get</span><span class="amt">' + money(pr.you_get) + "</span></div>" +
+      '<p class="small muted" style="margin:10px 2px 0">' + (v === "window" ? "Be there before the end of their window." : "You are promising to be there within " + esc((pr.band || pr.label).toLowerCase()) + ".") + "</p>";
   }
   $("#eta-pick").addEventListener("change", drawEarn);
   $("#pass").addEventListener("click", function () { var o = st.offer; st.offer = null; go("home"); if (o) L.http("POST", "tradie/offers/" + o.id + "/pass").then(poll).catch(function () {}); });
   $("#send-offer").addEventListener("click", function () {
     var o = st.offer, b = this; if (!o) return;
     busy(b, true, "Sending");
-    L.http("POST", "tradie/offers/" + o.id, st.eta ? { eta_min: st.eta } : {}).then(function () {
+    L.http("POST", "tradie/offers/" + o.id, st.band ? { tier: st.band } : {}).then(function () {
       st.offer = null; go("home"); toast("Offer sent", (o.customer_name || "The customer") + " is choosing from up to " + R.maxOffers + " offers."); return poll();
     }).catch(oops).then(function () { busy(b, false); });
   });
@@ -361,6 +364,24 @@
     $("#j-map").hidden = which !== "map";
     $("#loc-why").hidden = which !== "why";
     if (which === "why") $("#loc-why").textContent = why;
+    if (which !== "map") showLost(null);
+  }
+
+  /*
+    The honest bit. A browser stops giving us fixes the moment the app is backgrounded, so on a real drive this
+    banner will appear often. It is not an error message: it is one tap that gets a fresh fix away, and it says
+    what the customer is seeing in the meantime.
+  */
+  function showLost(reason) {
+    var box = $("#loc-lost");
+    if (!box) return;
+    box.hidden = !reason;
+    if (!reason) return;
+    $("#loc-lost-t").textContent = reason === "denied" ? "Location is switched off" : "We've lost your location";
+    $("#loc-lost-b").textContent = reason === "denied"
+      ? "Allow location for this site in your browser settings, then tap below. Until then the customer only sees your arrival time."
+      : "Your phone stops sharing when the app isn't in front. The customer can see when the last update was. Tap below, and keep this screen open while you drive.";
+    $("#loc-resume").textContent = reason === "denied" ? "Try again" : "Send my location now";
   }
 
   function sendFix(body) {
@@ -393,7 +414,7 @@
       if (p !== "granted") return locShow("ask");
       locShow("map");
       drawMap(j);
-      W.start(j.id, sendFix, function (p2) { if (loc.map) loc.map.setMe(p2); });
+      W.start(j.id, sendFix, function (p2) { if (loc.map) loc.map.setMe(p2); }, showLost);
     });
   }
 
@@ -426,6 +447,14 @@
     loc.declined = true;
     locShow("why", "No problem. The customer sees your arrival time instead.");
   });
+  $("#loc-resume").addEventListener("click", function () {
+    var b = this; busy(b, true, "Finding you");
+    W.resume().then(function (ok) {
+      busy(b, false);
+      if (ok) { showLost(null); toast("Location sent", "The customer can see you again."); return; }
+      W.permission().then(function (p) { showLost(p === "granted" ? "gap" : "denied"); });
+    });
+  });
 
   function openJob() { if (st.feed && st.feed.job) { drawJob(st.feed.job); go("job"); } }
   function drawJob(j) {
@@ -444,6 +473,7 @@
     var order = ["on_way", "close_by", "arrived", "completed"], i = order.indexOf(j.status);
     $$("#j-steps span").forEach(function (e, k) { e.className = k <= i ? "done" : k === i + 1 ? "on" : ""; });
     $("#j-repair").hidden = j.status !== "arrived";
+    drawRepair(j);
     $("#no-access").hidden = j.status !== "arrived" || !$("#na-box").hidden || !!j.no_access_at;
     $("#cant").hidden = j.status === "arrived";
     drawNoAccess(j);
@@ -467,6 +497,33 @@
       render(f);
     }).catch(oops).then(function () { busy(b, false); });
   });
+  /*
+    The repair price. Repair work is agreed and paid directly between the tradie and the customer, so this
+    writes nothing to a card and moves no money. It exists because a disagreement a week later is otherwise
+    one person's word against another's, and we are the ones who introduced them.
+  */
+  function drawRepair(j) {
+    var on = j.status === "arrived" || j.status === "completed";
+    $("#repair-open").hidden = !on || !$("#repair-box").hidden;
+    if (!on) { $("#repair-box").hidden = true; return; }
+    if (j.repair_agreed != null && !$("#repair-amt").value) $("#repair-amt").value = j.repair_agreed;
+    if (j.repair_note && !$("#repair-note").value) $("#repair-note").value = j.repair_note;
+    $("#repair-open").textContent = j.repair_agreed != null || j.repair_note ? "Change the repair record" : "Record the repair price";
+  }
+  $("#repair-open").addEventListener("click", function () { $("#repair-box").hidden = false; this.hidden = true; $("#repair-amt").focus(); });
+  $("#repair-save").addEventListener("click", function () {
+    var j = st.feed && st.feed.job, b = this; if (!j) return;
+    busy(b, true, "Saving");
+    L.http("POST", "tradie/jobs/" + j.id + "/repair", { agreed: $("#repair-amt").value, note: $("#repair-note").value })
+      .then(function () {
+        $("#repair-status").textContent = "Saved. The customer can see this.";
+        $("#repair-box").hidden = true;
+        return poll();
+      })
+      .catch(function (e) { $("#repair-status").textContent = e.message; })
+      .then(function () { busy(b, false, "Save the record"); });
+  });
+
   // ---------------------------------------------------------------- can't get in: evidence, then wait, then finish
   var na = { photo: false, uploading: false };
   $$("[data-nawait]").forEach(function (e) { e.textContent = C.cancellation.noAccessWaitMin; });

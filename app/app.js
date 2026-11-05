@@ -83,6 +83,16 @@
   $("#tiles").addEventListener("dblclick", function (e) { var b = e.target.closest("[data-trade]"); if (b) pickTrade(b.getAttribute("data-trade")); });
   $("#home-next").addEventListener("click", function () { if (state.tilePicked) pickTrade(state.trade); });
 
+  // Busier than usual. Checked when they open a request, so the expectation is set before they wait.
+  function checkSurge() {
+    if (!api.surge) return;
+    Promise.resolve(api.surge()).then(function (on) {
+      $("#surge").hidden = !on;
+      if (on) $("#surge").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+        + "<span>Busier than usual right now. Offers may take longer than normal, and the fastest arrival bands may not come back. You can also pick a time instead.</span>";
+    }).catch(function () {});
+  }
+
   function pickTrade(id) {
     state.trade = id; var t = trade();
     $("#issue-title").textContent = t.label;
@@ -90,6 +100,7 @@
       return '<label class="opt"><input type="radio" name="issue" value="' + esc(iss) + '"' + (i === 0 ? " checked" : "") + ">" + esc(iss) + "</label>";
     }).join("") + '<label class="opt"><input type="radio" name="issue" value="Something else">Something else</label>';
     $("#safety").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>' + SAFETY[id] + "</span>";
+    checkSurge();
     go("issue");
   }
 
@@ -146,11 +157,33 @@
     go(b.getAttribute("data-next")); checkZone();
   }); });
 
+  // ---------- something else: a trade we don't cover ----------
+  /*
+    Six trades go through the app. Everything else used to be sent as a normal request, find nobody, and get
+    "no one is free right now" — a shortage message for something that was never on offer. Take a number instead.
+  */
+  $("#other-trade").addEventListener("click", function () { go("callback"); });
+  $("#cb-send").addEventListener("click", function () {
+    var b = this, detail = $("#cb-detail").value.trim(), mobile = $("#cb-mobile").value.trim();
+    if (!detail) return toast("What's happening?", "A line about the problem is enough.");
+    if (mobile.replace(/\D/g, "").length < 8) return toast("Add your mobile", "So we can call you back.");
+    b.disabled = true;
+    Promise.resolve(api.callback({ detail: detail, mobile: mobile, postcode: (($("#cb-where").value.match(/\b(2\d{3})\b/) || [])[1] || "") }))
+      .then(function () {
+        state.history = [];
+        toFinal("We'll call you back", "Thanks \u2014 we've got your number and what's wrong. If it's urgent and someone's in danger, call 000.");
+      })
+      .catch(function (e) { toast("Not sent", e.message); })
+      .then(function () { b.disabled = false; });
+  });
+
   // ---------- details: zone check + waitlist ----------
   function postcode() { var m = $("#addr").value.match(/\b(2\d{3})\b/); return m ? m[1] : null; }
   function checkZone() {
     var pc = postcode(), inside = !pc || C.zonePostcodes.indexOf(pc) > -1;
     $("#outside").hidden = inside; $("#send").disabled = !inside;
+    // They still have the emergency, whether or not we cover their street.
+    if (!inside) $("#outside-tip").textContent = "In the meantime: " + SAFETY[state.trade];
     return inside;
   }
   $("#addr").addEventListener("input", checkZone);
@@ -189,10 +222,22 @@
       if (LIVE && state.alerts) api.enableAlerts();
     }).catch(function (e) {
       b.disabled = false;
+      // Closed is not a dead end: we can't send anyone now, but we can take a booking for a window.
+      if (e.code === "closed" && e.data && e.data.can_schedule) { offerSchedule(e.message); return; }
       if (e.code !== "cancelled") toast(e.code === "outside_zone" ? "Not in your area yet" : e.code === "closed" ? "We're closed right now" : "Request not sent", e.message);
     });
   });
   function watch(id) { if (unwatch) unwatch(); state.jobId = id; unwatch = api.watchJob(id, render); }
+
+  // Move the request onto the scheduler and open it at the first window we can actually fill. Used when we're
+  // shut, and offered when nobody is online.
+  function offerSchedule(why) {
+    var r = $('input[name="when"][value="schedule"]');
+    if (!r) return toast("We're closed right now", why || "");
+    r.checked = true; $("#sched").hidden = false; buildDays();
+    go("issue", { replace: true });
+    toast("Pick a time instead", why || "We'll line someone up for the window you choose.");
+  }
 
   // ---------- render ----------
   function render(job) {
@@ -205,7 +250,11 @@
     if (st === "completed") toConfirm(job);
     if (st === "cancelled" && job.cancel_fee) toFinal("Job cancelled", "We've charged the " + money(job.cancel_fee) + " cancellation fee instead of the call-out. Most of it goes to " + job.tradie.name + " for their travel time.");
     else if (st === "cancelled" || st === "no_offers") toFinal(S.customer[st].h, S.customer[st].sub, st === "no_offers");
-    if (st === "confirmed") toFinal("All done", "Thanks. " + job.tradie.name + " will be paid in " + C.rules.payoutDays + ".");
+    if (st === "confirmed") {
+      toFinal("All done", job.reattempt
+        ? "Thanks. " + job.tradie.name + " will be paid in " + C.rules.payoutDays + ". Your " + money(job.reattempt.credit) + " return-visit credit is ready when you need it."
+        : "Thanks. " + job.tradie.name + " will be paid in " + C.rules.payoutDays + ".");
+    }
   }
 
   function offerCard(o, i, list) {
@@ -222,10 +271,12 @@
       '<button class="btn btn-primary" data-choose="' + esc(o.offer_id) + '">Choose ' + esc(o.name) + "</button></article>";
   }
   function windowText(w) { return w ? new Date(w.start).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }) + ", " + time(w.start) + " to " + time(w.end) : ""; }
+  // The tradie picked an arrival band, so that is what we show. The time underneath is the latest they
+  // committed to: the end of their band, counted from now.
   function etaBlock(o) {
     var w = state.job && state.job.window;
     if (w) return "<b>In your window</b><span>" + esc(windowText(w)) + "</span>";
-    return "<b>" + esc(o.eta_min) + " min</b><span>Arrives by " + time(Date.now() + o.eta_min * 60000) + "</span>";
+    return "<b>" + esc(o.tier || o.eta_min + " min") + "</b><span>By " + time(Date.now() + o.eta_min * 60000) + " at the latest</span>";
   }
   function renderOffers(job) {
     if (current() !== "offers" && current() !== "pay") go("offers", { replace: true });
@@ -251,22 +302,61 @@
     $("#pay-tier").textContent = o.tier;
     $("#pay-call").textContent = money(o.call_out); $("#pay-book").textContent = money(C.fees.booking);
     $("#pay-total").textContent = money(window.TT_total(o.call_out));
+    $("#pay-credit-row").hidden = true; $("#pay-err").hidden = true;
     var cx = C.cancellation;
     $("#pay-cancel-t").textContent = "Free to cancel until " + o.name + " sets off, in the first " + cx.freeMin + " minutes, or if they're more than " + C.rules.lateGraceMin + " minutes late. After that it's " + money(cx.fee) + ".";
     $("#pay-note").textContent = "We hold " + money(window.TT_total(o.call_out)) + " on your card and charge it when " + o.name + " arrives. That covers the call-out. Any repair work and extra parts are agreed and paid between you and " + o.name + ".";
     $("#book").textContent = "Book " + o.name + " for " + money(window.TT_total(o.call_out));
     go("pay");
-    if (LIVE) {
-      var el = $("#pay-element"); $("#pay-demo").hidden = true; el.hidden = false; el.innerHTML = '<p class="small muted">Loading secure card form</p>';
-      $("#book").disabled = true;
-      api.prepareBooking(state.jobId, o.offer_id, el).then(function () { $("#book").disabled = false; })
-        .catch(function (e) { el.innerHTML = ""; toast("Can't book right now", e.message); go("offers", { replace: true }); });
-    }
+    if (LIVE) mountCard(o);
   });
+
+  // The card form, and the price the server actually worked out — which may be less than the offer, if they
+  // have a credit from a visit where nobody could get in.
+  function mountCard(o) {
+    var el = $("#pay-element"); $("#pay-demo").hidden = true; el.hidden = false; el.innerHTML = '<p class="small muted">Loading secure card form</p>';
+    $("#book").disabled = true;
+    api.prepareBooking(state.jobId, o.offer_id, el).then(function (r) {
+      $("#book").disabled = false;
+      var credit = r && r.credit ? Number(r.credit) : 0;
+      $("#pay-credit-row").hidden = !credit;
+      if (credit) {
+        $("#pay-credit").textContent = "-" + money(credit);
+        $("#pay-total").textContent = money(Number(r.amount));
+        $("#book").textContent = "Book " + o.name + " for " + money(Number(r.amount));
+        $("#pay-note").textContent = "We hold " + money(Number(r.amount)) + " on your card and charge it when " + o.name
+          + " arrives. Your " + money(credit) + " credit for the visit we couldn't get into is already off. Any repair work is agreed and paid between you and " + o.name + ".";
+      }
+    }).catch(function (e) { el.innerHTML = ""; toast("Can't book right now", e.message); go("offers", { replace: true }); });
+  }
+
+  /*
+    A declined card is not the end of the booking. The offer we're holding stays open until the customer runs
+    out of time to choose, so the only thing to do is say so and put a fresh card form in front of them.
+  */
+  function payFailed(e) {
+    var o = state.chosen || {};
+    $("#pay-err").hidden = false;
+    $("#pay-err-h").textContent = e.code === "payment_not_authorised" || e.code === "card_declined" ? "That card didn't go through" : "We couldn't take the booking";
+    $("#pay-err-b").textContent = e.message + " " + (o.name || "Your tradie") + "'s offer is still held, so you can try another card \u2014 you haven't been charged.";
+    $("#pay-err").scrollIntoView({ block: "nearest" });
+  }
+  $("#pay-retry").addEventListener("click", function () {
+    $("#pay-err").hidden = true;
+    if (LIVE && state.chosen) mountCard(state.chosen);
+  });
+  $("#pay-back").addEventListener("click", function () { $("#pay-err").hidden = true; go("offers", { replace: true }); });
+
   $("#book").addEventListener("click", function () {
     var b = this, label = b.textContent;
     if (LIVE) { b.disabled = true; b.textContent = "Booking"; }
-    Promise.resolve(api.chooseOffer(state.jobId, state.chosen.offer_id)).catch(function (e) { toast("Not booked", e.message); })
+    Promise.resolve(api.chooseOffer(state.jobId, state.chosen.offer_id))
+      .catch(function (e) {
+        // A dead offer means going back; anything about the card means trying again here.
+        if (["offer_gone", "job_moved", "tradie_busy", "amount_mismatch", "credit_gone", "no_job"].indexOf(e.code) > -1) {
+          toast("Not booked", e.message); go("offers", { replace: true });
+        } else payFailed(e);
+      })
       .then(function () { b.disabled = false; b.textContent = label; });
   });
 
@@ -287,6 +377,7 @@
     $("#wait-tip").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>' + WAIT[job.trade] + "</span>";
     $("#wait-tip").hidden = st === "arrived";
     drawTracking(job);
+    drawLate(job);
     $("#cancel-job").hidden = st === "arrived" || !$("#cancel-box").hidden;
     if (st === "arrived") $("#cancel-box").hidden = true;
     if (st !== "booked") alertOnce(st, job);
@@ -327,6 +418,26 @@
       : (tk.away_m != null && tk.away_m < 1000 ? "About " + (Math.round(tk.away_m / 100) * 100) + " m away" : "Moving now");
   }
 
+  /*
+    The tradie is past the end of the band they offered plus the grace period. The customer is sitting there with
+    a problem and a map that isn't moving, so spell out the one thing they probably don't know: at this point
+    cancelling costs nothing. Dismissable, because plenty of people would rather wait for the tradie they chose.
+  */
+  var lateDismissed = false;
+  function drawLate(job) {
+    var grace = (C.rules.lateGraceMin || 20) * 60000;
+    var over = job.arrive_by && Date.now() > job.arrive_by + grace;
+    var show = !!over && !lateDismissed && ["booked", "on_way", "close_by"].indexOf(job.status) > -1;
+    $("#late-box").hidden = !show;
+    if (!show) return;
+    var t = job.tradie || {};
+    $("#late-h").textContent = (t.name || "Your tradie") + " is running late";
+    $("#late-b").textContent = "They said they'd be there by " + time(job.arrive_by) + ". Cancelling costs you nothing now, "
+      + "and you haven't been charged for the call-out \u2014 or you can keep waiting.";
+  }
+  $("#late-wait").addEventListener("click", function () { lateDismissed = true; $("#late-box").hidden = true; });
+  $("#late-cancel").addEventListener("click", function () { $("#late-box").hidden = true; $("#cancel-job").click(); });
+
   // ---------- confirm ----------
   function toConfirm(job) {
     if (current() === "confirm") return;
@@ -339,9 +450,39 @@
       '<div class="line"><span>Call-out<small>' + esc(t.tier) + "</small></span><span class=\"amt\">" + money(job.call_out) + "</span></div>" +
       '<div class="line"><span>Booking fee</span><span class="amt">' + money(job.booking_fee) + "</span></div>" +
       '<div class="line total"><span>Charged by WizzRepairs</span><span class="amt">' + money(window.TT_total(job.call_out)) + "</span></div>";
+    drawRepair(job);
     $("#problem-box").hidden = true; $("#not-done").hidden = false;
     go("confirm", { replace: true });
   }
+  /*
+    The repair itself. WizzRepairs doesn't charge it and never holds it, so all we can honestly do is show what
+    the tradie wrote down and give the customer a way to say it's wrong. That record is the only thing either
+    side has to point at later, which is why it's worth showing even though no money moves through us.
+  */
+  function drawRepair(job) {
+    var r = job.repair, t = job.tradie || {};
+    $("#c-repair").hidden = !r;
+    $("#repair-wrong").hidden = !r || !!(r && r.disputed_at);
+    $("#repair-box").hidden = true;
+    if (r) {
+      $("#c-repair-t").textContent = (r.agreed != null ? (t.name || "Your tradie") + " recorded " + money(r.agreed) + " agreed for the repair work. " : "")
+        + (r.note ? "\u201c" + r.note + "\u201d " : "")
+        + (r.disputed_at ? "You've told us this isn't what was agreed. We're looking into it and the payout is on hold."
+          : "WizzRepairs doesn't charge this \u2014 you pay " + (t.name || "your tradie") + " directly.");
+    }
+    // Nobody could get in, so the next visit is discounted. Said here and again on the final screen.
+    var ra = job.reattempt;
+    $("#c-reattempt").hidden = !ra;
+    if (ra) $("#c-reattempt-t").textContent = "We couldn't get in, so your next call-out is " + money(ra.credit)
+      + " cheaper. Book it within " + ra.days + " days and the credit comes off automatically.";
+  }
+  $("#repair-wrong").addEventListener("click", function () { $("#repair-box").hidden = false; this.hidden = true; $("#repair-why").focus(); });
+  $("#send-repair-dispute").addEventListener("click", function () {
+    Promise.resolve(api.disputeRepair(state.jobId, $("#repair-why").value)).catch(function (e) { toast("Not sent", e.message); });
+    toast("Sent to WizzRepairs", "We'll be in touch, and we've put the payout on hold.");
+    $("#repair-box").hidden = true;
+  });
+
   $("#stars").innerHTML = [1, 2, 3, 4, 5].map(function (n) { return '<button aria-label="' + n + ' stars" data-s="' + n + '">' + STAR + "</button>"; }).join("");
   $("#stars").addEventListener("click", function (e) {
     var b = e.target.closest("[data-s]"); if (!b) return; state.stars = +b.getAttribute("data-s");
@@ -356,15 +497,51 @@
   });
 
   // ---------- final ----------
+  /*
+    The end of an unhappy path. Whatever went wrong, this screen owes the customer three things: the truth about
+    why, something they can do next that might actually work, and -- since they came here with a burst pipe --
+    what to do in the meantime. "Try again" is only offered where trying again has a real chance.
+  */
   function toFinal(h, sub, noOffers) {
     $("#final-h").textContent = h; $("#final-sub").textContent = sub;
-    $("#final-actions").innerHTML = (noOffers ? '<button class="btn btn-primary" id="try-later">Book for later today</button>' : "") + '<button class="btn btn-secondary" id="restart">Back to start</button>';
+    var cause = state.job && state.job.no_offers_cause;
+    var acts = [];
+    if (noOffers) {
+      // Everyone busy: a tradie finishing a job in the next few minutes changes the answer, so trying again is
+      // worth it. Nobody online at all: it isn't, so lead with booking a time.
+      if (cause !== "none_online") acts.push('<button class="btn btn-primary" id="try-again">Try again now</button>');
+      acts.push('<button class="btn ' + (cause === "none_online" ? "btn-primary" : "btn-secondary") + '" id="try-sched">Book a time instead</button>');
+      acts.push('<button class="btn btn-secondary" id="try-later">Ask for later today</button>');
+    }
+    // A visit nobody could get into leaves a credit. Lead with it: it is the only reason they'd come back.
+    var ra = state.job && state.job.reattempt;
+    if (ra) acts.unshift('<button class="btn btn-primary" id="try-return">Book a return visit, ' + money(ra.credit) + ' off</button>');
+    acts.push('<button class="btn btn-secondary" id="restart">Back to start</button>');
+    $("#final-actions").innerHTML = acts.join("");
+    var tip = noOffers && SAFETY[state.trade];
+    $("#final-sub").innerHTML = esc(sub) + (tip ? '<br><br><b>In the meantime:</b> ' + esc(tip) : "");
     go("final", { replace: true });
   }
   document.addEventListener("click", function (e) {
-    if (e.target.id === "restart" || e.target.id === "try-later") {
+    var id = e.target.id;
+    if (id === "try-return") {
+      var ra = (state.job && state.job.reattempt) || {};
+      var tr = state.job && state.job.trade;
+      if (unwatch) unwatch();
+      state.history = []; state.jobId = null;
+      if (tr) pickTrade(tr);
+      offerSchedule("Pick a day and a window. Your " + money(ra.credit || 0) + " credit comes off at the end.");
+      return;
+    }
+    if (id === "restart" || id === "try-later" || id === "try-again" || id === "try-sched") {
       state.history = []; if (unwatch) unwatch();
-      if (e.target.id === "try-later") { pickTrade(state.trade); var r = $('input[name="when"][value="today"]'); if (r) r.checked = true; return; }
+      if (id === "try-later" || id === "try-again") {
+        pickTrade(state.trade);
+        var r = $('input[name="when"][value="' + (id === "try-again" ? "now" : "today") + '"]');
+        if (r) { r.checked = true; $("#sched").hidden = true; }
+        return;
+      }
+      if (id === "try-sched") { pickTrade(state.trade); offerSchedule("Pick a day and an arrival window."); return; }
       go("home", { replace: true });
     }
   });

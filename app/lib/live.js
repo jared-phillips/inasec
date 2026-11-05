@@ -41,11 +41,15 @@
 
   function token() { return Promise.resolve(tok); }
 
-  function http(method, path, body) {
+  // `opts.keepalive` lets a request finish after the page is hidden or unloaded: used for the last location
+  // fix as the tradie switches to their maps app.
+  function http(method, path, body, opts) {
     return token().then(function (t) {
       var h = { "Content-Type": "application/json" };
       if (t) h.Authorization = "Bearer " + t;
-      return fetch(api(path), { method: method, headers: h, body: body === undefined || method === "GET" ? undefined : JSON.stringify(body) });
+      var req = { method: method, headers: h, body: body === undefined || method === "GET" ? undefined : JSON.stringify(body) };
+      if (opts && opts.keepalive) req.keepalive = true;
+      return fetch(api(path), req).then(function (r) { noteRequest(true); return r; }, function (e) { noteRequest(false); throw e; });
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (!r.ok) {
@@ -55,6 +59,46 @@
         return j;
       });
     }, function () { var e = new Error("No connection. Check your signal and try again."); e.code = "offline"; throw e; });
+  }
+
+  function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
+
+  /*
+    Connection banner. Two different problems, and the difference matters to someone with a burst pipe:
+    their phone has no signal, or our back end is unreachable. The first fixes itself; the second needs a
+    phone call, so that banner carries the number and a link to a page that works without us.
+    Requests that fail while offline are not errors worth a dialog -- the app polls, so it catches up.
+  */
+  var netBad = 0;
+  function connectionBanner() {
+    var el = document.getElementById("wr-net");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "wr-net";
+      el.setAttribute("role", "status");
+      el.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:60;padding:9px 14px;text-align:center;"
+        + "font:13px/1.35 system-ui,-apple-system,sans-serif;background:#fff4d6;color:#1a1d21;border-bottom:1px solid #e8d48a";
+      el.hidden = true;
+      document.body.appendChild(el);
+    }
+    var C = window.TT_CONFIG || {};
+    var offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    var unreachable = !offline && netBad >= 3;
+    el.hidden = !(offline || unreachable);
+    if (el.hidden) return;
+    el.innerHTML = offline
+      ? "<b>You're offline.</b> We'll pick up where you left off as soon as you're back."
+      : "<b>We can't reach WizzRepairs.</b> If this is an emergency, call us on " + esc(C.supportPhone || "")
+        + ' &middot; <a href="help.html">What to do</a>';
+  }
+  function noteRequest(ok) {
+    netBad = ok ? 0 : Math.min(netBad + 1, 9);
+    connectionBanner();
+  }
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("online", function () { netBad = 0; connectionBanner(); window.dispatchEvent(new Event("wr-reconnected")); });
+    window.addEventListener("offline", connectionBanner);
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", connectionBanner); else connectionBanner();
   }
 
   // ---------------------------------------------------------------- phone sign-in sheet
@@ -79,13 +123,14 @@
           '<div data-step="phone" style="display:grid;gap:12px"><label class="field"><span>Mobile</span><input class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="0400 000 000" value="' + (opts.phone || "") + '"></label>' +
           '<button class="btn btn-primary" data-send id="tt-send-code">Text me a code</button></div>' +
           '<div data-step="code" hidden style="display:grid;gap:12px"><label class="field"><span>Code</span><input class="input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>' +
-          '<button class="btn btn-primary" data-verify>Continue</button><button class="link" data-again>Send a new code</button></div>' +
+          '<button class="btn btn-primary" data-verify>Continue</button><button class="link" data-again>Send a new code</button>' +
+          '<p class="small muted" data-help hidden></p></div>' +
           '<p class="danger" data-err role="alert"></p>' +
           '<button class="link" data-close>Cancel</button></div>';
         host.appendChild(m);
         var phoneIn = m.querySelector('[data-step=phone] input'), codeIn = m.querySelector('[data-step=code] input'), err = m.querySelector("[data-err]");
-        var num = null;
-        function close(ok) { m.remove(); if (!ok) reject(Object.assign(new Error("Sign-in cancelled"), { code: "cancelled" })); }
+        var num = null, helpTimer = null;
+        function close(ok) { clearTimeout(helpTimer); m.remove(); if (!ok) reject(Object.assign(new Error("Sign-in cancelled"), { code: "cancelled" })); }
         function busy(b, on, label) { b.disabled = on; if (label) b.textContent = label; }
 
         function send() {
@@ -95,6 +140,16 @@
           var b = m.querySelector("[data-send]"); busy(b, true, "Sending");
           http("POST", "auth/start", { phone: num }).then(function (r) {
             m.querySelector("[data-step=phone]").hidden = true; m.querySelector("[data-step=code]").hidden = false;
+            // Nothing after half a minute usually means the wrong number, not a broken service. Say the number
+            // back to them: it is the mistake they can actually find.
+            var help = m.querySelector("[data-help]");
+            clearTimeout(helpTimer);
+            helpTimer = setTimeout(function () {
+              var C = window.TT_CONFIG || {};
+              help.hidden = false;
+              help.innerHTML = "No code yet? Check we have the right number: <b>" + esc(num) + "</b>. Texts can take a few minutes in poor reception. "
+                + "Send a new code, or call us on " + esc(C.supportPhone || "") + ".";
+            }, 30000);
             // Only ever set when no SMS provider is configured, i.e. local development.
             if (r && r.dev_code) { codeIn.value = r.dev_code; err.textContent = "Development mode: code " + r.dev_code; }
             codeIn.focus();
@@ -118,7 +173,7 @@
           });
         }
 
-        function again() { m.querySelector("[data-step=phone]").hidden = false; m.querySelector("[data-step=code]").hidden = true; codeIn.value = ""; }
+        function again() { clearTimeout(helpTimer); m.querySelector("[data-help]").hidden = true; m.querySelector("[data-step=phone]").hidden = false; m.querySelector("[data-step=code]").hidden = true; codeIn.value = ""; }
 
         m.querySelector("[data-send]").addEventListener("click", send);
         m.querySelector("[data-verify]").addEventListener("click", verify);

@@ -96,10 +96,14 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   await T.until(() => T.$("#offers [data-offer]"), "job offer on tradie home");
   T.click(T.$("#offers [data-offer]"));
   await T.until(() => T.screen() === "offer", "offer screen");
-  assert.match(T.$("#earn").textContent, /You get\$133\.00/, "30 min is the top tier: $190 less 30% on the default card");
-  T.click(T.$('#eta-pick input[value="45"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
-  assert.match(T.$("#earn").textContent, /You get\$105\.00/, "45 min: $150 less 30%");
-  T.click(T.$('#eta-pick input[value="20"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
+  assert.strictEqual(T.$$("#eta-pick input").length, 4, "four arrival bands to choose from");
+  assert.match(T.$("#earn").textContent, /You get\$133\.00/, "under 30 min is the top band: $190 less 30% on the default card");
+  T.click(T.$('#eta-pick input[value="hour"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
+  assert.match(T.$("#earn").textContent, /You get\$105\.00/, "30 min to an hour: $150 less 30%");
+  T.click(T.$('#eta-pick input[value="hrs3"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
+  assert.match(T.$("#earn").textContent, /You get\$94\.50/, "one to three hours: $135 less 30%");
+  assert.match(T.$("#earn").textContent, /promising to be there within 1 - 3 hrs/, "and what they're committing to");
+  T.click(T.$('#eta-pick input[value="fast"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
   T.click("#send-offer");
   await T.until(() => T.screen() === "home" && !T.$("#sent-box").hidden, "offer sent");
 

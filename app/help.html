@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WizzRepairs: if the app isn't working</title>
+<meta name="description" content="What to do if the WizzRepairs app isn't working.">
+<!--
+  Deliberately dumb. No config, no API call, no framework: this page has to render when the database is down,
+  when the functions are failing and when the phone is offline (the service worker caches it). Anything clever
+  in here is one more thing that can break at the only moment this page matters.
+-->
+<link rel="stylesheet" href="../assets/css/tokens.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<link rel="icon" href="../assets/brand/favicon.svg">
+</head>
+<body>
+<main class="wrap" style="max-width:34em;padding:40px 16px 56px">
+  <img src="../assets/brand/wizzrepairs-logo.svg" alt="WizzRepairs" width="210" height="26">
+  <h1 style="margin-top:28px">If the app isn't working</h1>
+
+  <p class="danger" style="margin-top:20px"><b>Gas leak, fire, flood near power, or anyone hurt? Call 000 now.</b>
+  Don't wait for us.</p>
+
+  <h2 style="margin-top:28px">Call us</h2>
+  <p>If you need a tradie and the app won't load, call <b>1300 000 000</b>, 7am to 10pm every day. Tell us your
+  address, what's happening, and how soon you need someone. We'll arrange it by phone.</p>
+
+  <h2 style="margin-top:28px">Make it safe while you wait</h2>
+  <ul>
+    <li><b>Water:</b> turn it off at the mains. The tap is usually near your front boundary.</li>
+    <li><b>Electrical:</b> switch off the affected circuit at the switchboard. Don't touch anything wet.</li>
+    <li><b>Gas:</b> get everyone out, don't use switches or phones inside, then call 000.</li>
+    <li><b>Broken glass:</b> keep people and pets away and close the room off.</li>
+    <li><b>Water through the ceiling:</b> buckets under the drips, and stay off the roof.</li>
+  </ul>
+
+  <h2 style="margin-top:28px">If you already have a job booked</h2>
+  <p>Your booking still stands even if the app won't load, and your tradie has your job details. If you can't
+  reach them through the app, call us on <b>1300 000 000</b> and we'll connect you.</p>
+
+  <h2 style="margin-top:28px">If you're a tradie</h2>
+  <p>Call us and we'll pass jobs on by phone. Your payouts are unaffected by an app outage.</p>
+
+  <p style="margin-top:32px"><a class="btn btn-secondary" href="./">Try the app again</a></p>
+  <p class="small muted" style="margin-top:20px">WizzRepairs &middot; hello@wizzrepairs.com</p>
+</main>
+</body>
+</html>

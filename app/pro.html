@@ -152,8 +152,9 @@
       <p class="muted" id="of-where"></p>
       <p id="of-desc" class="quote-desc"></p>
       <div class="field"><span>How soon can you be there?</span><div class="eta-pick" id="eta-pick"></div></div>
+      <p class="small muted" style="margin:-4px 2px 10px">Pick the band you can commit to. The customer sees the band, and you have until the end of it.</p>
       <div class="lines" id="earn"></div>
-      <p class="small muted">Your licence number is attached to the offer. If you arrive more than <span data-grace>20</span> minutes after your time, the call-out isn't paid to you.</p>
+      <p class="small muted">Your licence number is attached to the offer. If you arrive more than <span data-grace>20</span> minutes after the end of the band you picked, the call-out isn't paid to you.</p>
     </div>
     <div class="foot" style="grid-template-columns:1fr 2fr"><button class="btn btn-secondary" id="pass">Pass</button><button class="btn btn-primary" id="send-offer">Send offer</button></div>
   </section>
@@ -173,6 +174,12 @@
         <div class="actions2"><button class="btn btn-primary btn-sm" id="loc-go">Turn on location</button><button class="btn btn-secondary btn-sm" id="loc-no">Not now</button></div>
       </div>
       <div class="map-wrap" id="j-map" hidden></div>
+      <!-- Shown when fixes stop arriving, which on a web app is routine rather than exceptional. -->
+      <div class="loc-ask" id="loc-lost" hidden>
+        <b id="loc-lost-t">We've lost your location</b>
+        <p class="small" id="loc-lost-b"></p>
+        <div class="actions2"><button class="btn btn-primary btn-sm" id="loc-resume">Send my location now</button></div>
+      </div>
       <p class="small muted" id="loc-why" hidden></p>
 
       <div class="arrive" id="j-arrive"><span>Arrive by</span><b id="j-by"></b></div>
@@ -181,6 +188,16 @@
       <p id="j-status" class="muted" aria-live="polite"></p>
       <button class="btn btn-primary big-action" id="primary">On my way</button>
       <p class="small muted" id="j-repair" hidden>Quote any repair work to the customer directly. If they go ahead, they pay you, not through the app.</p>
+      <!-- A record, not a charge. WizzRepairs never takes this money; this is so there's something to point at. -->
+      <div class="evidence" id="repair-box" hidden>
+        <b>What did you agree for the repair?</b>
+        <p class="small">The customer pays you directly, so this isn't a charge. Writing it down means there's a record if anyone remembers it differently later.</p>
+        <label class="field"><span>Agreed price <small>(leave blank if there's no repair work)</small></span><input class="input" inputmode="decimal" id="repair-amt" placeholder="420"></label>
+        <label class="field"><span>What for? <small>(optional)</small></span><textarea class="input" id="repair-note" maxlength="300" rows="2" placeholder="New mixer tap supplied and fitted"></textarea></label>
+        <button class="btn btn-primary btn-sm" id="repair-save">Save the record</button>
+        <p class="small muted" id="repair-status" aria-live="polite"></p>
+      </div>
+      <button class="link" id="repair-open" hidden>Record the repair price</button>
 
       <!-- Can't get in: evidence before the call-out is payable without access -->
       <div class="evidence" id="na-box" hidden>

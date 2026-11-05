@@ -49,7 +49,9 @@ const LISTS = {
   payout_status: ['waiting_confirmation', 'scheduled', 'paid', 'forfeited', 'held', 'failed'],
   offer_status: ['sent', 'chosen', 'not_chosen', 'withdrawn', 'expired', 'handed_back'],
   ops_action: ['hold_payout', 'release_payout', 'cancel_and_refund'],
-  tier: ['fast', 'hour', 'later'],
+  no_offers_cause: ['none_online', 'all_busy'],
+  callback_status: ['new', 'called', 'booked', 'referred', 'closed'],
+  tier: ['fast', 'hour', 'hrs3', 'later'],
   quote_status: ['sent', 'approved', 'declined', 'paid', 'failed', 'withdrawn'],
   payment_status: ['pending', 'held', 'captured', 'cancelled', 'failed', 'refunded'],
   payout_state: ['pending', 'held', 'released', 'forfeited', 'failed', 'reversed'],
@@ -89,13 +91,16 @@ const SCHEMA = {
       ['payout_status', 't', 'payout_status'], ['payout_hold', 'b'], ['quote_total', 'cur'], ['quote_status', 't', 'quote_status'],
       ['handed_back_by', 't'], ['ops_action', 't', 'ops_action'],
       ['photos_ref', 't'], ['job_token_hash', 't'], ['last_chased_at', 'dt'], ['notes', 't'],
-      ['window_start', 'dt'], ['window_end', 'dt'], ['wizz_pct', 'n'], ['no_access_evidence', 't']],
+      ['window_start', 'dt'], ['window_end', 'dt'], ['wizz_pct', 'n'], ['no_access_evidence', 't'],
+      ['no_offers_cause', 't', 'no_offers_cause'], ['late_told_at', 'dt'], ['tracking_lost_at', 'dt'],
+      ['repair_agreed', 'cur'], ['repair_note', 't'], ['repair_at', 'dt'], ['repair_disputed_at', 'dt'], ['repair_dispute', 't'],
+      ['credit', 'cur'], ['reattempt_of', 't'], ['reattempt_credit', 'cur'], ['reattempt_used_on', 't']],
     fx: ['customer_total', 'late', 'wizz_share', 'tradie_payout', 'confirm_overdue']
   },
   Offers: {
     key: 'offer_ref',
     cols: [['offer_ref', 't'], ['sent_at', 'dt'], ['job_id', 't'], ['tradie_id', 't'], ['eta_min', 'n'], ['call_out', 'cur'],
-      ['licence_number', 't'], ['status', 't', 'offer_status'], ['notes', 't'], ['tier', 't', 'tier'], ['wizz_pct', 'n'], ['fee_card_id', 't']],
+      ['licence_number', 't'], ['status', 't', 'offer_status'], ['notes', 't'], ['band', 't'], ['tier', 't', 'tier'], ['wizz_pct', 'n'], ['fee_card_id', 't']],
     fx: ['tradie_name']
   },
   // Each tradie's call-out prices and WizzRepairs' share. Edit a row here and it's saved to the app.
@@ -103,7 +108,7 @@ const SCHEMA = {
   'Fee cards': {
     key: 'fee_card_id',
     cols: [['fee_card_id', 't'], ['tradie_id', 't'], ['business_name', 't'], ['trade', 't', 'trades'], ['fast_30min', 'cur'],
-      ['within_1hr', 'cur'], ['later_today', 'cur'], ['wizz_pct', 'n'], ['switched_off', 'b'], ['note', 't'], ['updated_by', 't'], ['updated_at', 'dt']],
+      ['within_1hr', 'cur'], ['within_3hr', 'cur'], ['later_today', 'cur'], ['wizz_pct', 'n'], ['switched_off', 'b'], ['note', 't'], ['updated_by', 't'], ['updated_at', 'dt']],
     fx: []
   },
   Messages: {
@@ -148,15 +153,22 @@ const SCHEMA = {
     key: 'date',
     cols: [['date', 'd'], ['control_id', 't'], ['check', 't'], ['result', 't'], ['done_by', 't'], ['link', 't']], fx: []
   },
+  // People who need a trade we don't cover, or a job the app can't take. Call them back.
+  Callbacks: {
+    key: 'callback_id',
+    cols: [['callback_id', 't'], ['created', 'dt'], ['mobile', 't'], ['trade', 't', 'trades'], ['postcode', 't'],
+      ['detail', 't'], ['status', 't', 'callback_status'], ['notes', 't']], fx: []
+  },
   Log: { key: 'at', cols: [['at', 'dt'], ['level', 't'], ['source', 't'], ['message', 't']], fx: [] }
 };
 
 const CONFIG_DEFAULTS = [
   ['booking_fee', 6.99, 'Paid by the customer, kept by WizzRepairs'],
   ['platform_share', 0.30, 'Share of the call-out kept by WizzRepairs. TO BE CONFIRMED (30 to 33%)'],
-  ['tier1_max_min', 30, 'Arrival under 30 min'], ['tier1_price', 190, 'Call-out, excluding the booking fee'],
-  ['tier2_max_min', 60, 'Arrival under 1 hour'], ['tier2_price', 150, ''],
-  ['tier3_max_min', 600, 'Later today (before closing)'], ['tier3_price', 120, 'Defaults only. Each tradie\'s real prices are on the Fee cards tab.'],
+  ['tier1_max_min', 30, 'Band 1: there under 30 min'], ['tier1_price', 190, 'Call-out, excluding the booking fee'],
+  ['tier2_max_min', 60, 'Band 2: there in 30 min to 1 hr'], ['tier2_price', 150, ''],
+  ['tier3_max_min', 180, 'Band 3: there in 1 to 3 hrs'], ['tier3_price', 135, ''],
+  ['tier4_max_min', 600, 'Band 4: later today (before closing)'], ['tier4_price', 120, 'Defaults only. Each tradie\'s real prices are on the Fee cards tab.'],
   ['cancel_fee', 49, 'Charged after the tradie sets off. Includes the booking fee.'],
   ['cancel_tradie_gets', 35, 'Paid to the tradie out of the cancellation fee'],
   ['free_cancel_min', 5, 'Free cancellation window after booking'],
@@ -344,7 +356,8 @@ function buildFormulas_(ss) {
       check_id_link: `=ARRAYFORMULA(IF(((A2:A="")+(${T('docs_ref')}="")+(${T('id_deleted_at')}<>""))>0,"",HYPERLINK(${cfgRef_('admin_url')}&"?ref="&${T('docs_ref')}&"&rec="&A2:A,"Check ID")))`
     },
     Jobs: {
-      customer_total: `=ARRAYFORMULA(IF(A2:A="",,IF(${j('call_out')}="","",${j('call_out')}+${j('booking_fee')})))`,
+      // Less any return-visit credit, which is what we actually charged the card.
+      customer_total: `=ARRAYFORMULA(IF(A2:A="",,IF(${j('call_out')}="","",${j('call_out')}+${j('booking_fee')}-IF(${j('credit')}="",0,${j('credit')}))))`,
       late: `=ARRAYFORMULA(IF(A2:A="",,IF(((${j('arrived_at')}="")+(${j('arrive_by')}=""))>0,"",${j('arrived_at')}>${j('arrive_by')}+${cfgRef_('late_grace_min')}/1440)))`,
       wizz_share: `=ARRAYFORMULA(IF(A2:A="",,IF(${j('call_out')}="","",ROUND(${j('call_out')}*IF(${j('wizz_pct')}="",${cfgRef_('platform_share')},${j('wizz_pct')}/100),2))))`,
       tradie_payout: `=ARRAYFORMULA(IF(A2:A="",,IF(${j('call_out')}="","",IF(${j('late')}=TRUE,0,${j('call_out')}-${j('wizz_share')}))))`,
@@ -433,7 +446,7 @@ function buildReadme_(sh) {
     ['Tradies: one row per application or tradie. Key: tradie_id.', ''],
     ['Jobs: one row per customer request. Key: job_id. tradie_id points at the Tradies tab.', ''],
     ['Offers: one row per tradie offer on a job.', ''],
-    ['Fee cards: what each tradie charges for a call-out (arrives in 30 min, within 1 hour, later today) and the share WizzRepairs keeps (wizz_pct, e.g. 30). Edit a row and it saves to the app. Blank tradie_id = everyone; blank trade = every repair type. The most specific card wins. Tick switched_off to stop using a card. Changes apply to new offers only.', ''],
+    ['Fee cards: what each tradie charges for a call-out, one price per arrival band (under 30 min, 30 min to 1 hr, 1 to 3 hrs, later today), and the share WizzRepairs keeps (wizz_pct, e.g. 30). Edit a row and it saves to the app. Blank tradie_id = everyone; blank trade = every repair type. The most specific card wins. Tick switched_off to stop using a card. Changes apply to new offers only.', ''],
     ['Messages: every message between customers and tradies. Neither side sees the other\'s number.', ''],
     ['Payments, Payouts: card payments and tradie payouts, copied from the app every minute. (Quotes is no longer used: repair work is agreed between the customer and the tradie.)', ''],
     ['Working from this sheet: change Tradies > status to approve (active) or pause (suspended) a tradie. Use Jobs > ops_action to hold or release a payout, or cancel and refund a job. Notes save back to the app.', ''],
@@ -795,7 +808,7 @@ function handleJobRequest_(p) {
 }
 
 function tierFor_(eta) {
-  for (let i = 1; i <= 3; i++) if (Number(eta) <= Number(cfg_('tier' + i + '_max_min'))) return Number(cfg_('tier' + i + '_price'));
+  for (let i = 1; i <= 4; i++) if (Number(eta) <= Number(cfg_('tier' + i + '_max_min'))) return Number(cfg_('tier' + i + '_price'));
   return null;
 }
 
@@ -1294,11 +1307,12 @@ function onOpsEdit(e) {
   let body = null;
   if (tab === 'Fee cards') {
     if (['fee_card_id', 'business_name', 'updated_by', 'updated_at'].indexOf(name) !== -1) return;
-    // Save once the three prices and the share are all filled in.
-    const need = ['fast_30min', 'within_1hr', 'later_today', 'wizz_pct'];
+    // Save once all four prices and the share are filled in.
+    const need = ['fast_30min', 'within_1hr', 'within_3hr', 'later_today', 'wizz_pct'];
     if (need.some(k => cell(k) === '')) { toast_('Fee card: fill in ' + need.join(', ') + ' and it will save.'); return; }
     body = { action: 'fee_card_save', fee_card_id: String(cell('fee_card_id') || ''), tradie_id: String(cell('tradie_id') || '').trim(),
-      trade: String(cell('trade') || '').trim(), fast_30min: cell('fast_30min'), within_1hr: cell('within_1hr'), later_today: cell('later_today'),
+      trade: String(cell('trade') || '').trim(), fast_30min: cell('fast_30min'), within_1hr: cell('within_1hr'),
+      within_3hr: cell('within_3hr'), later_today: cell('later_today'),
       wizz_pct: cell('wizz_pct'), active: cell('switched_off') !== true, note: String(cell('note') || '') };
   } else if (tab === 'Tradies') {
     const id = cell('tradie_id');

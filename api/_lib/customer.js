@@ -31,7 +31,13 @@ async function createJob(user, b) {
   const address = text(b.address, 200), postcode = String(b.postcode || (String(b.address || "").match(/\b(2\d{3})\b/) || [])[1] || "");
   if (!address) fail(400, "address_required", "Add your address.");
   if (!C.zonePostcodes.includes(postcode)) fail(422, "outside_zone", `We're only in Sydney's ${C.launchZone} for now.`);
-  if (!R.isOpen()) fail(422, "closed", `We're open ${C.hours.label}.`);
+  // Out of hours we can't send anyone now, but we can take a booking for a window tomorrow, so the answer is
+  // "pick a time", not "come back later". A scheduled request is allowed whatever the clock says; the window
+  // itself is still checked against service hours below.
+  if (b.when !== "schedule" && !R.isOpen()) {
+    fail(422, "closed", `We're open ${C.hours.label}. You can still book the first window of the day.`,
+      { can_schedule: true, open_hour: C.hours.open, close_hour: C.hours.close });
+  }
   const open = await db.one("select id from jobs where customer_id = $1 and status = any($2::text[]) limit 1", [user.id, ["offers", ...J.ACTIVE]]);
   if (open) fail(409, "job_open", "You already have a job in progress.", { job_id: open.id });
 
@@ -52,7 +58,12 @@ async function createJob(user, b) {
       when, address, postcode, text(b.access, 200), name || user.first_name, user.phone, C.fees.booking, winStart, winEnd]);
   await event(db, job.id, "requested", "customer", { trade: trade.id, postcode });
   const n = await J.dispatch(job);
-  if (!n) await event(db, job.id, "no_tradie_online", "system", { trade: trade.id, postcode }, { alert: true });
+  if (!n) {
+    const blocked = await J.blockedTradies(job);
+    await event(db, job.id, "no_tradie_online", "system",
+      Object.assign({ trade: trade.id, postcode }, blocked.length ? { blocked_on_payouts: blocked.length, blocked_tradies: blocked.map((b) => b.id) } : {}),
+      { alert: true });
+  }
   return J.customerView(job.id);
 }
 
@@ -184,6 +195,53 @@ async function messages(user, id) { return relay.list(await ownJob(user, id)); }
 async function sendMessage(user, id, b) { const job = await ownJob(user, id); await relay.deliver(job, "customer", b.body, "app"); return relay.list(job); }
 async function call(user, id) { return relay.call(await ownJob(user, id), "customer"); }
 
+/*
+  The customer says that isn't what was agreed. We can't settle it by refunding, because we never held the
+  money, so what this does is honest about that: it records their version next to the tradie's and puts it in
+  front of ops. It also holds the call-out payout, which is the only lever we do have.
+*/
+async function disputeRepair(user, id, b) {
+  const job = await ownJob(user, id);
+  if (!job.repair_at) fail(409, "nothing_recorded", "Your tradie hasn't recorded a repair price for this job.");
+  const why = text(b.text, 1000) || "Disputed";
+  await db.q("update jobs set repair_disputed_at = now(), repair_dispute = $2, payout_hold = true where id = $1", [id, why]);
+  await db.q("update payouts set status = 'held' where job_id = $1 and status = 'pending'", [id]);
+  await event(db, id, "repair_disputed", "customer", { text: text(b.text, 300) }, { alert: true, tradie_id: job.tradie_id });
+  return J.customerView(id);
+}
+
+/*
+  Are we visibly short of tradies right now? Jobs waiting for offers, against tradies who are online and able
+  to take work. Two counts, cheap enough to run on the config call, and deliberately conservative: below
+  surge.minJobs we say nothing, because two jobs and one tradie is a Tuesday, not a surge.
+*/
+async function surgeNow() {
+  const C = R.C().surge || {};
+  const open = await db.one("select count(*)::int as n from jobs where status = 'offers'");
+  if (open.n < Number(C.minJobs || 3)) return false;
+  const free = await db.one(`select count(*)::int as n from tradies
+    where status = 'active' and online and payouts_enabled and last_seen_at > now() - interval '3 hours'
+      and not exists (select 1 from jobs j where j.tradie_id = tradies.id and j.status = any($1::text[]))`, [J.ACTIVE]);
+  if (!free.n) return true;
+  return open.n / free.n >= Number(C.jobsPerTradie || 1.5);
+}
+
+/*
+  A trade we don't cover, or a job the app can't take. Previously these went through as an ordinary request,
+  found nobody, and the person was told "no one is free" — which is a lie dressed as a shortage. Now we take
+  a number and call them back.
+*/
+async function callback(b) {
+  const C = R.C();
+  const phone = String(b.mobile || b.phone || "").replace(/[^\d+]/g, "").slice(0, 16);
+  if (phone.replace(/\D/g, "").length < 8) fail(400, "mobile_required", "Add your mobile so we can call you back.");
+  const detail = text(b.detail, 500);
+  if (!detail) fail(400, "detail_required", "Tell us what needs fixing.");
+  const row = await db.one(`insert into callbacks (phone, trade, detail, postcode) values ($1, $2, $3, $4) returning id`,
+    [phone, C.trades.some((t) => t.id === b.trade) ? b.trade : null, detail, String(b.postcode || "").slice(0, 4)]);
+  return { ok: true, id: String(row.id) };
+}
+
 async function waitlist(b) {
   const C = R.C();
   const phone = String(b.mobile || "").replace(/[^\d+]/g, "").slice(0, 16);
@@ -192,4 +250,4 @@ async function waitlist(b) {
   return { ok: true };
 }
 
-module.exports = { scheduleWindow, createJob, getJob, currentJob, book, confirmBooking, notifyBooked, cancel, confirm, problem, waitlist, messages, sendMessage, call };
+module.exports = { disputeRepair, callback, surgeNow, scheduleWindow, createJob, getJob, currentJob, book, confirmBooking, notifyBooked, cancel, confirm, problem, waitlist, messages, sendMessage, call };

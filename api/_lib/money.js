@@ -16,6 +16,32 @@ const { event } = require("./events");
 
 const num = db.num;
 
+/*
+  The credit from a wasted call-out, and what it is worth against this booking.
+
+  A customer who paid for a tradie to turn up and couldn't let them in has paid for nothing. The credit is how
+  we ask for a second chance. Two rules keep it safe:
+    - it comes out of WizzRepairs' share (the booking fee plus our cut of the call-out), never the tradie's;
+    - so it is capped at that share. If our share on this job is small, the credit is simply smaller.
+  Spent once: the granting job records which job spent it, and that is set in the same transaction as the booking.
+*/
+async function reattemptCredit(customerId, callOut, pct, runner = db) {
+  const C = R.C();
+  const worth = Number((C.reattempt || {}).credit || 0);
+  if (!worth) return { job_id: null, amount: 0 };
+  const row = await runner.one(`select id, reattempt_credit from jobs
+     where customer_id = $1 and reattempt_credit > 0 and reattempt_used_on is null
+       and no_access_at > now() - make_interval(days => $2)
+     order by no_access_at desc limit 1`, [customerId, Number(C.reattempt.days)]);
+  if (!row) return { job_id: null, amount: 0 };
+  const ourShare = R.round2(Number(C.fees.booking) + R.split(callOut, pct).platform_fee);
+  const amount = Math.max(0, Math.min(R.round2(num(row.reattempt_credit)), ourShare));
+  return { job_id: amount > 0 ? row.id : null, amount };
+}
+
+// What the customer actually pays for a call-out, after any credit.
+const dueNow = (callOut, credit) => R.round2(R.total(callOut) - Number(credit || 0));
+
 async function ensureCustomer(user) {
   if (user.stripe_customer_id) return user.stripe_customer_id;
   const c = await stripe().customers.create({ phone: user.phone, name: user.first_name || undefined, metadata: { user_id: user.id } },
@@ -28,7 +54,8 @@ async function ensureCustomer(user) {
 // Customer picked an offer: create the card hold. The browser confirms it with Stripe.js, then calls confirmBooking.
 async function createBookingIntent(user, job, offer) {
   const customer = await ensureCustomer(user);
-  const amount = R.total(offer.call_out);
+  const credit = await reattemptCredit(user.id, offer.call_out, offer.platform_pct);
+  const amount = dueNow(offer.call_out, credit.amount);
   // Drop any earlier unfinished attempt for this job (e.g. they went back and chose someone else).
   const old = await db.q("select * from payments where job_id = $1 and kind = 'call_out' and status = 'pending'", [job.id]);
   for (const p of old) {
@@ -46,7 +73,8 @@ async function createBookingIntent(user, job, offer) {
   });
   await db.q("insert into payments (job_id, kind, stripe_payment_intent, amount, status) values ($1, 'call_out', $2, $3, 'pending')",
     [job.id, pi.id, amount]);
-  return { client_secret: pi.client_secret, payment_intent: pi.id, amount };
+  return { client_secret: pi.client_secret, payment_intent: pi.id, amount,
+    credit: credit.amount, credit_from: credit.job_id, call_out: num(offer.call_out), booking_fee: Number(R.C().fees.booking) };
 }
 
 // Called by the app after Stripe.js confirms, and again by the Stripe webhook (whichever is first wins).
@@ -63,13 +91,22 @@ async function confirmBooking(jobId, piId, actor = "customer") {
     if (!offer) return { stale: "offer_gone" };
     const busy = await t.one("select 1 from jobs where tradie_id = $1 and status = any($2::text[])", [offer.tradie_id, ["booked", "on_way", "close_by", "arrived"]]);
     if (busy) return { stale: "tradie_busy" };
-    if (pi.amount !== R.cents(R.total(offer.call_out))) return { stale: "amount_mismatch" };
+    // Priced again here rather than trusted from the hold. If the credit was spent elsewhere between the two
+    // steps the amounts disagree and the booking is refused, which fails closed: we never over-discount.
+    const credit = await reattemptCredit(job.customer_id, offer.call_out, offer.platform_pct, t);
+    if (pi.amount !== R.cents(dueNow(offer.call_out, credit.amount))) return { stale: "amount_mismatch" };
 
     await t.q("update payments set status = 'held', stripe_charge = $2 where stripe_payment_intent = $1", [pi.id, pi.latest_charge || null]);
     // A scheduled booking is due by the end of the window the customer picked; otherwise by the tradie's own ETA.
     const job2 = await t.one(`update jobs set status = 'booked', tradie_id = $2, offer_id = $3, call_out = $4, eta_min = $5,
-      platform_pct = $6, arrive_by = coalesce(window_end, now() + make_interval(mins => $5)), booked_at = now() where id = $1 returning *`,
-      [jobId, offer.tradie_id, offer.id, offer.call_out, offer.eta_min, offer.platform_pct]);
+      platform_pct = $6, arrive_by = coalesce(window_end, now() + make_interval(mins => $5)), booked_at = now(),
+      credit = $7, reattempt_of = $8 where id = $1 returning *`,
+      [jobId, offer.tradie_id, offer.id, offer.call_out, offer.eta_min, offer.platform_pct, credit.amount, credit.job_id]);
+    // Spend the credit inside the same transaction, and only if nothing else has.
+    if (credit.job_id) {
+      const spent = await t.one("update jobs set reattempt_used_on = $2 where id = $1 and reattempt_used_on is null returning id", [credit.job_id, jobId]);
+      if (!spent) return { stale: "credit_gone" };
+    }
     const others = await t.q(`update offers set status = case when id = $2 then 'chosen' else 'not_chosen' end
       where job_id = $1 and status = 'sent' returning tradie_id, status`, [jobId, offer.id]);
     await event(t, jobId, "booked", actor, { offer_id: offer.id, call_out: num(offer.call_out), eta_min: offer.eta_min }, { tradie_id: offer.tradie_id });
@@ -255,5 +292,5 @@ async function refundJob(jobId) {
   }
 }
 
-module.exports = { ensureCustomer, createBookingIntent, confirmBooking, heldPayment, captureCallOut, releaseHold, captureCancelFee,
+module.exports = { reattemptCredit, dueNow, ensureCustomer, createBookingIntent, confirmBooking, heldPayment, captureCallOut, releaseHold, captureCancelFee,
   chargeQuote, settleQuotePayment, createPayouts, releasePayout, releaseJobPayouts, releaseDuePayouts, refundJob };

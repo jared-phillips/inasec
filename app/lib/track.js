@@ -8,7 +8,12 @@
     - send a fix immediately whenever the app comes back to the foreground, so even a pocketed phone emits a
       point at every traffic light they check it;
     - tell the server the time of every fix, so the customer's map can say "2 min ago" or stop showing a van
-      that isn't moving, instead of quietly lying about where someone is.
+      that isn't moving, instead of quietly lying about where someone is;
+    - push one last fix as the app goes into the background, with keepalive so it survives the page being
+      frozen, which is the single most useful point on the whole drive: it marks where they were when they
+      switched to the maps app;
+    - watch for the permission being revoked mid-job, and for our own silence, and tell the app (onLost) so the
+      tradie sees a plain "we've lost you" rather than a map that has quietly stopped.
   Background tracking needs a native app. That's a real decision to make later, not something to fake here.
 
   Permission: we never trigger the browser prompt cold. A dismissed prompt on a phone is close to permanent and
@@ -16,7 +21,8 @@
 */
 (function () {
   var T = (window.TT_CONFIG || {}).tracking || {};
-  var state = { on: false, jobId: null, watch: null, lock: null, lastSent: 0, lastPos: null, send: null, onFix: null };
+  var state = { on: false, jobId: null, watch: null, lock: null, lastSent: 0, lastPos: null, send: null, onFix: null,
+    onLost: null, every: (T.pingSeconds || 20), gapTimer: null, lost: null, permWatch: null };
 
   function supported() { return !!(navigator.geolocation && window.isSecureContext); }
 
@@ -63,7 +69,7 @@
     var p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
     var now = Date.now();
     var moved = metres(state.lastPos, p);
-    var due = now - state.lastSent >= (T.pingSeconds || 20) * 1000;
+    var due = now - state.lastSent >= state.every * 1000;
     // Either enough time has passed or they've actually gone somewhere. A phone sitting on a bench reports a
     // new "position" every second or two from noise alone; there's no reason to carry that to the server.
     if (!force && !due && moved < (T.minMoveMetres || 60)) return;
@@ -73,7 +79,50 @@
     var body = { lat: p.lat, lng: p.lng, accuracy: Math.round(pos.coords.accuracy || 0) };
     if (pos.coords.heading != null && !isNaN(pos.coords.heading) && pos.coords.speed > 0.7) body.heading = Math.round(pos.coords.heading);
     if (state.onFix) state.onFix(p, null);
-    state.send(body).then(function (r) { if (state.onFix) state.onFix(p, r); }).catch(function () { /* a dropped fix is not worth a message */ });
+    state.send(body, force ? { keepalive: true } : null).then(function (r) {
+      // The server decides the next interval from how far out they are. Ignore anything silly.
+      var next = r && Number(r.next_ping_sec);
+      if (next >= 5 && next <= 120) state.every = next;
+      clearLost();
+      if (state.onFix) state.onFix(p, r);
+    }).catch(function () { /* a dropped fix is not worth a message; the gap watchdog covers a run of them */ });
+  }
+
+  // "We've lost you", said once per reason. pro.js turns this into a line on the job screen.
+  function lost(reason) {
+    if (state.lost === reason) return;
+    state.lost = reason;
+    if (state.onLost) state.onLost(reason);
+  }
+  function clearLost() { if (state.lost) { state.lost = null; if (state.onLost) state.onLost(null); } }
+
+  // Nothing has reached the server for a while. On a phone in a pocket that is normal, so this is a prompt to
+  // bring the app back up, not an error.
+  function watchGap() {
+    stopGap();
+    state.gapTimer = setInterval(function () {
+      if (!state.on) return;
+      var quiet = Date.now() - (state.lastSent || 0);
+      if (quiet > (T.gapMinutes || 3) * 60000) lost("gap");
+    }, 30000);
+  }
+  function stopGap() { if (state.gapTimer) { clearInterval(state.gapTimer); state.gapTimer = null; } }
+
+  // The tradie can revoke location in browser settings halfway through a drive. Notice it rather than
+  // discovering it from an absence of fixes.
+  function watchPermission() {
+    if (!navigator.permissions || !navigator.permissions.query) return;
+    navigator.permissions.query({ name: "geolocation" }).then(function (s) {
+      state.permWatch = s;
+      s.onchange = function () { if (state.on && s.state !== "granted") lost("denied"); };
+    }).catch(function () {});
+  }
+
+  // Going into the background: get one more fix away with keepalive, so the last known point is where they
+  // were when they switched apps, not where they were a minute before that.
+  function onHide() {
+    if (!state.on || document.visibilityState === "visible") return;
+    if (state.lastPos) post({ coords: { latitude: state.lastPos.lat, longitude: state.lastPos.lng, accuracy: 0 } }, true);
   }
 
   function onVisible() {
@@ -88,12 +137,12 @@
     Start sending. `send(body)` does the actual request (pro.js owns the API client); `onFix(point, reply)` is
     called locally as each fix is taken so the map moves without waiting for a round trip.
   */
-  function start(jobId, send, onFix) {
+  function start(jobId, send, onFix, onLost) {
     if (!supported()) return false;
     if (state.on && state.jobId === jobId) return true;
     stop();
-    state.on = true; state.jobId = jobId; state.send = send; state.onFix = onFix;
-    state.lastSent = 0; state.lastPos = null;
+    state.on = true; state.jobId = jobId; state.send = send; state.onFix = onFix; state.onLost = onLost || null;
+    state.lastSent = 0; state.lastPos = null; state.every = (T.pingSeconds || 20); state.lost = null;
     state.watch = navigator.geolocation.watchPosition(
       function (pos) { post(pos, false); },
       function (e) { if (e.code === 1) stop(); },   // permission withdrawn mid-job: stop, don't nag
@@ -101,14 +150,35 @@
     );
     hold();
     document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onHide);
+    watchGap();
+    watchPermission();
     return true;
   }
 
   function stop() {
     if (state.watch != null) navigator.geolocation.clearWatch(state.watch);
     document.removeEventListener("visibilitychange", onVisible);
+    document.removeEventListener("visibilitychange", onHide);
+    window.removeEventListener("pagehide", onHide);
+    stopGap();
+    if (state.permWatch) { try { state.permWatch.onchange = null; } catch (_) {} state.permWatch = null; }
     release();
     state.on = false; state.jobId = null; state.watch = null; state.send = null; state.onFix = null;
+    state.onLost = null; state.lost = null;
+  }
+
+  // Ask the browser for a fix right now and send it. The "I'm back" button when we've lost them.
+  function resume() {
+    if (!state.on) return Promise.resolve(false);
+    return new Promise(function (resolve) {
+      navigator.geolocation.getCurrentPosition(
+        function (pos) { post(pos, true); resolve(true); },
+        function (e) { if (e.code === 1) lost("denied"); resolve(false); },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      );
+    });
   }
 
   // One fix, for the moment they tap "I've arrived": worth recording because that tap takes the customer's money.
@@ -124,5 +194,6 @@
   }
 
   window.WR_TRACK = { supported: supported, permission: permission, ask: ask, start: start, stop: stop, once: once,
-    running: function () { return state.on; } };
+    resume: resume, running: function () { return state.on; }, every: function () { return state.every; },
+    lost: function () { return state.lost; } };
 })();

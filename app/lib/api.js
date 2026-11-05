@@ -137,6 +137,9 @@
       post("jobConfirm", { job_id: id, rating: stars, review: note || "" });
       return Promise.resolve();
     },
+    callback: function () { return Promise.resolve({ ok: true, demo: true }); },
+    disputeRepair: function (id) { return Promise.resolve(jobs[id]); },
+    surge: function () { return Promise.resolve(false); },
     reportProblem: function (id, text) { jobs[id].problem = text || "Reported"; post("jobStatus", { job_id: id, status: "disputed", note: text }); emit(id); return Promise.resolve(); },
 
     /* Messages with the tradie. LIVE: GET/POST jobs/:id/messages (relayed by text, numbers private). Here the tradie answers. */
