@@ -368,6 +368,32 @@ alter table jobs   add column if not exists platform_pct numeric(6,4);   -- copi
 alter table jobs   add column if not exists window_start timestamptz;    -- "Pick a time": the arrival window the customer chose
 alter table jobs   add column if not exists window_end   timestamptz;
 
+-- ---------------------------------------------------------------- dispatch: online windows, waves, escalation
+-- `online` stays the explicit flag the tradie set; `online_until` is when it lapses by itself. Both have to
+-- hold for a tradie to be reachable, so nothing but a deliberate action can put someone back on.
+alter table tradies add column if not exists online_until    timestamptz;
+alter table tradies add column if not exists overnight       boolean not null default false;
+alter table tradies add column if not exists went_offline_at timestamptz;   -- explicit off, and it stays off
+alter table tradies add column if not exists snooze_until    timestamptz;
+alter table tradies add column if not exists offer_misses    int not null default 0;
+alter table tradies add column if not exists ring_for_urgent boolean not null default false;
+alter table tradies add column if not exists timezone        text not null default 'Australia/Sydney';
+
+-- Which wave reached this tradie, and which channels have already been spent on them. Recorded so a
+-- re-run of the tick can never double-text or double-ring anyone.
+alter table dispatches add column if not exists wave         int not null default 1;
+alter table dispatches add column if not exists sms_at       timestamptz;
+alter table dispatches add column if not exists voice_at     timestamptz;
+alter table dispatches add column if not exists accepted_via text;          -- push | link | sms | voice
+create index if not exists dispatches_open_idx on dispatches (job_id) where response is null;
+-- 'missed' = the window ran out with no answer on any channel, which is what feeds the miss counter.
+alter table dispatches drop constraint if exists dispatches_response_check;
+alter table dispatches add  constraint dispatches_response_check check (response in ('offered','passed','missed'));
+
+-- How far the job has widened, and when that wave opened.
+alter table jobs add column if not exists wave    int not null default 0;
+alter table jobs add column if not exists wave_at timestamptz;
+
 -- ---------------------------------------------------------------- messages between customer and tradie
 -- Neither side ever sees the other's number. Messages sent in the app are also texted to the other person
 -- from our relay number; replies to that text come back through /api/v1/sms/inbound and land here.

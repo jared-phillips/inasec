@@ -108,12 +108,29 @@ async function tick() {
   try { nudged = await J.nudgeLostTracking(); } catch (e) { console.error("tracking", e.message); }
   // Tradies past their band plus the grace period: tell the customer, once, that cancelling is free.
   try { told = await J.tellCustomerLate(); } catch (e) { console.error("late", e.message); }
-  // Tradies who closed the app hours ago aren't really available.
-  const stale = await db.q("update tradies set online = false where online and last_seen_at < now() - interval '3 hours' returning id");
+  /*
+    Shifts that have run out. This is the whole reason going online carries an expiry: the server holds
+    the state, so nothing the phone does can end a shift, and without this a tradie who closed the app
+    and forgot would still be getting offers at midnight. They are told, by push and not by text -- the
+    job number only ever carries jobs.
+  */
+  const stale = await db.q(`update tradies set online = false, overnight = false, online_until = null, online_since = null
+    where online and coalesce(online_until, 'epoch'::timestamptz) <= now() returning id, user_id`);
+  for (const t of stale) {
+    try {
+      await push.notify(t.user_id, { title: "You're off shift", body: "Your shift has ended. Tap to go back online when you're ready for work.", url: "/app/pro.html", tag: "shift" });
+    } catch (e) { console.error("shift-end push", e.message); }
+  }
+  // Jobs nobody has taken yet: widen to the next wave of tradies.
+  let widened = 0;
+  try { widened = await J.widenDueJobs(); } catch (e) { console.error("widen", e.message); }
+  // ...and spend the next channel on tradies who haven't answered the push.
+  let escalated = null;
+  try { escalated = await J.escalateDue(); } catch (e) { console.error("escalate", e.message); }
   // Severe weather: at most one look at the Bureau's warnings every 15 minutes, however often tick runs.
   let storm = null;
   try { storm = await weather.maybeCheck(); } catch (e) { console.error("weather", e.message); }
-  return { closed, released, went_offline: stale.length, tracking_nudges: nudged, late_told: told, weather: storm };
+  return { closed, released, went_offline: stale.length, tracking_nudges: nudged, late_told: told, weather: storm, widened, escalated };
 }
 
 function payoutState(job, payouts) {
@@ -220,7 +237,10 @@ async function action(b, by) {
       const t = await db.one(`update tradies set status = $2,
           approved_at = case when $2 = 'active' and approved_at is null then now() else approved_at end,
           saas_free_until = case when $2 = 'active' and saas_free_until is null then (now() + make_interval(months => $3))::date else saas_free_until end,
-          online = case when $2 = 'active' then online else false end
+          online = case when $2 = 'active' then online else false end,
+          online_until = case when $2 = 'active' then online_until else null end,
+          overnight = case when $2 = 'active' then overnight else false end,
+          went_offline_at = case when $2 = 'active' then went_offline_at else now() end
         where id = $1 returning *`, [b.tradie_id, b.status, R.C().fees.tradieFreeMonths]);
       if (!t) fail(404, "not_found");
       await event(db, null, "tradie_status", "ops", { tradie_id: t.id, status: b.status, by: who }, { tradie_id: t.id });

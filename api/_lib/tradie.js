@@ -205,14 +205,58 @@ async function stripeDashboard(user) {
 }
 
 // ---------------------------------------------------------------- online and offers
-async function setOnline(user, on) {
+/*
+  Going on or off shift. The state is absolute, never a flip, so a double tap, a retried request or a
+  stale tab can't invert it -- and because the server is the only thing holding it, nothing the phone
+  does (closing the tab, dying, losing the service worker) can change it either.
+
+  Going on sets when it lapses. Going off is explicit and sticky: went_offline_at is recorded and
+  nothing ever infers someone back on.
+*/
+async function setOnline(user, on, opts = {}) {
   const t = await mine(user);
   if (on) {
     if (t.status !== "active") fail(403, "not_active", "You can go online once your account is approved.");
     if (!t.payouts_enabled) fail(403, "payouts_needed", "Set up payouts first so we can pay you.");
+    const lapsed = expiredPapers(t);
+    if (lapsed) fail(403, "papers_expired", `Your ${lapsed} has expired. Send us the new one and we'll put you back on.`);
+    const overnight = !!opts.overnight;
+    const until = new Date(R.onlineUntil(Date.now(), t.timezone, overnight));
+    await db.q(`update tradies set online = true, overnight = $2, online_until = $3,
+        online_since = coalesce(online_since, now()), went_offline_at = null, snooze_until = null,
+        offer_misses = 0, last_seen_at = now() where id = $1`, [t.id, overnight, until]);
+    await J.dispatchOpenJobsTo({ ...t, online: true });
+  } else {
+    await offline(t.id, "self");
   }
-  await db.q("update tradies set online = $2, online_since = case when $2 then now() else null end, last_seen_at = now() where id = $1", [t.id, !!on]);
-  if (on) await J.dispatchOpenJobsTo({ ...t, online: true });
+  return feed(user);
+}
+
+// Licence or insurance out of date: they can still see the app, they just can't be sent work.
+function expiredPapers(t) {
+  const past = (d) => d && new Date(d).getTime() < Date.now();
+  if (past(t.licence_expiry)) return "licence";
+  if (past(t.insurance_expiry)) return "insurance";
+  return null;
+}
+
+/*
+  Take a tradie off shift. One place, so every route to it -- their own switch, signing out, being
+  suspended, papers lapsing, ignoring offers -- leaves the same state behind and can't be undone by
+  anything that merely looks like activity.
+*/
+async function offline(tradieId, why) {
+  await db.q(`update tradies set online = false, overnight = false, online_until = null, online_since = null,
+    went_offline_at = now(), last_seen_at = now() where id = $1`, [tradieId]);
+  return why;
+}
+
+// Quiet for a while without going off shift: the pressure valve that stops someone switching off for good.
+async function snooze(user, mins) {
+  const t = await mine(user);
+  const C = R.C();
+  const n = Math.min(Math.max(Number(mins) || C.rules.snoozeMin, 5), 240);
+  await db.q("update tradies set snooze_until = now() + make_interval(mins => $2), last_seen_at = now() where id = $1", [t.id, n]);
   return feed(user);
 }
 

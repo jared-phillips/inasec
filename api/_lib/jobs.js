@@ -131,26 +131,70 @@ async function tradieJobView(job, tradieId) {
   };
 }
 
-// Online tradies who can take this job right now.
+/*
+  Reachable: the tradie turned it on, it hasn't lapsed, and they aren't snoozed. All three are server
+  state, so a closed tab or a flat battery can't change any of them -- and a null `online_until` counts
+  as lapsed, so the one way back on is a deliberate action. Never infer that someone is available.
+*/
+const REACHABLE = `t.status = 'active' and t.online and t.payouts_enabled
+  and coalesce(t.online_until, 'epoch'::timestamptz) > now()
+  and (t.snooze_until is null or t.snooze_until <= now())`;
+
+/*
+  Tradies who could take this job right now, best first.
+
+  The order is what stops dispatch feeling like spam. Their own patch comes first; then whoever has been
+  offered the least lately, because always ranking the same person first gives one tradie every job and
+  the rest none, and the ones getting nothing leave; then record. A true distance rank wants a stored
+  last-known position, which we don't keep outside an active job -- worth adding once there are enough
+  tradies per postcode for it to change the answer.
+*/
 async function eligibleTradies(job, t = db) {
-  return t.q(`select t.* from tradies t
-    where t.status = 'active' and t.online and t.payouts_enabled
+  const C = R.C();
+  return t.q(`select t.*,
+      (t.base_postcode = $2) as own_patch,
+      (select count(*) from dispatches d2 where d2.tradie_id = t.id and d2.notified_at > now() - interval '24 hours') as recent_offers
+    from tradies t
+    where ${REACHABLE}
       and $1 = any(t.trades)
       and (cardinality(t.postcodes) = 0 or $2 = any(t.postcodes))
       and not (t.id = any($3::text[]))
-      and t.last_seen_at > now() - interval '3 hours'
       and not exists (select 1 from jobs j where j.tradie_id = t.id and j.status = any($4::text[]))
-      and not exists (select 1 from dispatches d where d.job_id = $5 and d.tradie_id = t.id)`,
-    [job.trade, job.postcode, job.handed_back_by || [], ACTIVE, job.id]);
+      and not exists (select 1 from dispatches d where d.job_id = $5 and d.tradie_id = t.id)
+      and (select count(*) from dispatches d3 where d3.tradie_id = t.id
+             and d3.notified_at > now() - interval '1 hour'
+             and (d3.response is null or d3.response = 'missed')) < $6
+    order by own_patch desc nulls last, recent_offers asc, t.rating desc nulls last, t.late_count asc, t.jobs_done desc`,
+    [job.trade, job.postcode, job.handed_back_by || [], ACTIVE, job.id, C.rules.maxOffersPerHour]);
 }
 
-async function dispatch(job) {
+// "now" is the emergency: it can't afford a one-at-a-time hunt. A booked window can.
+const urgent = (job) => job.when_wanted === "now";
+const waveSizes = (job) => (urgent(job) ? R.C().rules.fastWaveSizes : R.C().rules.waveSizes);
+
+// How many tradies this job is allowed to have reached by the end of wave n (1-based).
+function waveReach(job, n) {
+  return waveSizes(job).slice(0, n).reduce((a, b) => a + b, 0);
+}
+
+/*
+  Open the next wave. Wave 1 goes to the single best-matched tradie (four at once on the fast band,
+  where twenty seconds of hunting costs the customer more than a wasted notification); each later wave
+  widens. Only push goes out here -- the text and the call are the tick's job, one tradie at a time.
+*/
+async function dispatch(job, wave = null) {
   const C = R.C();
-  const list = await eligibleTradies(job);
+  const n = wave || (job.wave || 0) + 1;
+  const already = await db.one("select count(*)::int as n from dispatches where job_id = $1", [job.id]);
+  const room = waveReach(job, n) - already.n;
+  if (room <= 0) { await db.q("update jobs set wave = $2, wave_at = now() where id = $1", [job.id, n]); return 0; }
+
+  const list = (await eligibleTradies(job)).slice(0, room);
+  await db.q("update jobs set wave = $2, wave_at = now() where id = $1", [job.id, n]);
   if (!list.length) return 0;
   for (const t of list) {
-    await db.q(`insert into dispatches (job_id, tradie_id, expires_at) values ($1, $2, now() + make_interval(secs => $3))
-      on conflict do nothing`, [job.id, t.id, C.rules.offerWindowSec]);
+    await db.q(`insert into dispatches (job_id, tradie_id, expires_at, wave) values ($1, $2, now() + make_interval(secs => $3), $4)
+      on conflict do nothing`, [job.id, t.id, C.rules.offerWindowSec, n]);
   }
   const trade = (C.trades.find((x) => x.id === job.trade) || {}).label || job.trade;
   await push.notifyTradies(list.map((t) => t.id), {
@@ -158,6 +202,130 @@ async function dispatch(job) {
     url: "/app/pro.html#offers", tag: "job-" + job.id,
   });
   return list.length;
+}
+
+/*
+  The offer as a text message.
+
+  Everything needed to decide is in it: what the job is, where, how far, and what each band pays. The
+  band keys are the accept -- there is no second question, because the band carries both the commitment
+  and the price. Kept inside one 160-character segment wherever it fits, because a second segment
+  doubles the cost of every offer we ever send.
+*/
+async function offerText(tradieId, job) {
+  const F = require("./fees");
+  const prices = F.priceList(await F.cardFor(tradieId, job.trade));
+  const bands = prices.map((p, i) => `${i + 1}=${shortBand(p.key)} $${Math.round(p.price)}`).join(" ");
+  const where = suburb(job.address, job.postcode).trim();
+  return `${job.issue}, ${where}. ${bands} 9=pass. ${appLink(job)}`;
+}
+const shortBand = (key) => ({ fast: "30m", hour: "1h", hrs3: "3h", later: "today" }[key] || key);
+function appLink(job) {
+  const base = String(process.env.APP_URL || "https://" + R.C().domain).replace(/\/$/, "");
+  return `${base}/app/pro.html#job-${job.id}`;
+}
+
+/*
+  Spend the next channel on tradies who haven't answered.
+
+  The ladder is per tradie, not per offer: pushing and texting at the same moment is what makes dispatch
+  feel like a bombardment, so push goes first on its own and the text only follows if nothing happened.
+  A call is last, only on an emergency, and only to someone who asked to be rung -- which turns the most
+  intrusive channel into something they chose rather than something done to them.
+
+  Every step is stamped on the dispatch row, so a re-run of the tick can't double-text or double-ring.
+*/
+async function escalateDue() {
+  const C = R.C();
+  const sms = require("./sms");
+  const relay = require("./relay");
+  let texted = 0, rung = 0;
+
+  const due = await db.q(`select d.*, j.issue, j.address, j.postcode, j.trade, j.when_wanted, j.id as job_id,
+      t.ring_for_urgent, u.phone
+    from dispatches d
+    join jobs j on j.id = d.job_id
+    join tradies t on t.id = d.tradie_id
+    join users u on u.id = t.user_id
+    where d.response is null and j.status = 'offers' and d.expires_at > now()
+      and not exists (select 1 from offers o where o.job_id = d.job_id and o.tradie_id = d.tradie_id and o.status = 'sent')`);
+
+  for (const d of due) {
+    const age = Date.now() - ms(d.notified_at);
+    const job = { id: d.job_id, issue: d.issue, address: d.address, postcode: d.postcode, trade: d.trade, when_wanted: d.when_wanted };
+    if (!d.sms_at && age >= C.rules.smsAfterSec * 1000 && d.phone) {
+      try {
+        await sms.send(d.phone, await offerText(d.tradie_id, job));
+        await db.q("update dispatches set sms_at = now() where job_id = $1 and tradie_id = $2", [d.job_id, d.tradie_id]);
+        texted++;
+      } catch (e) { console.error("offer sms", d.job_id, e.message); }
+      continue;                                        // one channel per tick per tradie
+    }
+    if (!d.voice_at && age >= C.rules.voiceAfterSec * 1000 && d.ring_for_urgent && urgent(job) && d.phone) {
+      try {
+        await relay.ringOffer({ id: d.tradie_id, phone: d.phone }, job);
+        await db.q("update dispatches set voice_at = now() where job_id = $1 and tradie_id = $2", [d.job_id, d.tradie_id]);
+        rung++;
+      } catch (e) { console.error("offer call", d.job_id, e.message); }
+    }
+  }
+  return { texted, rung };
+}
+
+/*
+  Offers that ran out with no answer at all. Three in a row and we take them off shift and say why: a
+  tradie who is not really there absorbs the exclusive window at the front of every wave, which is the
+  one thing sequential dispatch cannot survive.
+*/
+async function countMisses() {
+  const C = R.C();
+  const missed = await db.q(`update dispatches set response = 'missed'
+    where response is null and expires_at <= now() returning tradie_id`);
+  if (!missed.length) return 0;
+  const ids = [...new Set(missed.map((m) => m.tradie_id))];
+  const hit = await db.q(`update tradies set offer_misses = offer_misses + 1 where id = any($1::text[])
+    returning id, user_id, offer_misses`, [ids]);
+  let off = 0;
+  for (const t of hit) {
+    if (t.offer_misses < C.rules.missesBeforeOffline || !await isOnline(t.id)) continue;
+    await db.q(`update tradies set online = false, overnight = false, online_until = null, online_since = null,
+      went_offline_at = now(), offer_misses = 0 where id = $1`, [t.id]);
+    off++;
+    try {
+      await push.notify(t.user_id, { title: "We've taken you offline", body: `${C.rules.missesBeforeOffline} offers went unanswered, so you've stopped getting them. Tap to go back on.`, url: "/app/pro.html", tag: "shift" });
+    } catch (e) { console.error("miss push", e.message); }
+  }
+  return off;
+}
+async function isOnline(tradieId) {
+  const r = await db.one(`select 1 as x from tradies t where t.id = $1 and t.online
+    and coalesce(t.online_until, 'epoch'::timestamptz) > now()`, [tradieId]);
+  return !!r;
+}
+
+// Every waiting job that is due to widen. The tick's entry point.
+async function widenDueJobs() {
+  const open = await db.q("select * from jobs where status = 'offers'");
+  let n = 0;
+  for (const job of open) { try { n += await widenIfDue(job); } catch (e) { console.error("widen", job.id, e.message); } }
+  await countMisses();
+  return n;
+}
+
+/*
+  Widen a waiting job if its wave has had its turn and nobody has offered. Called from the tick, so the
+  step is a minute rather than the twenty seconds a per-offer timer would buy -- the trade for not
+  taking on another vendor to hold the clock.
+*/
+async function widenIfDue(job) {
+  const C = R.C();
+  if (!job || job.status !== "offers") return 0;
+  const sent = await db.one("select count(*)::int as n from offers where job_id = $1 and status = 'sent'", [job.id]);
+  if (sent.n > 0) return 0;
+  const since = Date.now() - ms(job.wave_at || job.offers_open_at);
+  if (since < C.rules.waveSeconds * 1000) return 0;
+  if ((job.wave || 0) >= waveSizes(job).length) return 0;
+  return dispatch(job, (job.wave || 0) + 1);
 }
 
 // A tradie just went online: show them open jobs they haven't seen.
@@ -168,8 +336,8 @@ async function dispatchOpenJobsTo(tradie) {
   let n = 0;
   for (const job of open) {
     const ok = (await eligibleTradies(job)).some((t) => t.id === tradie.id);
-    if (ok) { await db.q(`insert into dispatches (job_id, tradie_id, expires_at) values ($1, $2, now() + make_interval(secs => $3))
-      on conflict do nothing`, [job.id, tradie.id, C.rules.offerWindowSec]); n++; }
+    if (ok) { await db.q(`insert into dispatches (job_id, tradie_id, expires_at, wave) values ($1, $2, now() + make_interval(secs => $3), $4)
+      on conflict do nothing`, [job.id, tradie.id, C.rules.offerWindowSec, job.wave || 1]); n++; }
   }
   return n;
 }
@@ -310,4 +478,4 @@ async function sweepJob(job) {
 }
 
 module.exports = { ACTIVE, ms, suburb, bandLabel, tierLabel, nudgeLostTracking, tellCustomerLate, blockedTradies, tradieCard, customerView, tradieJobView, eligibleTradies, dispatch, dispatchOpenJobsTo,
-  closeRequest, sweepJob, cancelShape };
+  closeRequest, sweepJob, cancelShape, REACHABLE, urgent, widenIfDue, widenDueJobs, waveReach, escalateDue, countMisses, offerText };

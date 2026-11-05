@@ -47,6 +47,31 @@ function minutesToClose(now = Date.now()) {
   return C().hours.close * 60 - (h * 60 + m);
 }
 
+/*
+  When a shift started now should lapse, in the tradie's own timezone.
+
+  Going online runs to onlineUntilHour local (10pm) and then has to be set again, which is what stops a
+  tradie who closed the app and forgot from being woken at midnight. The floor matters: someone coming
+  on at 9:50pm should get a usable shift, not ten minutes. Overnight is a separate deliberate choice and
+  runs to overnightUntilHour, because that is where the after-hours premium is and we need the cover.
+
+  Counted in minutes from the local clock, the same way minutesToClose does it, so it is an hour out
+  across a daylight-saving change and exact the rest of the year.
+*/
+function onlineUntil(now = Date.now(), tz = "Australia/Sydney", overnight = false) {
+  const C = load().TT_CONFIG;
+  const hour = overnight ? C.rules.overnightUntilHour : C.rules.onlineUntilHour;
+  let h = 0, m = 0;
+  try {
+    const parts = new Intl.DateTimeFormat("en-AU", { timeZone: tz || "Australia/Sydney", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(now));
+    h = Number(parts.find((p) => p.type === "hour").value);
+    m = Number(parts.find((p) => p.type === "minute").value);
+  } catch { return now + C.rules.onlineMinHours * 3600000; }   // an unknown timezone shouldn't cost them a shift
+  let mins = hour * 60 - (h * 60 + m);
+  if (mins <= 0) mins += 1440;
+  return Math.max(now + mins * 60000, now + C.rules.onlineMinHours * 3600000);
+}
+
 // Sydney local hour, for service hours.
 function sydneyHour(now = Date.now()) {
   return Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", hourCycle: "h23" }).format(new Date(now)));
@@ -57,4 +82,4 @@ function isOpen(now = Date.now()) {
   return h >= open && h < close;
 }
 
-module.exports = { C, load, round2, cents, tierFor, tierByKey, laterTier, total, cancelTerms, split, isOpen, sydneyHour, minutesToClose, sideLive };
+module.exports = { C, load, round2, cents, tierFor, tierByKey, laterTier, total, cancelTerms, split, isOpen, sydneyHour, minutesToClose, sideLive, onlineUntil };

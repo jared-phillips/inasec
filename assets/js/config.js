@@ -56,7 +56,39 @@ window.TT_CONFIG = {
     autoReleaseHours: 48,    // payout released this long after "Job complete" if the customer hasn't confirmed or reported a problem (TBC)
     chooseWindowMin: 30,     // customer has this long to choose an offer before the request closes (free)
     scheduleDays: 7,         // "Pick a time": how far ahead a customer can book
-    windowHours: 2           // ...and how wide the arrival window they pick is
+    windowHours: 2,          // ...and how wide the arrival window they pick is
+
+    /*
+      Dispatch. An offer goes to the best-matched tradie first and widens from there, because a text you
+      win one time in ten is spam and a text you win one time in two is a job. The exception is the
+      30-minute band, where a one-at-a-time hunt costs the customer more than a few wasted notifications.
+    */
+    waveSizes: [1, 3, 99],   // tradies reached on wave 1, 2, 3...
+    fastWaveSizes: [4, 99],  // ...and on the fast band, which can't afford to go one at a time
+    waveSeconds: 60,         // a wave gets this long to answer before the next one opens
+
+    /*
+      The channel ladder, per tradie and not per offer: pushing and texting at the same moment is what
+      makes dispatch feel like a bombardment. Push is free and silent when it fails, so it always goes
+      first. A text is the alarm. A call only ever goes to a tradie who asked to be rung.
+    */
+    smsAfterSec: 60,         // no response to the push by now: text them
+    voiceAfterSec: 120,      // still nothing, fast band, and they opted in: ring them
+
+    // How much we are willing to interrupt one person.
+    maxOffersPerHour: 6,
+    snoozeMin: 30,
+    missesBeforeOffline: 3,  // ignored offers in a row before we take them offline and say so
+
+    /*
+      Going online lapses on its own. The server is the only thing that holds the state, so a closed tab
+      or a flat battery can't turn it off -- which means something has to, or a tradie who forgot gets
+      woken at midnight. It runs to onlineUntilHour local time, with a floor so a late start is still
+      worth having, and overnight is a separate deliberate choice because that is where the premium is.
+    */
+    onlineUntilHour: 22,
+    onlineMinHours: 3,
+    overnightUntilHour: 7
   },
 
   // Live location, while a tradie is driving to a job and not a minute longer.
