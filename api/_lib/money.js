@@ -39,7 +39,7 @@ async function createBookingIntent(user, job, offer) {
     amount: R.cents(amount), currency: "aud", customer,
     capture_method: "manual", setup_future_usage: "off_session",
     automatic_payment_methods: { enabled: true },
-    description: `WizzRepairs ${job.id} call-out (${job.trade})`,
+    description: `InaSec ${job.id} call-out (${job.trade})`,
     statement_descriptor_suffix: "CALL-OUT",
     metadata: { job_id: job.id, offer_id: offer.id, kind: "call_out" },
     transfer_group: job.id,
@@ -136,7 +136,7 @@ async function chargeQuote(user, job, quote) {
     pi = await stripe().paymentIntents.create({
       amount: R.cents(quote.total), currency: "aud", customer, payment_method: basePi.payment_method,
       off_session: true, confirm: true,
-      description: `WizzRepairs ${job.id} repair work`,
+      description: `InaSec ${job.id} repair work`,
       metadata: { job_id: job.id, quote_id: quote.id, kind: "quote" }, transfer_group: job.id,
     }, { idempotencyKey: "quote-" + quote.id });
   } catch (e) {
@@ -205,7 +205,7 @@ async function releasePayout(payoutId, { override = false } = {}) {
       const tr = await stripe().transfers.create({
         amount: R.cents(p.amount), currency: "aud", destination: p.stripe_account_id, transfer_group: p.job_id,
         source_transaction: p.stripe_charge || undefined,
-        description: `WizzRepairs ${p.job_id} ${p.kind.replace("_", " ")}`, metadata: { payout_id: p.id, job_id: p.job_id },
+        description: `InaSec ${p.job_id} ${p.kind.replace("_", " ")}`, metadata: { payout_id: p.id, job_id: p.job_id },
       }, { idempotencyKey: "payout-" + p.id });
       const done = await x.one("update payouts set status = 'released', released_at = now(), stripe_transfer_id = $2, note = null where id = $1 returning *", [p.id, tr.id]);
       await event(x, p.job_id, "payout_released", "system", { payout_id: p.id, amount: num(p.amount), kind: p.kind }, { tradie_id: p.tradie_id });

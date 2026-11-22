@@ -25,7 +25,7 @@ const tierFor = (eta, card) => load().TT_tierFor(eta, card);
 const laterTier = (card) => load().TT_laterTier(card);
 const total = (callOut) => load().TT_total(Number(callOut));
 const cancelTerms = (job, now) => load().TT_cancelTerms(job, now);
-// What WizzRepairs keeps and what the tradie receives from a call-out. `pct` comes from the tradie's fee card
+// What InaSec keeps and what the tradie receives from a call-out. `pct` comes from the tradie's fee card
 // (copied onto the offer and the job when it was made); anything else falls back to the default share.
 function split(gross, pct) {
   const n = pct === null || pct === undefined || pct === "" ? NaN : Number(pct);   // numeric columns arrive as strings

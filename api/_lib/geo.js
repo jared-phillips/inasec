@@ -60,7 +60,7 @@ async function nominatim(address) {
   try {
     const r = await fetch(url, {
       signal: ctl.signal,
-      headers: { "User-Agent": "WizzRepairs/1.0 (+https://wizzrepairs.com)", "Accept-Language": "en-AU" },
+      headers: { "User-Agent": "InaSec/1.0 (+https://inasec.com.au)", "Accept-Language": "en-AU" },
     });
     if (!r.ok) return null;
     const hits = await r.json();

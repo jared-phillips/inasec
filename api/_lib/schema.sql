@@ -1,4 +1,4 @@
--- WizzRepairs production schema (Postgres 16+, hosted on Neon).
+-- InaSec production schema (Postgres 16+, hosted on Neon).
 -- Run once in the Neon SQL editor, or: node db/migrate.js (reads DATABASE_URL).
 -- Safe to re-run: every statement is "if not exists".
 --
@@ -339,7 +339,7 @@ alter table jobs    add column if not exists arrived_lng double precision;
 alter table jobs    add column if not exists arrived_accuracy_m int;
 
 -- ---------------------------------------------------------------- fee cards (31 Oct 2026)
--- What each tradie charges for a call-out and what share WizzRepairs keeps. Managed from the Ops sheet's
+-- What each tradie charges for a call-out and what share InaSec keeps. Managed from the Ops sheet's
 -- "Fee cards" tab. Scope: tradie_id null = everyone, trade null = every repair type. See api/_lib/fees.js.
 create table if not exists fee_cards (
   id            text primary key,                 -- FC-XXXXX
@@ -348,7 +348,7 @@ create table if not exists fee_cards (
   fast          numeric(10,2) not null,           -- arrives within 30 min
   hour          numeric(10,2) not null,           -- within 1 hour
   later         numeric(10,2) not null,           -- later in the day, or a scheduled window
-  platform_pct  numeric(6,4) not null,            -- 0.3000 = WizzRepairs keeps 30% of the call-out
+  platform_pct  numeric(6,4) not null,            -- 0.3000 = InaSec keeps 30% of the call-out
   active        boolean not null default true,
   note          text,
   updated_by    text,

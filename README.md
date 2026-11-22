@@ -8,7 +8,7 @@ Plain HTML/CSS/JS, no build step. The marketing pages go into Webflow, and `app/
 
 - **Trades:** plumber, electrician, locksmith, glazier, roofer, flood and water extraction. One zone (Eastern Suburbs), 7am to 10pm.
 - **Offers:** the job is broadcast to tradies in range. Each has 2 minutes to send an offer with their arrival time. The customer sees up to 3 offers, ranked by arrival time, then rating.
-- **Pricing:** the call-out is tiered by arrival time: under 30 min $190, under 1 hr $150, under 2 hrs $120. A $6.99 booking fee is added. Tradetap keeps 30% of the call-out (TBC). Extra work is quoted by the tradie in the app, approved and paid by the customer in the app, and WizzRepairs keeps the same share (production build, 22 Oct 2026).
+- **Pricing:** the call-out is tiered by arrival time: under 30 min $190, under 1 hr $150, under 2 hrs $120. A $6.99 booking fee is added. Tradetap keeps 30% of the call-out (TBC). Extra work is quoted by the tradie in the app, approved and paid by the customer in the app, and InaSec keeps the same share (production build, 22 Oct 2026).
 - **Accountability:** the tradie's licence number is attached to every offer. Arriving more than 10 minutes late forfeits the call-out payout.
 - **Tracking:** a status timeline (accepted, on their way, close by, arrived, completed) with in-app alerts. No GPS map and no SMS in the MVP.
 - **Completion:** the customer confirms the job is done, which releases the payout (1 to 3 business days). If they don't confirm within 20 business days, the account may be closed.

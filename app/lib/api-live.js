@@ -1,6 +1,6 @@
 /*
   Live data adapter for the customer app. Replaces the demo TT_api (lib/api.js) when TT_CONFIG.customerLive is true.
-  Same interface, plus booking with a real card hold and messages relayed through WizzRepairs. Server: api/v1.js.
+  Same interface, plus booking with a real card hold and messages relayed through InaSec. Server: api/v1.js.
 */
 (function () {
   var C = window.TT_CONFIG, L = window.TT_live;
@@ -44,7 +44,7 @@
     prepareBooking: function (id, offerId, mountEl) {
       return Promise.all([L.http("POST", "jobs/" + id + "/book", { offer_id: offerId }), L.stripe()]).then(function (r) {
         pending = r[0]; stripe = r[1];
-        elements = stripe.elements({ clientSecret: pending.client_secret, appearance: { theme: "stripe", variables: { colorPrimary: "#174bff", borderRadius: "10px", fontFamily: "Plus Jakarta Sans, system-ui, sans-serif" } } });
+        elements = stripe.elements({ clientSecret: pending.client_secret, appearance: { theme: "stripe", variables: { colorPrimary: "#0B1B2E", borderRadius: "10px", fontFamily: "Plus Jakarta Sans, system-ui, sans-serif" } } });
         mountEl.innerHTML = "";
         elements.create("payment", { layout: "tabs", wallets: { applePay: "auto", googlePay: "auto" } }).mount(mountEl);
         return pending;

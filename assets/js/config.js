@@ -1,10 +1,10 @@
 /*
-  WizzRepairs: single source of truth for brand, pricing, rules and integration endpoints.
+  InaSec: single source of truth for brand, pricing, rules and integration endpoints.
   Site and both apps read window.TT_CONFIG. Decisions from the journey board (10 Oct 2026) are noted inline.
 */
 window.TT_CONFIG = {
-  brand: "WizzRepairs",
-  domain: "wizzrepairs.com",
+  brand: "InaSec",
+  domain: "inasec.com.au",
   supportPhone: "1300 000 000",      // placeholder
   launchZone: "Eastern Suburbs",     // start in one zone, branch out later
   zonePostcodes: ["2021", "2022", "2024", "2025", "2026", "2027", "2028", "2029", "2031", "2032", "2033", "2034", "2035", "2036"],
@@ -37,17 +37,17 @@ window.TT_CONFIG = {
     { key: "later", maxMin: 600, price: 120, label: "Later today" }   // any time later, as long as it's before closing
   ],
   fees: {
-    booking: 6.99,           // paid by the customer, kept by WizzRepairs
-    platformShare: 0.30,     // DEFAULT card: WizzRepairs keeps this share of the call-out. Negotiated per tradie on their fee card.
-    tradieSaas: 99,          // per month, from month 13
-    tradieFreeMonths: 12,
+    booking: 6.99,           // paid by the customer, kept by InaSec
+    platformShare: 0.30,     // DEFAULT card: InaSec keeps this share of the call-out. Negotiated per tradie on their fee card.
+    tradieSaas: 99,          // per month, from month 7
+    tradieFreeMonths: 6,
     cardPct: 0.0175, cardFixed: 0.30   // Stripe AU domestic card estimate
   },
   rules: {
     maxOffers: 3,            // customer sees up to 3 offers
     offerWindowSec: 120,     // tradie has 2 minutes to respond
     noTradieMin: 20,         // no offers in 20 min: tell the customer, release the hold
-    lateGraceMin: 20,        // tradie more than 20 min late on their own ETA forfeits the call-out payout
+    lateGraceMin: 10,        // tradie more than 10 min late on their own ETA forfeits the call-out payout (agreed 22 Nov 2026)
     confirmDays: 20,         // customer must confirm the job within 20 business days
     payoutDays: "1 to 3 business days",
     autoReleaseHours: 48,    // payout released this long after "Job complete" if the customer hasn't confirmed or reported a problem (TBC)
@@ -92,7 +92,7 @@ window.TT_CONFIG = {
   // most of it paid to the tradie for their travel time. Once they arrive the call-out is payable.
   // No access: if the tradie arrives, waits noAccessWaitMin and can't reach you, the call-out is payable.
   // Privacy. Photo ID is deleted when it's checked, and never kept longer than idMaxDays.
-  privacy: { idMaxDays: 30, contact: "hello@wizzrepairs.com" },
+  privacy: { idMaxDays: 30, contact: "hello@inasec.com.au" },
 
   cancellation: {
     freeMin: 5,
@@ -101,7 +101,7 @@ window.TT_CONFIG = {
     noAccessWaitMin: 15
   },
 
-  // Onboarding call booking. Paste your sales rep's Calendly event link (e.g. https://calendly.com/name/wizzrepairs-onboarding).
+  // Onboarding call booking. Paste your sales rep's Calendly event link (e.g. https://calendly.com/name/inasec-onboarding).
   // In Calendly, add two invitee questions in this order: "Business name" (a1) and "Mobile" (a2) so they prefill.
   calendly: { url: "" },
   // Google Calendar appointment schedule (replaces Calendly; free on Google Workspace Business Starter).
@@ -126,7 +126,7 @@ window.TT_CONFIG = {
   // Keys (Stripe publishable, Google sign-in, push) come from GET {apiBase}/public-config, not this file.
   apiBase: "/api/v1",
 
-  // Google Apps Script web app (the WizzRepairs Ops sheet). Paste the /exec URL here after deploying
+  // Google Apps Script web app (the InaSec Ops sheet). Paste the /exec URL here after deploying
   // ops/apps-script/Code.gs. When set and customerLive is true, every event below goes to this one URL
   // (the script routes on the "event" field) and the Make webhooks are no longer used.
   appsScriptUrl: "https://script.google.com/macros/s/AKfycbyGem6IqSmQEsmWsIDEdpOB-uyXNZGWND76hwSX6za2PVj7zjTbEvHEjieAaSkkHSk/exec",

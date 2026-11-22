@@ -241,11 +241,11 @@ async function action(b, by) {
       if (!job) fail(404, "not_found");
       await M.refundJob(job.id);
       await db.q(`update jobs set status = 'cancelled', cancelled_at = coalesce(cancelled_at, now()), cancelled_by = 'ops',
-        cancel_reason = coalesce(cancel_reason, 'Cancelled and refunded by WizzRepairs'), payout_hold = true where id = $1`, [job.id]);
+        cancel_reason = coalesce(cancel_reason, 'Cancelled and refunded by InaSec'), payout_hold = true where id = $1`, [job.id]);
       await db.q("update offers set status = 'expired' where job_id = $1 and status = 'sent'", [job.id]);
       await event(db, job.id, "refunded", "ops", { by: who }, { tradie_id: job.tradie_id });
       await push.notify(job.customer_id, { title: "Your job was cancelled and refunded", body: "Any charge for this job has been refunded to your card.", url: "/app/" });
-      if (job.tradie_id) await push.notifyTradies(job.tradie_id, { title: "Job cancelled by WizzRepairs", body: `Job ${job.id} was cancelled. We'll be in touch.`, url: "/app/pro.html" });
+      if (job.tradie_id) await push.notifyTradies(job.tradie_id, { title: "Job cancelled by InaSec", body: `Job ${job.id} was cancelled. We'll be in touch.`, url: "/app/pro.html" });
       return { ok: true };
     }
     // ---------------------------------------------------------------- fee cards

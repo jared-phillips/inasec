@@ -8,7 +8,7 @@ const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness")
 process.env.WR_IGNORE_HOURS = "1";
 process.env.WR_FORCE_LIVE = "1";
 process.env.OPS_SHARED_SECRET = "y".repeat(40);
-process.env.APP_URL = "https://wizzrepairs.com";
+process.env.APP_URL = "https://inasec.com.au";
 process.env.AUTH_SECRET = "test-secret-" + "b".repeat(32);
 process.env.RELAY_WEBHOOK_KEY = "r".repeat(30);
 

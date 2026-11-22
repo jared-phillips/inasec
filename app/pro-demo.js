@@ -1,4 +1,4 @@
-/* WizzRepairs Pro: tradie app prototype. Each action POSTs to the Apps Script web app (endpoints.offer / endpoints.jobStatus),
+/* InaSec Pro: tradie app prototype. Each action POSTs to the Apps Script web app (endpoints.offer / endpoints.jobStatus),
    which updates the Jobs row in the Ops sheet (Apps Script). */
 (function () {
   var C = window.TT_CONFIG, R = C.rules, F = C.fees;
@@ -13,7 +13,7 @@
   function toast(t, b) { var el = $("#toast"); $("#toast-t").textContent = t; $("#toast-b").textContent = b || ""; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(function () { el.classList.remove("show"); }, 3200); }
   function post(key, extra) {
     var url = C.endpoints[key], payload = Object.assign({ event: key, job_id: st.jobId, tradie_id: "t1", at: new Date().toISOString() }, extra || {});
-    if (!url) { console.info("[WizzRepairs Pro demo] " + key, payload); return; }
+    if (!url) { console.info("[InaSec Pro demo] " + key, payload); return; }
     window.TT_send(url, payload).catch(function () { toast("Not sent", "No signal. We'll try again."); });
   }
   $$("[data-grace]").forEach(function (e) { e.textContent = R.lateGraceMin; });
@@ -42,7 +42,7 @@
     st.callOut = t.price;
     $("#earn").innerHTML =
       '<div class="line"><span>Customer pays call-out<small>' + t.label + "</small></span><span class=\"amt\">" + money(t.price) + "</span></div>" +
-      '<div class="line"><span>WizzRepairs share</span><span class="amt">-' + money(share) + "</span></div>" +
+      '<div class="line"><span>InaSec share</span><span class="amt">-' + money(share) + "</span></div>" +
       '<div class="line total"><span>You get</span><span class="amt">' + money(t.price - share) + "</span></div>";
   }
   $("#eta-pick").addEventListener("change", drawEarn); drawEarn();
@@ -114,7 +114,7 @@
     $("#ontime").textContent = late ? "You arrived more than " + R.lateGraceMin + " minutes late, so the call-out payout is forfeited." : "You arrived on time.";
     $("#pay-lines").innerHTML =
       '<div class="line"><span>Call-out</span><span class="amt">' + money(st.callOut) + "</span></div>" +
-      '<div class="line"><span>WizzRepairs share</span><span class="amt">-' + money(share) + "</span></div>" +
+      '<div class="line"><span>InaSec share</span><span class="amt">-' + money(share) + "</span></div>" +
       (late ? '<div class="line"><span>Late arrival</span><span class="amt">-' + money(st.callOut - share) + "</span></div>" : "") +
       '<div class="line total"><span>You get</span><span class="amt">' + money(net) + "</span></div>";
     $("#pay-when").textContent = "Paid " + R.payoutDays + " after Jane confirms the job is done. Repair work is paid to you directly by Jane.";

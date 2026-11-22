@@ -68,7 +68,7 @@ async function deliver(job, fromSide, body, via) {
 
   if (to.phone && sms.configured()) {
     const relay = sms.relayNumber();
-    const who = fromSide === "customer" ? `${from.name} (WizzRepairs customer, ${job.id})` : `${from.name}, your WizzRepairs ${tradeWord(job)}`;
+    const who = fromSide === "customer" ? `${from.name} (InaSec customer, ${job.id})` : `${from.name}, your InaSec ${tradeWord(job)}`;
     const link = "https://" + R.C().domain + (to.side === "tradie" ? "/app/pro.html#chat" : "/app/#chat");
     const tail = relay ? "Reply to this text to answer." : `Reply in the app: ${link}`;
     try {
@@ -120,7 +120,7 @@ async function inbound(req, b) {
     const recent = await db.one("select 1 from job_events where kind = 'relay_unmatched' and detail->>'phone' = $1 and created_at > now() - interval '1 day'", [phone]);
     await event(db, null, "relay_unmatched", "system", { phone, body: body.slice(0, 200) }, { alert: !recent });
     if (!recent && sms.relayNumber()) {
-      try { await sms.raw(phone, "WizzRepairs: this number only passes on messages for a job in progress. For help, email hello@" + R.C().domain + ".", sms.relayNumber()); } catch (_) {}
+      try { await sms.raw(phone, "InaSec: this number only passes on messages for a job in progress. For help, email hello@" + R.C().domain + ".", sms.relayNumber()); } catch (_) {}
     }
     return { ok: true, matched: false };
   }
@@ -182,7 +182,7 @@ async function bridge(req) {
   const p = await partiesOf(job), them = c.caller === "customer" ? p.tradie : p.customer;
   await db.q("update calls set status = 'connecting' where id = $1", [c.id]);
   await event(db, job.id, "call", c.caller, { call_id: c.id }, { tradie_id: job.tradie_id });
-  return dial(them.phone, c.caller === "customer" ? `Connecting you to ${p.tradie.name} from WizzRepairs.` : "Connecting you to your WizzRepairs customer.");
+  return dial(them.phone, c.caller === "customer" ? `Connecting you to ${p.tradie.name} from InaSec.` : "Connecting you to your InaSec customer.");
 }
 
 // Someone rang the relay number directly (e.g. called back a missed call).
@@ -190,7 +190,7 @@ async function voiceInbound(req, b) {
   inboundAllowed(req);
   const phone = e164(b.From || b.from);
   const job = phone ? await jobForPhone(phone) : null;
-  if (!job || !contactOpen(job)) return sorry("This is WizzRepairs. This number only connects calls for a job in progress. Please email us for help.");
+  if (!job || !contactOpen(job)) return sorry("This is InaSec. This number only connects calls for a job in progress. Please email us for help.");
   const p = await partiesOf(job), them = job.side === "customer" ? p.tradie : p.customer;
   const row = await db.one("insert into calls (job_id, caller, status) values ($1, $2, 'connecting') returning id", [job.id, job.side]);
   await event(db, job.id, "call", job.side, { call_id: row.id, inbound: true }, { tradie_id: job.tradie_id });

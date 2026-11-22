@@ -1,5 +1,5 @@
 /*
-  WizzRepairs API (one Vercel function, so we stay inside the Hobby plan's function limit).
+  InaSec API (one Vercel function, so we stay inside the Hobby plan's function limit).
   vercel.json rewrites /api/v1/<anything> here. Every route returns JSON.
 
   Customer:  POST /jobs, GET /jobs/current, GET /jobs/:id, POST /jobs/:id/book, POST /jobs/:id/booked,

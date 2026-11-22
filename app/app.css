@@ -35,7 +35,7 @@ p { margin: 0; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 56px; padding: 0 20px; border-radius: 999px; border: 0; cursor: pointer; font: 600 1.05rem/1 var(--font); text-decoration: none; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
-.btn-primary { background: var(--action); color: #fff; }
+.btn-primary { background: var(--action); color: var(--on-action); }
 .btn-secondary { background: var(--ground); color: var(--ink); }
 .btn-go { background: var(--go); color: #fff; }
 .btn-sm { min-height: 44px; font-size: .95rem; }
@@ -317,7 +317,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 
 /* "You look like you're there" — makes the arrive button the obvious next tap, without pressing it. */
 .btn.at-door { animation: at-door 1.6s ease-in-out infinite; }
-@keyframes at-door { 0%, 100% { box-shadow: 0 0 0 0 rgba(23, 75, 255, .45); } 50% { box-shadow: 0 0 0 10px rgba(23, 75, 255, 0); } }
+@keyframes at-door { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 90, 31, .45); } 50% { box-shadow: 0 0 0 10px rgba(255, 90, 31, 0); } }
 @media (prefers-reduced-motion: reduce) { .btn.at-door { animation: none; outline: 3px solid var(--go-soft); outline-offset: 2px; } }
 
 /* 31 Oct 2026: chosen trade tile, scheduled window, chat */
@@ -326,10 +326,10 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .sched { display: grid; gap: 8px; margin-top: 10px; }
 .sched select.input { appearance: auto; }
 .act { position: relative; }
-.badge { position: absolute; top: 6px; right: 10px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--action); color: #fff; font: 700 .72rem/20px var(--font); text-align: center; }
+.badge { position: absolute; top: 6px; right: 10px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--action); color: var(--on-action); font: 700 .72rem/20px var(--font); text-align: center; }
 .chat { gap: 8px; }
 .bubble { max-width: 82%; padding: 10px 14px; border-radius: 18px; background: var(--ground); line-height: 1.4; white-space: pre-wrap; word-wrap: break-word; }
-.bubble.me { justify-self: end; background: var(--action); color: #fff; border-bottom-right-radius: 6px; }
+.bubble.me { justify-self: end; background: var(--action); color: var(--on-action); border-bottom-right-radius: 6px; }
 .bubble.them { justify-self: start; border-bottom-left-radius: 6px; }
 .bubble.sys { justify-self: center; background: none; color: var(--muted); font-size: .85rem; text-align: center; }
 .bubble time { display: block; margin-top: 4px; font-size: .72rem; opacity: .7; }

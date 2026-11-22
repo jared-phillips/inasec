@@ -1,5 +1,5 @@
 /*
-  WizzRepairs live client, shared by the customer app and the tradie app.
+  InaSec live client, shared by the customer app and the tradie app.
    - Phone sign-in (our own SMS code; see api/_lib/auth.js)
    - API calls with the sign-in token: TT_live.http("POST", "jobs", body)
    - Web push subscription (service worker app/sw.js)

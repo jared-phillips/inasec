@@ -1,37 +1,47 @@
-/* WizzRepairs tokens, from the brand sheet (assets/brand/wizzrepairs-brand-sheet.png).
-   Palette: Midnight Navy #071A3A, Electric Blue #174BFF, White #FFFFFF, Pale Cool Grey #F1F4F8.
-   Navy carries text and structure, Electric Blue carries actions and "help is moving".
-   Typeface: Plus Jakarta Sans, the closest open match to the sheet's bold geometric sans,
-   with a system fallback so pages render instantly on a bad connection. */
-@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+/* InaSec tokens. Source of truth: the InaSec design system (claude.ai artifact UZdCD5XJiBB97QXDvGrUjL).
+   Palette: Night Ink #0B1B2E, Hi-Vis Orange #FF5A1F, Warm Concrete #F4F2EE, paper #FFFFFF.
+   Ink carries text and structure; orange is the signal ("help is moving") and the primary button fill,
+   always with an ink label (white on orange is only 3.1:1). Orange text uses --hivis-text.
+   Typeface: Archivo, with a system fallback so pages render instantly on a bad connection.
+   Legacy names (--navy, --blue, --grey) are kept so existing CSS keeps working. */
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..900&display=swap");
 
 :root {
   /* Brand */
-  --navy: #071a3a;        /* Midnight Navy */
-  --blue: #174bff;        /* Electric Blue */
+  --ink-brand: #0b1b2e;   /* Night Ink */
+  --hivis: #ff5a1f;       /* Hi-Vis Orange */
+  --hivis-text: #c2410c;  /* orange for text, icons and focus on paper */
+  --hivis-soft: #ffe8dc;
   --white: #ffffff;
-  --grey: #f1f4f8;        /* Pale Cool Grey */
+  --concrete: #f4f2ee;    /* Warm Concrete */
+
+  /* Legacy names, remapped */
+  --navy: var(--ink-brand);
+  --blue: var(--hivis-text);
+  --grey: var(--concrete);
 
   /* Roles */
   --paper: var(--white);
-  --ground: var(--grey);  /* grouped areas, secondary buttons */
-  --ground-2: #e4e9f1;    /* hover on grey */
-  --ink: var(--navy);     /* text */
-  --ink-2: #3a4863;       /* secondary text */
-  --muted: #5f6b82;
-  --line: #dce2eb;
-  --action: var(--blue);  /* primary buttons, selected states */
-  --action-hover: #0f3ad6;
-  --go: var(--blue);      /* live / on the way / confirmed (the arrival signal) */
-  --go-soft: #e8eeff;
+  --ground: var(--concrete); /* grouped areas, secondary buttons */
+  --ground-2: #e9e5de;    /* hover on ground */
+  --ink: var(--ink-brand);/* text */
+  --ink-2: #3b4656;       /* secondary text */
+  --muted: #5e6878;
+  --line: #dedad2;
+  --action: var(--hivis); /* primary buttons, selected states */
+  --action-hover: #f04a10;
+  --on-action: var(--ink-brand); /* label on --action */
+  --go: var(--hivis-text);/* live / on the way / confirmed (the arrival signal), focus rings */
+  --go-soft: var(--hivis-soft);
+  --ok: #13804b;
   --warn: #c8371f;        /* 000, errors */
   --warn-soft: #fbe9e5;
-  --shadow: 7, 26, 58;    /* navy, for rgba() shadows */
+  --shadow: 11, 27, 46;   /* ink, for rgba() shadows */
 
-  --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 
-  --r: 14px;
-  --r-sm: 10px;
+  --r: 16px;
+  --r-sm: 8px;
   --gutter: clamp(16px, 5vw, 48px);
   --max: 1080px;
   color-scheme: light;

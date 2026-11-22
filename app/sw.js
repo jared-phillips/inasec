@@ -1,9 +1,9 @@
-/* WizzRepairs service worker: shows push notifications and opens the right screen when tapped. */
+/* InaSec service worker: shows push notifications and opens the right screen when tapped. */
 self.addEventListener("install", function () { self.skipWaiting(); });
 self.addEventListener("activate", function (e) { e.waitUntil(self.clients.claim()); });
 self.addEventListener("push", function (e) {
-  var d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: "WizzRepairs", body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || "WizzRepairs", {
+  var d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: "InaSec", body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || "InaSec", {
     body: d.body || "", tag: d.tag, renotify: !!d.tag, icon: "../assets/brand/icon-192.png", badge: "../assets/brand/icon-192.png",
     data: { url: d.url || "./" }, requireInteraction: /New job/.test(d.title || "")
   }));

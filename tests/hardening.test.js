@@ -11,7 +11,7 @@ const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness")
 process.env.WR_IGNORE_HOURS = "1";
 process.env.WR_FORCE_LIVE = "1"; // the launch flags in config.js are off; tests exercise the live code
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
-process.env.APP_URL = "https://wizzrepairs.com";
+process.env.APP_URL = "https://inasec.com.au";
 process.env.AUTH_SECRET = "test-secret-" + "a".repeat(32);
 
 const root = path.join(__dirname, "..");
@@ -215,9 +215,9 @@ test("S4: Stripe return links come from APP_URL only", async () => {
   S.accountLinks.create = async (o) => { links.push(o); return { url: "https://connect.stripe.test/onboard" }; };
   const saved = process.env.APP_URL;
   try {
-    process.env.APP_URL = "https://wizzrepairs.com";
+    process.env.APP_URL = "https://inasec.com.au";
     expectOk(await api("POST", "tradie/payouts/setup", {}, TRADIE2));
-    assert.ok(links[0].return_url.startsWith("https://wizzrepairs.com/"), links[0].return_url);
+    assert.ok(links[0].return_url.startsWith("https://inasec.com.au/"), links[0].return_url);
 
     delete process.env.APP_URL;
     let r = await api("POST", "tradie/payouts/setup", {}, TRADIE2);

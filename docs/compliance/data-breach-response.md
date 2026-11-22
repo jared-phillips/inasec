@@ -1,10 +1,10 @@
 # Data breach response
 
-This plan follows the Notifiable Data Breaches scheme (Privacy Act Part IIIC). WizzRepairs follows it whether or not the small business exemption applies.
+This plan follows the Notifiable Data Breaches scheme (Privacy Act Part IIIC). InaSec follows it whether or not the small business exemption applies.
 
 **Owner:** Jared. **Backup:** to be named before launch.
 
-**First, record it.** Anyone who spots a possible breach fills in the incident form (Drive: WizzRepairs/05 Forms). It lands on the Incidents tab and emails ops.
+**First, record it.** Anyone who spots a possible breach fills in the incident form (Drive: InaSec/05 Forms). It lands on the Incidents tab and emails ops.
 
 1. **Contain (same day).**
     - Revoke or rotate the exposed key: the Blob read-write token (Vercel > Storage > wizzrepairs-docs), AUTH_SECRET (signs everyone out), the ClickSend API key, a Google account password or session (Admin console: reset password, sign out of all sessions), OPS_SHARED_SECRET, admin tokens, or Apps Script deployment.

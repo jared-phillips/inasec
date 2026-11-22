@@ -1,7 +1,7 @@
 /*
   Stripe (server side only). Separate charges and transfers:
-   - The customer pays WizzRepairs (call-out hold at booking, quote work when approved).
-   - When the job is confirmed, WizzRepairs transfers the tradie's share to their Stripe Express account.
+   - The customer pays InaSec (call-out hold at booking, quote work when approved).
+   - When the job is confirmed, InaSec transfers the tradie's share to their Stripe Express account.
    - Stripe pays the tradie's bank automatically.
   Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PUBLISHABLE_KEY (sent to the browser).
 */

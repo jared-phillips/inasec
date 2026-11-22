@@ -1,4 +1,4 @@
-/* WizzRepairs Pro: the production tradie app. Talks to /api/v1 (api/v1.js) through TT_live (lib/live.js). */
+/* InaSec Pro: the production tradie app. Talks to /api/v1 (api/v1.js) through TT_live (lib/live.js). */
 (function () {
   var C = window.TT_CONFIG, L = window.TT_live, R = C.rules, W = window.WR_TRACK;
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -198,7 +198,7 @@
     // iPhones only allow web push once the app is on the home screen, so say how instead of hiding the ask.
     var iosTab = /iP(hone|ad|od)/.test(navigator.userAgent) && !(window.navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
     $("#push-nudge").hidden = needPayouts || L.pushState() === "granted" || (L.pushState() === "unsupported" && !iosTab);
-    if (iosTab && L.pushState() === "unsupported") $("#push-nudge span").innerHTML = "<b>Get job alerts on your iPhone</b>Tap Share, then \"Add to Home Screen\". Open WizzRepairs Pro from there and turn alerts on.";
+    if (iosTab && L.pushState() === "unsupported") $("#push-nudge span").innerHTML = "<b>Get job alerts on your iPhone</b>Tap Share, then \"Add to Home Screen\". Open InaSec Pro from there and turn alerts on.";
     $("#online").disabled = needPayouts;
     if (needPayouts) { $("#on-h").textContent = "Almost there"; $("#on-s").textContent = "Set up payouts to start taking jobs"; }
   }
@@ -520,7 +520,7 @@
     L.http("POST", "tradie/jobs/" + j.id + "/hand-back").then(function (f) { st.lastJob = null; render(f); go("home"); toast("Job handed back", "The customer has been told."); }).catch(oops);
   });
 
-  // ---------------------------------------------------------------- messages and calls (through WizzRepairs: numbers stay private)
+  // ---------------------------------------------------------------- messages and calls (through InaSec: numbers stay private)
   var chat = { stop: null, jobId: null, list: [], seen: 0, info: {}, calledAt: 0 };
   function sget(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }
   function sset(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }

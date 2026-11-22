@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>WizzRepairs Pro | Tradie app</title>
+<title>InaSec Pro | Tradie app</title>
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../assets/brand/icon-180.png">
@@ -17,7 +17,7 @@
 <div class="shell" id="shell">
 
   <div class="toast" id="toast" role="status" aria-live="polite">
-    <img src="../assets/brand/wizzrepairs-mark.svg" alt="" width="34" height="17" style="width:34px;height:auto">
+    <img src="../assets/brand/inasec-mark.svg" alt="" width="28" height="28" style="width:28px;height:auto">
     <div><b id="toast-t"></b><span id="toast-b"></span></div>
   </div>
 
@@ -31,7 +31,7 @@
 
   <!-- Welcome / sign in -->
   <section class="screen" data-screen="welcome" hidden>
-    <header class="bar"><span class="logo"><img class="mark" src="../assets/brand/wizzrepairs-mark.svg" alt="WizzRepairs" width="49" height="24">Pro</span></header>
+    <header class="bar"><span class="logo"><img class="mark" src="../assets/brand/inasec-mark.svg" alt="InaSec" width="26" height="26">Pro</span></header>
     <div class="scroll">
       <div style="padding-top:12px;display:grid;gap:10px">
         <h1>Paid emergency jobs, near you</h1>
@@ -40,7 +40,7 @@
       <ul class="ticks">
         <li>Call-out rates agreed with you, paid through the app</li>
         <li>Repair work is yours to quote and charge</li>
-        <li>Free for your first 12 months</li>
+        <li>Free for your first 6 months</li>
         <li>Paid to your bank within days of each job</li>
       </ul>
     </div>
@@ -52,7 +52,7 @@
 
   <!-- Apply -->
   <section class="screen" data-screen="apply" hidden>
-    <header class="bar"><span class="bar-title">Apply to WizzRepairs</span><span class="stepcount" id="ap-step">1 of 4</span></header>
+    <header class="bar"><span class="bar-title">Apply to InaSec</span><span class="stepcount" id="ap-step">1 of 4</span></header>
     <div class="progress4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
     <form class="scroll" id="ap-form" novalidate>
       <div class="ap-panel" data-step="0">
@@ -94,7 +94,7 @@
         <h2>Agreement</h2>
         <label class="field"><span>How did you hear about us?</span><select class="input" name="referral"><option value="">Choose one</option><option>Another tradie</option><option>Social media</option><option>Google</option><option>Trade supplier</option><option>We called you</option><option>Other</option></select></label>
         <label class="toggle-row"><span>I'll arrive by the time I promise, show my licence on request, and treat every home with respect.</span><input type="checkbox" name="code_of_conduct" required data-label="the code of conduct"></label>
-        <label class="toggle-row"><span>Call-outs for customers I meet through WizzRepairs are booked and paid through WizzRepairs, and I'll contact them through the app.</span><input type="checkbox" name="on_platform" required data-label="keeping payments on WizzRepairs"></label>
+        <label class="toggle-row"><span>Call-outs for customers I meet through InaSec are booked and paid through InaSec, and I'll contact them through the app.</span><input type="checkbox" name="on_platform" required data-label="keeping payments on InaSec"></label>
         <label class="toggle-row"><span>I agree to the <a href="../tradie-terms.html" target="_blank" rel="noopener">tradie terms</a> and <a href="../privacy.html" target="_blank" rel="noopener">privacy policy</a>.</span><input type="checkbox" name="terms" required data-label="the tradie terms"></label>
       </div>
       <p class="danger" id="ap-err" role="alert"></p>
@@ -105,7 +105,7 @@
 
   <!-- Pending approval / setup -->
   <section class="screen" data-screen="pending" hidden>
-    <header class="bar"><span class="logo"><img class="mark" src="../assets/brand/wizzrepairs-mark.svg" alt="WizzRepairs" width="49" height="24">Pro</span><button class="link" data-signout>Sign out</button></header>
+    <header class="bar"><span class="logo"><img class="mark" src="../assets/brand/inasec-mark.svg" alt="InaSec" width="26" height="26">Pro</span><button class="link" data-signout>Sign out</button></header>
     <div class="scroll">
       <div><h1 id="pd-h">Thanks, you're nearly there</h1><p class="muted" id="pd-sub" style="margin-top:6px">Finish these steps and you can start taking jobs.</p></div>
       <ul class="checklist big" id="pd-list"></ul>
@@ -117,7 +117,7 @@
   <!-- Home -->
   <section class="screen" data-screen="home" hidden>
     <header class="bar">
-      <span class="logo"><img class="mark" src="../assets/brand/wizzrepairs-mark.svg" alt="WizzRepairs" width="49" height="24">Pro</span>
+      <span class="logo"><img class="mark" src="../assets/brand/inasec-mark.svg" alt="InaSec" width="26" height="26">Pro</span>
       <span class="avatar sm" id="me-init">WR</span>
     </header>
     <div class="scroll">
@@ -153,7 +153,7 @@
       <p id="of-desc" class="quote-desc"></p>
       <div class="field"><span>How soon can you be there?</span><div class="eta-pick" id="eta-pick"></div></div>
       <div class="lines" id="earn"></div>
-      <p class="small muted">Your licence number is attached to the offer. If you arrive more than <span data-grace>20</span> minutes after your time, the call-out isn't paid to you.</p>
+      <p class="small muted">Your licence number is attached to the offer. If you arrive more than <span data-grace>10</span> minutes after your time, the call-out isn't paid to you.</p>
     </div>
     <div class="foot" style="grid-template-columns:1fr 2fr"><button class="btn btn-secondary" id="pass">Pass</button><button class="btn btn-primary" id="send-offer">Send offer</button></div>
   </section>
@@ -177,7 +177,7 @@
 
       <div class="arrive" id="j-arrive"><span>Arrive by</span><b id="j-by"></b></div>
       <div class="actions3"><a class="btn btn-secondary btn-sm" id="j-nav" target="_blank" rel="noopener">Directions</a><button class="btn btn-secondary btn-sm act" id="j-msg"><span class="badge" id="j-badge" hidden></span>Message</button><button class="btn btn-secondary btn-sm" id="j-call">Call</button></div>
-      <p class="small muted">Calls and messages go through WizzRepairs, so neither of you sees the other's number.</p>
+      <p class="small muted">Calls and messages go through InaSec, so neither of you sees the other's number.</p>
       <p id="j-status" class="muted" aria-live="polite"></p>
       <button class="btn btn-primary big-action" id="primary">On my way</button>
       <p class="small muted" id="j-repair" hidden>Quote any repair work to the customer directly. If they go ahead, they pay you, not through the app.</p>

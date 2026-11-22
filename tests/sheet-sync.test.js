@@ -41,7 +41,7 @@ function load() {
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock: () => {}, releaseLock: () => {} }) },
     CacheService: { getScriptCache: () => ({ get: (k) => cache[k] || null, put: (k, v) => { cache[k] = v; } }) },
     Utilities: { computeDigest: (_, s) => Array.from(require("crypto").createHash("sha256").update(String(s)).digest()).map((b) => (b > 127 ? b - 256 : b)), DigestAlgorithm: {}, formatDate: (d) => d.toISOString() },
-    Session: { getActiveUser: () => ({ getEmail: () => "jared@wizzrepairs.com" }) },
+    Session: { getActiveUser: () => ({ getEmail: () => "jared@inasec.com.au" }) },
     UrlFetchApp: { fetch: (url, o) => { fetched.push({ url, o }); return ctx.__respond(url, o); } },
     MailApp: { getRemainingDailyQuota: () => 100 },
     GmailApp: { getAliases: () => [], sendEmail: (to, subject) => mails.push(subject) },
@@ -56,7 +56,7 @@ function load() {
     sheets[t] = makeSheet(t, spec.cols.map((c) => c[0]).concat(spec.fx));
   }
   sheets.Config = makeSheet("Config", ["key", "value", "notes"]);
-  sheets.Config.rows.push(["app_api_url", "https://wizzrepairs.test/api/v1/", ""], ["ops_email", "ops@wizzrepairs.com", ""]);
+  sheets.Config.rows.push(["app_api_url", "https://wizzrepairs.test/api/v1/", ""], ["ops_email", "ops@inasec.com.au", ""]);
   return { ctx, api, sheets, fetched, props, mails };
 }
 
@@ -105,12 +105,12 @@ test("ops edits in the sheet go back to the app", () => {
   api.onOpsEdit({ range: T.getRange(2, h.status), value: "active", oldValue: "verifying" });
   const sent = fetched[fetched.length - 1];
   assert.ok(sent.url.endsWith("/ops/action"));
-  assert.deepStrictEqual(JSON.parse(sent.o.payload), { action: "tradie_status", tradie_id: "WR-T-AAAAA", status: "active", by: "jared@wizzrepairs.com" });
+  assert.deepStrictEqual(JSON.parse(sent.o.payload), { action: "tradie_status", tradie_id: "WR-T-AAAAA", status: "active", by: "jared@inasec.com.au" });
 
   const J = sheets.Jobs, jh = api.headers_("Jobs");
   J.rows[1][jh.ops_action - 1] = "hold_payout";
   api.onOpsEdit({ range: J.getRange(2, jh.ops_action), value: "hold_payout" });
-  assert.deepStrictEqual(JSON.parse(fetched[fetched.length - 1].o.payload), { action: "hold_payout", job_id: "WR-BBBBB", by: "jared@wizzrepairs.com" });
+  assert.deepStrictEqual(JSON.parse(fetched[fetched.length - 1].o.payload), { action: "hold_payout", job_id: "WR-BBBBB", by: "jared@inasec.com.au" });
   assert.strictEqual(J.rows[1][jh.ops_action - 1], "", "action cell cleared once done");
 
   // App refuses: the cell goes back to what it was

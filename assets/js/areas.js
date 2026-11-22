@@ -41,8 +41,8 @@
       map.addControl(new gl.NavigationControl({ showCompass: false }), "top-right");
       map.on("load", function () {
         map.addSource("zone", { type: "geojson", data: { type: "FeatureCollection", features: areas.map(function (a) { return disc(a, 1.25); }) } });
-        map.addLayer({ id: "zone-fill", type: "fill", source: "zone", paint: { "fill-color": "#174bff", "fill-opacity": 0.18 } });
-        map.addLayer({ id: "zone-line", type: "line", source: "zone", paint: { "line-color": "#174bff", "line-opacity": 0.35, "line-width": 1 } });
+        map.addLayer({ id: "zone-fill", type: "fill", source: "zone", paint: { "fill-color": "#FF5A1F", "fill-opacity": 0.18 } });
+        map.addLayer({ id: "zone-line", type: "line", source: "zone", paint: { "line-color": "#C2410C", "line-opacity": 0.35, "line-width": 1 } });
         // On a phone the suburbs are too close together to label legibly; the list above names them.
         if (box.clientWidth >= 560) areas.forEach(function (a) {
           var el = document.createElement("div"); el.className = "area-label"; el.textContent = a.name.split(",")[0];

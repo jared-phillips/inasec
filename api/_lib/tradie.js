@@ -171,7 +171,7 @@ async function stripeOnboard(user, origin) {
     const a = await stripe().accounts.create({
       type: "express", country: "AU", email: t.email,
       capabilities: { transfers: { requested: true } },
-      business_profile: { name: t.business_name, mcc: "1711", product_description: "Emergency trade call-outs booked through WizzRepairs" },
+      business_profile: { name: t.business_name, mcc: "1711", product_description: "Emergency trade call-outs booked through InaSec" },
       metadata: { tradie_id: t.id },
     }, { idempotencyKey: "acct-" + t.id });
     acct = a.id;
