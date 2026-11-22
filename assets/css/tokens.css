@@ -1,7 +1,7 @@
 /* InaSec tokens. Source of truth: the InaSec design system (claude.ai artifact UZdCD5XJiBB97QXDvGrUjL).
-   Palette: Night Ink #0B1B2E, Hi-Vis Orange #FF5A1F, Warm Concrete #F4F2EE, paper #FFFFFF.
-   Ink carries text and structure; orange is the signal ("help is moving") and the primary button fill,
-   always with an ink label (white on orange is only 3.1:1). Orange text uses --hivis-text.
+   Palette: Night Ink #0B1B2E, Electric Blue #174BFF, Warm Concrete #F4F2EE, paper #FFFFFF.
+   Ink carries text and structure; Electric Blue is the signal ("help is moving") and the primary button,
+   with white labels (6.0:1). On Night Ink use --signal-on-dark (#5B86FF, 5.2:1) for blue accents.
    Typeface: Archivo, with a system fallback so pages render instantly on a bad connection.
    Legacy names (--navy, --blue, --grey) are kept so existing CSS keeps working. */
 @import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..900&display=swap");
@@ -9,15 +9,15 @@
 :root {
   /* Brand */
   --ink-brand: #0b1b2e;   /* Night Ink */
-  --hivis: #ff5a1f;       /* Hi-Vis Orange */
-  --hivis-text: #c2410c;  /* orange for text, icons and focus on paper */
-  --hivis-soft: #ffe8dc;
+  --signal: #174bff;      /* Electric Blue */
+  --signal-on-dark: #5b86ff; /* blue accents on Night Ink */
+  --signal-soft: #e8eeff;
   --white: #ffffff;
   --concrete: #f4f2ee;    /* Warm Concrete */
 
   /* Legacy names, remapped */
   --navy: var(--ink-brand);
-  --blue: var(--hivis-text);
+  --blue: var(--signal);
   --grey: var(--concrete);
 
   /* Roles */
@@ -28,11 +28,11 @@
   --ink-2: #3b4656;       /* secondary text */
   --muted: #5e6878;
   --line: #dedad2;
-  --action: var(--hivis); /* primary buttons, selected states */
-  --action-hover: #f04a10;
-  --on-action: var(--ink-brand); /* label on --action */
-  --go: var(--hivis-text);/* live / on the way / confirmed (the arrival signal), focus rings */
-  --go-soft: var(--hivis-soft);
+  --action: var(--signal); /* primary buttons, selected states */
+  --action-hover: #0f3ad6;
+  --on-action: #ffffff;   /* label on --action */
+  --go: var(--signal);    /* live / on the way / confirmed (the arrival signal), focus rings */
+  --go-soft: var(--signal-soft);
   --ok: #13804b;
   --warn: #c8371f;        /* 000, errors */
   --warn-soft: #fbe9e5;

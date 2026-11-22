@@ -222,11 +222,11 @@ input[type=range] { width: 100%; accent-color: var(--action); }
 .book .wrap { position:relative; z-index:1; }
 .book h1 { max-width:13ch; font-weight:900; font-stretch:112%; }
 .book .answer, .book .sub { max-width:34em; color:#d3ddf0; }
-.book .list svg { color:var(--hivis); }
+.book .list svg { color:var(--signal-on-dark); }
 .tagline { margin-bottom:18px; }
 .form { background:#fff; color:var(--ink); border:1px solid rgba(255,255,255,.55); box-shadow:0 24px 70px rgba(0,0,0,.25); }
 .trade span { transition:border-color .16s,background-color .16s,transform .16s; }
-.trade span:hover { border-color:var(--hivis); transform:translateY(-1px); }
-.trade input:checked + span { background:var(--hivis-soft); }
+.trade span:hover { border-color:var(--signal); transform:translateY(-1px); }
+.trade input:checked + span { background:var(--signal-soft); }
 .book .danger { padding-top:12px; border-top:1px solid var(--line); }
 .book + .band { border-top:0; }

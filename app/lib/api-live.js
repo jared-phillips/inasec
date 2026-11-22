@@ -44,7 +44,7 @@
     prepareBooking: function (id, offerId, mountEl) {
       return Promise.all([L.http("POST", "jobs/" + id + "/book", { offer_id: offerId }), L.stripe()]).then(function (r) {
         pending = r[0]; stripe = r[1];
-        elements = stripe.elements({ clientSecret: pending.client_secret, appearance: { theme: "stripe", variables: { colorPrimary: "#0B1B2E", borderRadius: "10px", fontFamily: "Plus Jakarta Sans, system-ui, sans-serif" } } });
+        elements = stripe.elements({ clientSecret: pending.client_secret, appearance: { theme: "stripe", variables: { colorPrimary: "#174BFF", borderRadius: "10px", fontFamily: "Plus Jakarta Sans, system-ui, sans-serif" } } });
         mountEl.innerHTML = "";
         elements.create("payment", { layout: "tabs", wallets: { applePay: "auto", googlePay: "auto" } }).mount(mountEl);
         return pending;
