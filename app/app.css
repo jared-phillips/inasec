@@ -347,3 +347,93 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
   body:has(#tt-preview-banner) { display: flex; flex-direction: column; }
   body:has(#tt-preview-banner) .shell { flex: 1; min-height: 0; height: auto; }
 }
+
+/* ======================================================================================
+   24 Nov 2026: marketplace pass.
+   Follow the conventions customers and tradies already know from the big on-demand marketplaces
+   (white cards on a light page, category tiles with round icons, "who" first on an offer, gold stars,
+   a green "checked" line, and a ride-hailing map with a sheet over it while the tradie drives).
+   Brand colours and type are unchanged; this is layout and component shape only.
+   ====================================================================================== */
+:root { --star: #f5a623; --card-line: #e6e8ec; --card-shadow: 0 1px 2px rgba(var(--shadow),.06), 0 6px 18px -10px rgba(var(--shadow),.22); --page: #f6f7f9; }
+body { background: var(--page); }
+.bar { border-bottom: 1px solid transparent; }
+.bar-title { font-weight: 700; }
+.icon-btn { background: var(--page); }
+.input, textarea.input { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--card-line); }
+.input:focus { box-shadow: inset 0 0 0 2px var(--action); }
+.foot { box-shadow: 0 -1px 0 var(--card-line); }
+
+/* Category tiles */
+.tiles { gap: 12px; }
+.tile { background: var(--paper); border: 1px solid var(--card-line); box-shadow: var(--card-shadow); border-radius: 14px; min-height: 112px; gap: 12px; }
+.tile:hover { background: var(--paper); border-color: #c9d3ff; }
+.tile-ic { width: 46px; height: 46px; border-radius: 50%; background: var(--signal-soft); color: var(--action); display: grid; place-items: center; }
+.tile-ic svg { width: 22px; height: 22px; }
+.tile[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--action), var(--card-shadow); }
+.tile[aria-checked="true"] .tile-ic { background: var(--action); color: #fff; }
+.tile[aria-checked="true"] svg { color: inherit; }
+
+/* Choices */
+.opt { background: var(--paper); border: 1.5px solid var(--card-line); }
+.opt:has(input:checked) { border-color: var(--action); background: var(--signal-soft); }
+.seg { background: #eceef2; }
+.toggle-row, .pay-opt, .cancel-box, .upload-row { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--card-line); }
+.add-photo { background: var(--paper); box-shadow: inset 0 0 0 1.5px dashed var(--card-line); border: 1.5px dashed #c5cbd5; }
+.waiting-row { background: var(--paper); border: 1px solid var(--card-line); }
+
+/* Offers */
+.offer-list { gap: 14px; }
+.offer-card { background: var(--paper); border: 1px solid var(--card-line); box-shadow: var(--card-shadow); border-radius: 16px; gap: 12px; }
+.offer-card.first { border-color: var(--action); box-shadow: 0 0 0 1px var(--action), var(--card-shadow); }
+.who-row { grid-template-columns: 52px minmax(0, 1fr); }
+.who-row .avatar { width: 52px; height: 52px; font-size: 1rem; background: var(--signal-soft); color: var(--action); }
+.stars-line { color: var(--ink-2); }
+.stars-line svg, .pro-meta svg { fill: var(--star) !important; }
+.stars-line b { color: var(--ink); font-weight: 700; }
+.dot { width: 3px; height: 3px; border-radius: 50%; background: var(--muted); display: inline-block; margin: 0 3px; }
+.verified { color: var(--ok); font-weight: 600; }
+.verified svg { width: 14px; height: 14px; fill: none !important; stroke: var(--ok); }
+.offer-top { align-items: center; padding: 12px 14px; background: var(--page); border-radius: 12px; }
+.offer-eta b { font-size: 1.25rem; }
+.offer-price b { font-size: 1.25rem; }
+.offer-van { margin-top: -4px; }
+.tag { background: var(--page); }
+.ratings div { background: var(--page); }
+
+/* Track: map above, sheet over it */
+.track-screen { position: relative; }
+.map-stage { position: relative; flex: 0 0 38%; min-height: 200px; background: #e9edf3; overflow: hidden; }
+.map-stage .map-wrap { position: absolute; inset: 0; height: auto; border-radius: 0; }
+.route, .route svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#t-van { transition: transform 1s linear; }
+.map-top { justify-content: flex-end; }
+.map-top .pill { font-size: .8rem; }
+.track-screen .sheet { margin-top: -22px; box-shadow: 0 -8px 24px -12px rgba(var(--shadow),.3); }
+.track-screen .scroll { padding-top: 10px; gap: 16px; }
+.eta-row { align-items: center; }
+.eta-row .arrive { flex: none; display: grid; gap: 0; text-align: right; padding: 10px 14px; border-radius: 12px; }
+.eta-row .arrive span { font-size: .78rem; }
+.eta-row .arrive b { font-size: 1.3rem; }
+.pro-card { padding: 14px; border-radius: 14px; border: 1px solid var(--card-line); background: var(--paper); box-shadow: var(--card-shadow); grid-template-columns: 52px minmax(0, 1fr) auto; }
+.pro-card .avatar { width: 52px; height: 52px; background: var(--signal-soft); color: var(--action); }
+.act { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--card-line); }
+.act svg { color: var(--action); }
+
+/* Receipts, confirm */
+.lines { background: var(--paper); border: 1px solid var(--card-line); border-radius: 14px; padding: 0 16px; }
+.line.total { border-top: 1px solid var(--card-line); }
+.stars button.on svg { fill: var(--star); }
+
+/* Tradie app */
+.switch { background: var(--paper); border: 1px solid var(--card-line); box-shadow: var(--card-shadow); }
+.switch[aria-pressed="true"] { background: var(--signal-soft); border-color: #c9d3ff; }
+.stats3 div, .facts div, .eta-pick label, .days label, .chips label { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--card-line); }
+.eta-pick label:has(input:checked), .days label:has(input:checked), .chips label:has(input:checked) { box-shadow: inset 0 0 0 2px var(--action); background: var(--signal-soft); }
+.banner { border: 1px solid #c9d3ff; }
+.offer-row { border-color: var(--card-line); box-shadow: var(--card-shadow); }
+.tabbar button[aria-current="page"] { box-shadow: none; }
+.tabbar button[aria-current="page"]::before { content: ""; display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--action); margin: 0 auto 4px; }
+.offer-eta span { display: block; }
+.days label:has(input:checked), .eta-pick label:has(input:checked), .chips label:has(input:checked) { border-color: transparent; }
+.btn-secondary { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--card-line); }

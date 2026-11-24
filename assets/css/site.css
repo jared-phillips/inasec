@@ -230,3 +230,142 @@ input[type=range] { width: 100%; accent-color: var(--action); }
 .trade input:checked + span { background:var(--signal-soft); }
 .book .danger { padding-top:12px; border-top:1px solid var(--line); }
 .book + .band { border-top:0; }
+
+/* ======================================================================================
+   24 Nov 2026: marketplace layout.
+   The homepage and tradie page follow the layout the big local-services marketplaces use, so the site is easy
+   to fold into a buyer's brand and easy for tradies to learn: a search-style booking box in the hero with the
+   app beside it, a category grid, numbered steps shown on real app screens, a dark "earn with us" band, and a
+   column footer. Brand colours and type are unchanged.
+   ====================================================================================== */
+.mkt { --page: #f6f7f9; --card-line: #e6e8ec; --card-shadow: 0 1px 2px rgba(var(--shadow),.06), 0 10px 28px -16px rgba(var(--shadow),.28); }
+.mkt .site-header { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.96); backdrop-filter: saturate(1.4) blur(8px); border-bottom: 1px solid var(--card-line); }
+.mkt .nav { gap: 24px; }
+.mkt .nav .nav-strong { color: var(--ink); font-weight: 600; }
+@media (max-width: 980px) { .mkt .nav a[href^="#"] { display: none; } }
+.btn-ghost { background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.45); }
+.btn-ghost:hover { box-shadow: inset 0 0 0 1.5px #fff; }
+.card { background: var(--paper); border: 1px solid var(--card-line); border-radius: 16px; box-shadow: var(--card-shadow); padding: 4px 22px 20px; }
+.card.bill { border-top: 1px solid var(--card-line); }
+
+/* Phone frames around real app screenshots */
+.phone { position: relative; width: 100%; max-width: 270px; border-radius: 42px; padding: 9px; background: #0b1b2e; box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 0 30px 60px -24px rgba(var(--shadow),.45); }
+.phone img { width: 100%; height: auto; padding-top: 30px; border-radius: 33px; background: #fff; }   /* the padding is the status bar */
+.phone::before { content: ""; position: absolute; z-index: 2; top: 17px; left: 50%; width: 30%; height: 20px; margin-left: -15%; border-radius: 12px; background: #0b1b2e; }
+
+/* Hero */
+.hero { padding-block: clamp(32px, 6vw, 72px) clamp(40px, 6vw, 80px); }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: clamp(32px, 5vw, 64px); align-items: center; }
+@media (max-width: 900px) { .hero .wrap { grid-template-columns: 1fr; } }
+.hero h1 { max-width: 13ch; font-weight: 900; }
+.hero .answer { max-width: 30em; }
+.search { margin-top: 26px; background: var(--paper); border: 1px solid var(--card-line); border-radius: 18px; box-shadow: var(--card-shadow); padding: clamp(16px, 2.4vw, 22px); display: grid; gap: 14px; }
+.search-trades { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; }
+.search-trades legend { font-weight: 700; font-size: 1rem; margin-bottom: 10px; }
+.mkt .trades { display: flex; flex-wrap: wrap; gap: 8px; grid-template-columns: none; }
+.mkt .trade span { min-height: 44px; padding: 0 14px 0 10px; border-radius: 999px; border: 1.5px solid var(--card-line); background: var(--paper); font-size: .95rem; gap: 8px; }
+.mkt .trade svg { width: 18px; height: 18px; color: var(--action); }
+.mkt .trade span:hover { border-color: #b9c7ff; transform: none; }
+.mkt .trade input:checked + span { border-color: var(--action); background: var(--signal-soft); }
+.search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+@media (max-width: 520px) { .search-row { grid-template-columns: 1fr; } }
+.mkt .addr { background: var(--page); min-height: 54px; border-radius: 12px; }
+.mkt .addr:focus-within { box-shadow: 0 0 0 2px var(--action); background: var(--paper); }
+.search .btn { width: auto; border-radius: 12px; padding: 0 26px; }
+@media (max-width: 520px) { .search .btn { width: 100%; } }
+.hero .danger { margin-top: 14px; }
+.hero-phones, .pro-phones { position: relative; display: grid; grid-template-columns: 1fr; justify-items: center; min-height: 520px; }
+.hero-phones::before { content: ""; position: absolute; inset: 12% -2% 4% 6%; border-radius: 28px; background: var(--signal); }
+.hero-phones .phone, .pro-phones .phone { grid-area: 1 / 1; }
+.hero-phones .phone-back, .pro-phones .phone-back { transform: translate(-38%, 6%) scale(.86); opacity: .98; }
+.hero-phones .phone-front, .pro-phones .phone-front { transform: translate(22%, 0); }
+@media (max-width: 900px) { .hero-phones { min-height: 0; max-width: 420px; width: 100%; margin-inline: auto; } .hero-phones .phone { max-width: 220px; } }
+@media (max-width: 520px) { .hero-phones { display: none; } }
+
+/* Bands */
+.mkt .band { border-top: 0; }
+.band-tint { background: var(--page); }
+.band-dark { background: var(--navy); color: #fff; }
+.band-dark .sub { color: #c9d3e6; }
+.eyebrow { font-weight: 700; font-size: .85rem; letter-spacing: .08em; text-transform: uppercase; color: var(--signal-on-dark); }
+
+/* Category grid */
+.cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 860px) { .cats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .cats { grid-template-columns: 1fr; } }
+.cat { display: grid; grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 14px; row-gap: 2px; padding: 18px; border-radius: 16px; background: var(--paper); border: 1px solid var(--card-line); box-shadow: var(--card-shadow); text-decoration: none; transition: border-color .15s, transform .15s; }
+.cat:hover { border-color: #b9c7ff; transform: translateY(-2px); }
+.cat-ic { grid-row: 1 / 4; width: 52px; height: 52px; border-radius: 50%; background: var(--signal-soft); color: var(--action); display: grid; place-items: center; }
+.cat-ic svg { width: 24px; height: 24px; }
+.cat b { font-size: 1.1rem; }
+.cat span { font-size: .92rem; color: var(--muted); line-height: 1.4; }
+.cat em { font-style: normal; font-weight: 600; font-size: .92rem; color: var(--action); display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; }
+.cat em svg { width: 16px; height: 16px; }
+
+/* Steps on phones */
+.steps-phones { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(20px, 4vw, 48px); }
+.steps-phones.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.steps-phones li { display: grid; gap: 8px; align-content: start; justify-items: start; }
+.steps-phones .phone { max-width: 250px; margin: 0 auto 18px; justify-self: center; }
+.steps-phones p { color: var(--ink-2); }
+.steps-phones .step-n { background: var(--action); margin-bottom: 2px; }
+@media (max-width: 860px) {
+  .steps-phones, .steps-phones.four { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(78%, 280px); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 12px; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
+  .steps-phones li { scroll-snap-align: start; }
+  .steps-phones .phone { max-width: 220px; }
+}
+.screens-note { margin-top: 18px; }
+
+/* Trust */
+.mkt .tick { width: 44px; height: 44px; background: var(--signal-soft); color: var(--action); }
+.mkt .tick svg { width: 22px; height: 22px; }
+.mkt .trust > div { padding: 20px; border-radius: 16px; border: 1px solid var(--card-line); }
+
+/* Tradie band */
+.pro-band { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 64px); align-items: center; }
+@media (max-width: 900px) { .pro-band { grid-template-columns: 1fr; } }
+.pro-copy { display: grid; gap: 16px; align-content: start; }
+.cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.pro-phones { min-height: 480px; }
+.pro-phones::before { content: ""; position: absolute; inset: 10% 6% 2%; border-radius: 28px; background: rgba(91,134,255,.18); }
+.pro-phones .phone { max-width: 240px; box-shadow: 0 30px 60px -20px rgba(0,0,0,.6); }
+@media (max-width: 900px) { .pro-phones { min-height: 0; max-width: 420px; width: 100%; margin-inline: auto; } .pro-phones .phone { max-width: 200px; } }
+
+/* Areas, FAQ, last CTA */
+.mkt .area-list li { background: var(--page); border-color: var(--card-line); }
+.faq-wrap { display: grid; grid-template-columns: minmax(0, .6fr) minmax(0, 1.4fr); gap: 32px; }
+@media (max-width: 820px) { .faq-wrap { grid-template-columns: 1fr; } }
+.mkt .faq { border-top: 0; background: var(--paper); border: 1px solid var(--card-line); border-radius: 16px; padding: 0 22px; }
+.mkt .faq details:last-child { border-bottom: 0; }
+.cta-end .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding-block: 8px; }
+.cta-end { background: var(--signal); color: #fff; }
+.cta-end .btn-primary { background: #fff; color: var(--action); }
+.cta-end .btn-primary:hover { background: var(--signal-soft); }
+
+/* Column footer */
+.mkt .site-footer { padding-block: 56px 32px; }
+.mkt .site-footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 32px; align-items: start; }
+@media (max-width: 720px) { .mkt .site-footer .wrap { grid-template-columns: 1fr; } }
+.foot-cols { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.foot-cols div { display: grid; gap: 10px; align-content: start; }
+.foot-cols h3 { color: #fff; font-size: .95rem; }
+.foot-legal { grid-column: 1 / -1; padding-top: 24px; border-top: 1px solid rgba(255,255,255,.12); font-size: .85rem; }
+.prices-phone { grid-template-columns: minmax(0, 1.4fr) minmax(0, .6fr); align-items: center; }
+.prices-copy { display: grid; gap: 8px; }
+.prices-phone > .phone { max-width: 250px; justify-self: center; }
+@media (max-width: 820px) { .prices-phone > .phone { display: none; } }
+.bill-label { padding: 14px 0 4px; }
+@media (max-width: 820px) { .prices-phone { grid-template-columns: 1fr; } }
+.eyebrow-light { color: var(--action); }
+.hero .cta-row { margin-top: 24px; }
+.facts-row { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; max-width: 520px; }
+.facts-row li { display: grid; gap: 2px; padding: 14px 16px; border-radius: 14px; background: var(--page); border: 1px solid var(--card-line); }
+.facts-row b { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; }
+.facts-row span { font-size: .85rem; color: var(--muted); }
+.facts-row b span { font-size: inherit; color: inherit; }
+@media (max-width: 340px) { .facts-row { grid-template-columns: 1fr; } }
+.mkt .btn-secondary { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--card-line); }
+.needs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 760px) { .needs { grid-template-columns: 1fr; } }
+.needs > div { display: grid; gap: 6px; align-content: start; padding: 20px; border-radius: 16px; background: var(--paper); border: 1px solid var(--card-line); box-shadow: var(--card-shadow); }
+.needs p { color: var(--ink-2); }

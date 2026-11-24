@@ -68,7 +68,7 @@
 
   // ---------- home: choose what needs fixing, then Next ----------
   $("#tiles").innerHTML = C.trades.map(function (t) {
-    return '<button class="tile" role="radio" aria-checked="false" data-trade="' + t.id + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[t.id] || "") + '</svg><b>' + t.label + "</b></button>";
+    return '<button class="tile" role="radio" aria-checked="false" data-trade="' + t.id + '"><i class="tile-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[t.id] || "") + '</svg></i><b>' + t.label + "</b></button>";
   }).join("");
   $("#hours-pill").textContent = "Open " + C.hours.label.replace(", every day", "");
   $$("[data-zone]").forEach(function (e) { e.textContent = C.launchZone; });
@@ -213,12 +213,14 @@
     var tags = [];
     if (i === 0 && !(state.job && state.job.window)) tags.push('<span class="tag go">Fastest</span>');
     if (o === topRated && list.length > 1 && o.google) tags.push('<span class="tag">Top rated on Google</span>');
+    // Who first, then when and how much: the offer layout people know from the big marketplaces.
     return '<article class="offer-card' + (i === 0 ? " first" : "") + '">' +
-      '<div class="offer-top"><div class="offer-eta">' + etaBlock(o) + '</div>' +
-      '<div class="offer-price"><b>' + money(window.TT_total(o.call_out)) + '</b><span>total</span><span>incl. ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
+      '<div class="who-row"><div class="avatar">' + esc(o.initials) + '</div><div><div class="pro-name">' + esc(o.full) + '</div>' +
+      '<div class="pro-meta stars-line">' + (o.rating ? STAR + "<b>" + esc(o.rating) + "</b> (" + esc(o.jobs) + " jobs)" : "New on InaSec") + (o.google ? ' <span class="dot"></span> Google ' + esc(o.google) + " (" + esc(o.googleCount) + ")" : "") + '</div>' +
+      '<div class="pro-meta verified"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Licence ' + esc(o.licence) + " checked</div></div></div>" +
+      '<div class="offer-top"><div class="offer-eta">' + etaBlock(o) + '<span>' + esc(o.vehicle) + '</span></div>' +
+      '<div class="offer-price"><b>' + money(window.TT_total(o.call_out)) + '</b><span>incl. ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
       (tags.length ? '<div class="tagline">' + tags.join("") + "</div>" : "") +
-      '<div class="who-row"><div class="avatar">' + esc(o.initials) + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Licence ' + esc(o.licence) + ", " + esc(o.vehicle) + "</div></div></div>" +
-      '<div class="ratings"><div><b>' + (o.rating ? STAR + esc(o.rating) : "New") + '</b><span>InaSec, ' + esc(o.jobs) + ' jobs</span></div><div><b>' + (o.google ? STAR + esc(o.google) : "–") + '</b><span>Google' + (o.google ? ", " + esc(o.googleCount) + " reviews" : "") + "</span></div></div>" +
       '<button class="btn btn-primary" data-choose="' + esc(o.offer_id) + '">Choose ' + esc(o.name) + "</button></article>";
   }
   function windowText(w) { return w ? new Date(w.start).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }) + ", " + time(w.start) + " to " + time(w.end) : ""; }
@@ -301,24 +303,57 @@
     line underneath says how old it is; the "Arriving by" time above is the promise either way, and it never
     moves because of a GPS reading.
   */
-  var tmap = null;
+  var tmap = null, firstAway = null, mapFailed = false;
+  /*
+    Until there's a live map (no position yet, the map script can't load, no WebGL), the top of the screen shows
+    a simple route picture instead, with the van placed by how far through the job we are. It is a picture, not
+    a position: the arrival time in the sheet stays the promise.
+  */
+  var ROUTE = [[44, 62], [178, 62], [178, 148], [292, 148], [292, 232]];
+  function routeAt(p) {
+    var segs = [], total = 0;
+    for (var k = 1; k < ROUTE.length; k++) { var d = Math.abs(ROUTE[k][0] - ROUTE[k - 1][0]) + Math.abs(ROUTE[k][1] - ROUTE[k - 1][1]); segs.push(d); total += d; }
+    var want = Math.max(0, Math.min(1, p)) * total;
+    for (k = 0; k < segs.length; k++) {
+      if (want <= segs[k]) { var f = segs[k] ? want / segs[k] : 0; return [ROUTE[k][0] + (ROUTE[k + 1][0] - ROUTE[k][0]) * f, ROUTE[k][1] + (ROUTE[k + 1][1] - ROUTE[k][1]) * f]; }
+      want -= segs[k];
+    }
+    return ROUTE[ROUTE.length - 1];
+  }
+  function drawRoute(job) {
+    var tk = job.tracking, st = job.status, p = { booked: 0, on_way: 0.3, close_by: 0.85, arrived: 1 }[st];
+    if (p == null) p = 0;
+    if (tk && tk.away_m != null) {
+      if (firstAway == null || tk.away_m > firstAway) firstAway = tk.away_m;
+      p = Math.max(p, 1 - tk.away_m / Math.max(firstAway, 4000));   // never further back than the status says
+    }
+    var xy = routeAt(p), van = $("#t-van");
+    if (van) van.setAttribute("transform", "translate(" + xy[0].toFixed(1) + " " + xy[1].toFixed(1) + ")");
+  }
   function drawTracking(job) {
     var tk = job.tracking;
+    drawRoute(job);
     if (!tk) {
       if (tmap) { tmap.destroy(); tmap = null; }
-      $("#t-map").hidden = true; $("#t-ago").hidden = true;
+      $("#t-map").hidden = true; $("#t-ago").hidden = true; $("#t-route").hidden = false;
+      if (job.status === "booked") firstAway = null;
       return;
     }
-    $("#t-map").hidden = false;
-    if (!tmap) {
+    if (!tmap && !mapFailed) {
+      // The map sits above the sheet rather than inside a scrolling page, so one-finger drags can move it.
+      // The route picture stays up until the map has actually drawn.
+      $("#t-map").hidden = false;
       tmap = WR_MAP.create($("#t-map"), {
-        dest: job.at || null, inPage: true,
-        onFail: function () { tmap = null; $("#t-map").hidden = true; }
+        dest: job.at || null, inPage: false,
+        onReady: function () { $("#t-route").hidden = true; },
+        onFail: function () { tmap = null; mapFailed = true; $("#t-map").hidden = true; $("#t-route").hidden = false; }
       });
     }
-    if (job.at) tmap.setDest(job.at);
-    tmap.setMe({ lat: tk.lat, lng: tk.lng, heading: tk.heading });
-    tmap.stale(tk.stale);
+    if (tmap) {
+      if (job.at) tmap.setDest(job.at);
+      tmap.setMe({ lat: tk.lat, lng: tk.lng, heading: tk.heading });
+      tmap.stale(tk.stale);
+    }
 
     var mins = Math.round(tk.age_sec / 60);
     $("#t-ago").hidden = false;

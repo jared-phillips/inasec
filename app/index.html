@@ -116,29 +116,48 @@
     <div class="foot"><button class="btn btn-primary" id="book">Book Sam</button></div>
   </section>
 
-  <!-- Track -->
-  <section class="screen" data-screen="track" hidden>
-    <header class="bar"><span class="bar-title">Your job</span><span class="pill" id="job-id">TT-XXXXX</span></header>
-    <div class="scroll">
-      <div>
-        <div class="status-h" id="t-h">Sam is on the way</div>
-        <div class="status-sub" id="t-sub"></div>
-      </div>
+  <!-- Track: map on top, everything else in a sheet over it (the ride-hailing layout people already know) -->
+  <section class="screen track-screen" data-screen="track" hidden>
+    <div class="map-stage">
       <div class="map-wrap" id="t-map" hidden></div>
-      <p class="small muted" id="t-ago" hidden></p>
-      <div class="arrive" id="arrive"><span>Arriving by</span><b id="arrive-by">3:12pm</b></div>
-      <ol class="steps" id="steps"></ol>
-      <div class="pro" id="t-pro"></div>
-      <div class="actions2">
+      <div class="route" id="t-route" aria-hidden="true">
+        <svg viewBox="0 0 390 300" preserveAspectRatio="xMidYMid slice">
+          <rect width="390" height="300" fill="#e9edf3"/>
+          <path d="M0 62h390M0 148h390M0 232h390M70 0v300M178 0v300M292 0v300M-20 290 240-20M210 320l200-190" stroke="#fff" stroke-width="14" fill="none"/>
+          <path d="M0 105h390M0 190h390M124 0v300M236 0v300M345 0v300" stroke="#fff" stroke-width="7" fill="none"/>
+          <rect x="250" y="76" width="34" height="62" rx="4" fill="#d5e8d4"/><rect x="18" y="200" width="44" height="24" rx="4" fill="#d5e8d4"/>
+          <path d="M360 0h30v300h-22c-6-40 8-90-2-150 6-50-10-90-6-150z" fill="#cfe0f5"/>
+          <polyline id="t-route-line" points="44,62 178,62 178,148 292,148 292,232" fill="none" stroke="#174bff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+          <g transform="translate(292 232)"><circle r="14" fill="#0b1b2e" opacity=".12"/><path d="M0-15c-6 0-10 4.5-10 10 0 7.5 10 15 10 15s10-7.5 10-15c0-5.5-4-10-10-10z" fill="#0b1b2e"/><circle cy="-5" r="3.5" fill="#fff"/></g>
+          <g id="t-van" transform="translate(44 62)"><circle r="17" fill="#174bff" opacity=".18"/><circle r="10" fill="#174bff" stroke="#fff" stroke-width="3"/></g>
+        </svg>
+      </div>
+      <div class="map-top"><span class="pill" id="job-id">TT-XXXXX</span></div>
+    </div>
+    <div class="sheet">
+      <div class="grab" aria-hidden="true"></div>
+      <div class="scroll">
+        <div class="eta-row">
+          <div>
+            <div class="status-h" id="t-h">Sam is on the way</div>
+            <div class="status-sub" id="t-sub"></div>
+            <p class="small muted" id="t-ago" hidden></p>
+          </div>
+          <div class="arrive" id="arrive"><span>Arriving by</span><b id="arrive-by">3:12pm</b></div>
+        </div>
+        <div class="pro pro-card" id="t-pro"></div>
+        <div class="actions2">
         <button class="act" data-act="msg"><span class="badge" id="msg-badge" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.2-4.6A8 8 0 1 1 21 12z"/></svg>Message</button>
         <button class="act" data-act="call"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Call</button>
       </div>
-      <div class="note" id="wait-tip"></div>
-      <button class="link" id="cancel-job">Cancel job</button>
-      <div class="cancel-box" id="cancel-box" hidden>
+        <ol class="steps" id="steps"></ol>
+        <div class="note" id="wait-tip"></div>
+        <button class="link" id="cancel-job">Cancel job</button>
+        <div class="cancel-box" id="cancel-box" hidden>
         <b id="cx-h">Cancel for free?</b>
         <p class="small" id="cx-why"></p>
         <div class="actions2"><button class="btn btn-secondary btn-sm" id="cx-keep">Keep booking</button><button class="btn btn-primary btn-sm" id="cx-go">Cancel job</button></div>
+      </div>
       </div>
     </div>
   </section>
