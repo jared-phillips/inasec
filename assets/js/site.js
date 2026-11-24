@@ -17,7 +17,8 @@
     // Lead with the all-in total (call-out + booking fee). Components sit underneath.
     var rows = C.callOutTiers.map(function (t) { return '<div class="bill-row"><span>' + (t.key === "later" ? "Arrives later today" : "Arrives in " + t.label.toLowerCase()) + "<small>$" + t.price + " call-out + $" + f.booking.toFixed(2) + " booking fee</small></span><b>$" + window.TT_total(t.price).toFixed(2) + "</b></div>"; }).join("");
     tiersBox.querySelectorAll(".bill-row").forEach(function (r) { r.remove(); });
-    tiersBox.insertAdjacentHTML("afterbegin", rows);
+    var label = tiersBox.querySelector(".bill-label");
+    if (label) label.insertAdjacentHTML("afterend", rows); else tiersBox.insertAdjacentHTML("afterbegin", rows);
   }
   document.querySelectorAll("[data-hours]").forEach(function (e) { e.textContent = C.hours.label; });
   document.querySelectorAll("[data-grace]").forEach(function (e) { e.textContent = (C.rules || {}).lateGraceMin; });
@@ -40,6 +41,13 @@
     roofer: '<path d="m3 11 9-7 9 7M6 9v11h12V9"/>',
     flood: '<path d="M2 16c2 0 2-1.5 4-1.5S8 16 10 16s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5M2 20c2 0 2-1.5 4-1.5S8 20 10 20s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5M12 3s4 4.3 4 7a4 4 0 0 1-8 0c0-2.7 4-7 4-7z"/>'
   };
+  // Category grid: one card per trade, with the jobs people actually book it for. Opens the app on that trade.
+  var cats = document.getElementById("cats");
+  if (cats) cats.innerHTML = C.trades.map(function (t) {
+    return '<a class="cat" href="app/index.html#' + t.id + '"><i class="cat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[t.id] || "") + "</svg></i>" +
+      "<b>" + t.label + "</b><span>" + (t.issues || []).slice(0, 3).join(", ") + '</span><em>Get offers <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></em></a>';
+  }).join("");
+
   var tradesBox = document.getElementById("trades");
   if (tradesBox) {
     tradesBox.innerHTML = C.trades.map(function (t) {

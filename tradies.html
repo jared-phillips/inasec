@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="assets/brand/inasec-icon-180.png">
 <link rel="stylesheet" href="assets/css/site.css">
 </head>
-<body>
+<body class="mkt">
 
 <header class="site-header">
   <div class="wrap">
@@ -18,45 +18,68 @@
       <img src="assets/brand/inasec-logo.svg" alt="InaSec" width="155" height="29">
     </a>
     <nav class="nav">
+      <a href="#how">How it works</a>
       <a href="index.html">For homeowners</a>
+      <a class="nav-strong" href="app/pro.html">Tradie app</a>
       <a class="btn btn-primary" href="apply.html">Apply</a>
     </nav>
   </div>
 </header>
 
 <main>
-  <section class="book" aria-labelledby="h">
+  <section class="hero" aria-labelledby="h">
     <div class="wrap">
-      <div style="display:grid;gap:20px">
+      <div class="hero-copy">
+        <p class="eyebrow eyebrow-light">InaSec for tradies</p>
         <h1 id="h">Paid call-outs for the gaps in your day</h1>
-        <p class="sub">Go online when you're free. Send an offer with your arrival time. If the customer picks you, the call-out is paid.</p>
-        <div><a class="btn btn-primary" href="apply.html">Apply in 5 minutes</a></div>
-        <ul class="list" style="margin-top:8px">
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span>No lead fees. No subscription for your first <span data-fee="tradieFreeMonths">6</span> months.</span></li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span>Get there faster, earn a bigger call-out.</span></li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span>Repair work is yours to quote and charge, directly.</span></li>
+        <p class="answer">Go online when you're free. Send an offer with your arrival time. If the customer picks you, the call-out is paid, and the repair is yours to quote.</p>
+        <div class="cta-row"><a class="btn btn-primary" href="apply.html">Apply in 5 minutes</a><a class="btn btn-secondary" href="app/pro.html">Open the tradie app</a></div>
+        <ul class="facts-row">
+          <li><b>$0</b><span>lead fees</span></li>
+          <li><b><span data-fee="tradieFreeMonths">6</span> months</b><span>free, then $<span data-fee="tradieSaas">99</span>/mo</span></li>
+          <li><b>1 to 3 days</b><span>to get paid</span></li>
         </ul>
       </div>
-      <div class="form" style="justify-items:center">
-        <div class="offer" aria-label="Example job offer">
-          <div class="offer-top"><span>New job nearby</span><span class="timer"><span>1:42</span></span></div>
-          <h2 style="font-size:1.5rem">Burst pipe under kitchen sink</h2>
-          <p class="small">Coogee, 3.1 km away, with photo.</p>
-          <div class="facts"><div><b>20 min</b><span>$190</span></div><div><b>45 min</b><span>$150</span></div><div><b>2 hrs</b><span>$120</span></div></div>
-          <div class="offer-actions"><span class="btn btn-secondary">Pass</span><span class="btn btn-primary">Send offer</span></div>
-        </div>
+      <div class="hero-phones" aria-hidden="true">
+        <div class="phone phone-back"><img src="assets/img/screens/p-online.webp" alt="" width="390" height="844"></div>
+        <div class="phone phone-front"><img src="assets/img/screens/p-offer.webp" alt="" width="390" height="844"></div>
       </div>
     </div>
   </section>
 
-  <section class="band" aria-labelledby="how-h">
+  <section class="band band-tint" id="how" aria-labelledby="how-h">
     <div class="wrap">
-      <div class="band-head"><h2 id="how-h">How it works</h2></div>
-      <div class="three">
-        <div><span class="step-n">1</span><h3>Go online</h3><p>Set your radius and the jobs you take. We'll alert you when we think there will be an emergency repair event (storms, local flooding, and heavy rain).</p></div>
-        <div><span class="step-n">2</span><h3>Send an offer</h3><p>You have 2 minutes. Say how soon you can be there. The customer picks from up to 3 offers.</p></div>
-        <div><span class="step-n">3</span><h3>Turn up, get paid</h3><p>Tap as you go. When the customer confirms, your call-out pay lands in 1 to 3 business days.</p></div>
+      <div class="band-head">
+        <h2 id="how-h">How it works</h2>
+        <p class="sub">Four taps from a free hour to a paid call-out. It runs in your phone's browser, so there's nothing to install.</p>
       </div>
+      <ol class="steps-phones four">
+        <li>
+          <div class="phone"><img src="assets/img/screens/p-online.webp" alt="Tradie app home with the online switch on, looking for jobs within 12 km" width="390" height="844" loading="lazy"></div>
+          <span class="step-n">1</span>
+          <h3>Go online</h3>
+          <p>Set your radius and the jobs you take. We'll warn you before storms, flooding and heavy rain, when urgent jobs spike.</p>
+        </li>
+        <li>
+          <div class="phone"><img src="assets/img/screens/p-offer.webp" alt="A new job offer: burst pipe in Coogee, with arrival times and what you'd earn for each" width="390" height="844" loading="lazy"></div>
+          <span class="step-n">2</span>
+          <h3>Send an offer</h3>
+          <p>You have 2 minutes. Pick the arrival band you can commit to and see exactly what you'll earn. The customer picks from up to 3 offers.</p>
+        </li>
+        <li>
+          <div class="phone"><img src="assets/img/screens/p-job.webp" alt="The current job: address, access notes, arrive-by time and a button for the next step" width="390" height="844" loading="lazy"></div>
+          <span class="step-n">3</span>
+          <h3>Head over</h3>
+          <p>Address, access notes and your arrive-by time. Tap as you go so the customer can follow along.</p>
+        </li>
+        <li>
+          <div class="phone"><img src="assets/img/screens/p-payout.webp" alt="Job done screen showing the call-out, InaSec's share and what you get" width="390" height="844" loading="lazy"></div>
+          <span class="step-n">4</span>
+          <h3>Get paid</h3>
+          <p>When the customer confirms, your call-out pay lands in 1 to 3 business days. Repair work is paid to you directly.</p>
+        </li>
+      </ol>
+      <p class="small screens-note">Example screens from the InaSec tradie app.</p>
     </div>
   </section>
 
@@ -66,7 +89,7 @@
         <h2 id="cost-h">What you earn</h2>
         <p class="sub">Your call-out rates are agreed with you when you join: one rate per arrival band, by type of repair. You pick the band you can commit to on each job. Repair work is yours to quote and charge.</p>
       </div>
-      <div class="bill">
+      <div class="card bill">
         <div class="bill-row"><span>There within 30 minutes<small>Your top rate. The customer pays more for speed.</small></span><b>Highest</b></div>
         <div class="bill-row"><span>There in 30 minutes to an hour<small>Your standard emergency rate</small></span><b>Standard</b></div>
         <div class="bill-row"><span>There in 1 to 3 hours<small>Your fit-it-in-today rate</small></span><b>Middle</b></div>
@@ -78,37 +101,49 @@
     </div>
   </section>
 
-  <section class="band" aria-labelledby="need-h">
+  <section class="band band-tint" aria-labelledby="need-h">
     <div class="wrap">
       <div class="band-head"><h2 id="need-h">You'll need</h2></div>
-      <ul class="list" style="max-width:560px">
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span>A current NSW contractor licence. We check it automatically.</span></li>
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span>Public liability insurance of at least $5M</span></li>
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span>An active ABN and photo ID</span></li>
-      </ul>
+      <div class="needs">
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h6M7 14h4"/><circle cx="17" cy="12" r="1.5"/></svg></span><h3>A current NSW contractor licence</h3><p>We check it automatically.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3z"/></svg></span><h3>Public liability insurance</h3><p>At least $5M.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span><h3>An active ABN and photo ID</h3><p>Then a short onboarding call with our team.</p></div>
+      </div>
       <div style="margin-top:32px"><a class="btn btn-primary" href="apply.html">Apply now</a></div>
     </div>
   </section>
 
   <section class="band" aria-labelledby="faq-h">
-    <div class="wrap">
+    <div class="wrap faq-wrap">
       <div class="band-head"><h2 id="faq-h">Questions</h2></div>
       <div class="faq">
         <details><summary>Who sets the price of the repair?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>You do. Once you've assessed the problem, quote the repair work and parts to the customer on site. If they go ahead, they pay you directly. InaSec only handles the call-out.</p></details>
         <details><summary>Will I get job alerts on my phone?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>Yes. Turn on job alerts in the tradie app and new jobs, bookings and storm warnings reach your phone even when the app is closed. On Android it works straight from Chrome. On an iPhone, open the app in Safari, tap Share, then "Add to Home Screen", and turn alerts on from there.</p></details>
         <details><summary>How do I contact the customer?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>Message or call them from the job screen. It goes through InaSec, so neither of you sees the other's number. Messages also arrive as a text, and you can reply by text.</p></details>
-        <details><summary>When do I get paid?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>1 to 3 business days after the customer confirms the job is done.</p></details>
         <details><summary>How do I say when I'll be there?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>You pick a band: under 30 minutes, 30 minutes to an hour, 1 to 3 hours, or later today. Each band has its own rate on your fee card, and the app shows what you'll receive before you send the offer. You have until the end of the band you chose, so pick the one you can genuinely commit to in traffic.</p></details>
+        <details><summary>When do I get paid?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>1 to 3 business days after the customer confirms the job is done.</p></details>
         <details><summary>What if I can't make it?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>Tap "I can't make it" in the app. The customer chooses another tradie.</p></details>
       </div>
+    </div>
+  </section>
+
+  <section class="band cta-end" aria-labelledby="end-h">
+    <div class="wrap">
+      <h2 id="end-h">Ready for your first call-out?</h2>
+      <a class="btn btn-primary" href="apply.html">Apply in 5 minutes</a>
     </div>
   </section>
 </main>
 
 <footer class="site-footer">
   <div class="wrap">
-    <span class="foot-brand"><img src="assets/brand/inasec-logo-white.svg" alt="InaSec" width="139" height="26"><span>© 2026 InaSec. Work is done by independent licensed tradespeople.</span></span>
-    <nav><a href="tradies.html">For tradies</a><a href="apply.html">Apply</a><a href="terms.html">Terms</a><a href="tradie-terms.html">Tradie terms</a><a href="privacy.html">Privacy</a></nav>
+    <div class="foot-brand"><img src="assets/brand/inasec-logo-white.svg" alt="InaSec" width="139" height="26"><span>Tradies in a sec, at your door.</span></div>
+    <nav class="foot-cols" aria-label="Footer">
+      <div><h3>Homeowners</h3><a href="app/index.html">Book a tradie</a><a href="index.html#services">Services</a><a href="index.html#prices">Prices</a><a href="index.html#areas">Areas</a><a href="index.html#faq">Help</a></div>
+      <div><h3>Tradies</h3><a href="tradies.html">Become a tradie</a><a href="apply.html">Apply</a><a href="app/pro.html">Tradie app</a><a href="tradie-terms.html">Tradie terms</a></div>
+      <div><h3>Legal</h3><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a></div>
+    </nav>
+    <p class="foot-legal">© 2026 InaSec. Work is done by independent licensed tradespeople.</p>
   </div>
 </footer>
 

@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="assets/brand/inasec-icon-180.png">
 <link rel="stylesheet" href="assets/css/site.css">
 </head>
-<body>
+<body class="mkt">
 
 <header class="site-header">
   <div class="wrap">
@@ -18,64 +18,107 @@
       <img src="assets/brand/inasec-logo.svg" alt="InaSec" width="155" height="29">
     </a>
     <nav class="nav">
+      <a href="#services">Services</a>
+      <a href="#how">How it works</a>
       <a href="#prices">Prices</a>
       <a href="#areas">Areas</a>
-      <a href="#faq">Help</a>
-      <a href="tradies.html">For tradies</a>
-      <a class="btn btn-primary" href="app/index.html">Book now</a>
+      <a class="nav-strong" href="tradies.html">Become a tradie</a>
+      <a class="btn btn-primary" href="app/index.html">Book a tradie</a>
     </nav>
   </div>
 </header>
 
 <main>
-  <section class="book" aria-labelledby="h">
+  <!-- Hero: headline, the booking search, and the app beside it -->
+  <section class="hero" aria-labelledby="h">
     <div class="wrap">
-      <div>
+      <div class="hero-copy">
         <h1 id="h">Emergency tradies at your door, fast</h1>
         <p class="answer" id="answer">Get up to 3 offers from licensed tradies nearby. Pick by arrival time, price and rating.</p>
-      </div>
 
-      <form class="form" id="book" action="app/index.html">
-        <fieldset style="border:0;padding:0;margin:0;display:grid;gap:10px">
-          <legend class="form-label" style="margin-bottom:10px">What needs fixing?</legend>
-          <div class="trades" id="trades"></div>
-        </fieldset>
-        <label class="addr" for="where">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
-          <input id="where" name="where" autocomplete="street-address" placeholder="Start typing your address">
-        </label>
-        <button class="btn btn-primary" type="submit" id="go">Get offers</button>
-        <p class="price-line">Free to ask. You only pay once you choose a tradie. Open <span data-hours>7am to 10pm, every day</span>.</p>
+        <form class="search" id="book" action="app/index.html">
+          <fieldset class="search-trades">
+            <legend>What needs fixing?</legend>
+            <div class="trades" id="trades"></div>
+          </fieldset>
+          <div class="search-row">
+            <label class="addr" for="where">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+              <input id="where" name="where" autocomplete="street-address" placeholder="Your address" aria-label="Your address">
+            </label>
+            <button class="btn btn-primary" type="submit" id="go">Get offers</button>
+          </div>
+          <p class="price-line">Free to ask. You only pay once you choose a tradie. Open <span data-hours>7am to 10pm, every day</span>.</p>
+        </form>
         <p class="danger"><b>Gas leak, fire or injury?</b> Call 000 first.</p>
-      </form>
+      </div>
+
+      <div class="hero-phones" aria-hidden="true">
+        <div class="phone phone-back"><img src="assets/img/screens/c-home.webp" alt="" width="390" height="844"></div>
+        <div class="phone phone-front"><img src="assets/img/screens/c-offers.webp" alt="" width="390" height="844"></div>
+      </div>
     </div>
   </section>
 
-  <section class="band" aria-labelledby="how-h">
+  <!-- Services: the category grid -->
+  <section class="band band-tint" id="services" aria-labelledby="svc-h">
     <div class="wrap">
-      <div class="band-head"><h2 id="how-h">How it works</h2></div>
-      <div class="three">
-        <div><span class="step-n">1</span><h3>Tell us what's wrong</h3><p>Add a photo so they bring the right gear.</p></div>
-        <div><span class="step-n">2</span><h3>Choose your tradie</h3><p>Up to 3 offers. Compare arrival time, call-out price, and ratings on InaSec and Google.</p></div>
-        <div><span class="step-n">3</span><h3>Follow along</h3><p>See when they're on the way, close by and at the door. Confirm when the job's done.</p></div>
+      <div class="band-head">
+        <h2 id="svc-h">What can we help with?</h2>
+        <p class="sub">The urgent jobs that can't wait for a quote next week.</p>
       </div>
+      <div class="cats" id="cats"></div>
     </div>
   </section>
 
-  <section class="band" id="prices" aria-labelledby="price-h">
-    <div class="wrap prices">
-      <div class="band-head" style="margin:0">
-        <h2 id="price-h">What it costs</h2>
-        <p class="sub">We give great call-out rates, based on how soon your tradie commits to being there and the type of repair you need. Every offer shows your exact total, booking fee included, before you choose.</p>
+  <!-- How it works: three steps, each with the real screen -->
+  <section class="band" id="how" aria-labelledby="how-h">
+    <div class="wrap">
+      <div class="band-head">
+        <h2 id="how-h">How InaSec works</h2>
+        <p class="sub">Book like you'd book a ride. No account, no app to download.</p>
       </div>
-      <div class="bill" id="tiers">
-        <p class="small" style="padding:14px 0 4px">Typical call-out totals</p>
-        <div class="bill-row"><span>Arrives in under 30 min<small>$190 call-out + $6.99 booking fee</small></span><b>$196.99</b></div>
-        <div class="bill-row"><span>Arrives in 30 min to 1 hr<small>$150 call-out + $6.99 booking fee</small></span><b>$156.99</b></div>
-        <div class="bill-row"><span>Arrives in 1 to 3 hours<small>$135 call-out + $6.99 booking fee</small></span><b>$141.99</b></div>
-        <div class="bill-row"><span>Arrives later today<small>$120 call-out + $6.99 booking fee</small></span><b>$126.99</b></div>
-        <p class="small" style="padding-top:14px">Prices include GST. Your tradie's own rate can differ by trade and speed; you'll always see it before you book. The call-out covers getting them to you and assessing the problem. Any repair work is quoted and agreed between you and your tradie.</p>
+      <ol class="steps-phones">
+        <li>
+          <div class="phone"><img src="assets/img/screens/c-issue.webp" alt="The app asking what's happening, with a list of common plumbing problems" width="390" height="844" loading="lazy"></div>
+          <span class="step-n">1</span>
+          <h3>Tell us what's wrong</h3>
+          <p>Pick the trade and the problem, add a photo so they bring the right gear.</p>
+        </li>
+        <li>
+          <div class="phone"><img src="assets/img/screens/c-offers.webp" alt="Three offers from tradies, each with arrival time, total price, ratings and a checked licence" width="390" height="844" loading="lazy"></div>
+          <span class="step-n">2</span>
+          <h3>Compare up to 3 offers</h3>
+          <p>Arrival time, total price, InaSec and Google ratings, and a checked licence on every offer.</p>
+        </li>
+        <li>
+          <div class="phone"><img src="assets/img/screens/c-track.webp" alt="Tracking screen with a map, the arrival time and the tradie's van and plate" width="390" height="844" loading="lazy"></div>
+          <span class="step-n">3</span>
+          <h3>Watch them arrive</h3>
+          <p>See them on the way, close by and at your door. Message or call without sharing your number.</p>
+        </li>
+      </ol>
+      <p class="small screens-note">Example screens from the InaSec app.</p>
+    </div>
+  </section>
+
+  <section class="band band-tint" id="prices" aria-labelledby="price-h">
+    <div class="wrap prices prices-phone">
+      <div class="prices-copy">
+        <div class="band-head">
+          <h2 id="price-h">Upfront prices, like a ride</h2>
+          <p class="sub">The sooner your tradie commits to being there, the more the call-out costs. Every offer shows your exact total, booking fee included, before you choose.</p>
+        </div>
+        <div class="card bill" id="tiers">
+          <p class="small bill-label">Typical call-out totals</p>
+          <div class="bill-row"><span>Arrives in under 30 min<small>$190 call-out + $6.99 booking fee</small></span><b>$196.99</b></div>
+          <div class="bill-row"><span>Arrives in 30 min to 1 hr<small>$150 call-out + $6.99 booking fee</small></span><b>$156.99</b></div>
+          <div class="bill-row"><span>Arrives in 1 to 3 hours<small>$135 call-out + $6.99 booking fee</small></span><b>$141.99</b></div>
+          <div class="bill-row"><span>Arrives later today<small>$120 call-out + $6.99 booking fee</small></span><b>$126.99</b></div>
+          <p class="small" style="padding-top:14px">Prices include GST. Your tradie's own rate can differ by trade and speed; you'll always see it before you book. The call-out covers getting them to you and assessing the problem. Any repair work is quoted and agreed between you and your tradie.</p>
+        </div>
       </div>
+      <div class="phone" aria-hidden="true"><img src="assets/img/screens/c-pay.webp" alt="" width="390" height="844" loading="lazy"></div>
     </div>
   </section>
 
@@ -86,12 +129,28 @@
         <p class="sub">We only let a tradie take jobs once we've checked they're qualified, fairly priced and serious about looking after you. Then we keep checking.</p>
       </div>
       <div class="trust">
-        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span><h3>Licensed for the job</h3><p>We check every licence with NSW Fair Trading when a tradie applies, recheck it regularly, and attach their licence number to every offer, so you know exactly who's coming.</p></div>
-        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span><h3>Insured, identified, interviewed</h3><p>Public liability insurance of at least $5M, an active ABN and photo ID, all checked. Every tradie also has an onboarding call with our team before they're approved.</p></div>
-        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span><h3>Experts in their trade</h3><p>We look at years in business, past work and their Google reviews. You see their InaSec rating and Google rating side by side, and tradies who don't keep the standard don't stay.</p></div>
-        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span><h3>Fairly priced, up front</h3><p>Call-out rates are agreed with each tradie before they join and shown to you as one total before you book. No bidding wars, no surprise call-out charges at the door.</p></div>
-        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span><h3>On time, or they don't get paid</h3><p>Tradies who arrive more than <span data-grace>10</span> minutes after the end of the arrival time they promised lose their call-out pay. You can also cancel free of charge.</p></div>
-        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span><h3>Here to do right by you</h3><p>Every tradie signs our code of conduct: arrive when promised, show their licence on request and treat your home with respect. If something's not right, tell us and we hold their payment while we sort it out.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h6M7 14h4"/><circle cx="17" cy="12" r="1.5"/></svg></span><h3>Licensed for the job</h3><p>We check every licence with NSW Fair Trading when a tradie applies, recheck it regularly, and attach their licence number to every offer, so you know exactly who's coming.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3z"/></svg></span><h3>Insured, identified, interviewed</h3><p>Public liability insurance of at least $5M, an active ABN and photo ID, all checked. Every tradie also has an onboarding call with our team before they're approved.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1-4.5-4.2 6.1-.8z"/></svg></span><h3>Rated by real customers</h3><p>We look at years in business, past work and Google reviews. You see their InaSec rating and Google rating side by side, and tradies who don't keep the standard don't stay.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span><h3>Fairly priced, up front</h3><p>Call-out rates are agreed with each tradie before they join and shown to you as one total before you book. No bidding wars, no surprise call-out charges at the door.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/></svg></span><h3>On time, or they don't get paid</h3><p>Tradies who arrive more than <span data-grace>10</span> minutes after the end of the arrival time they promised lose their call-out pay. You can also cancel free of charge.</p></div>
+        <div><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg></span><h3>Here to do right by you</h3><p>Every tradie signs our code of conduct: arrive when promised, show their licence on request and treat your home with respect. If something's not right, tell us and we hold their payment while we sort it out.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- For tradies: the "earn with us" band every marketplace runs -->
+  <section class="band band-dark" aria-labelledby="pro-h">
+    <div class="wrap pro-band">
+      <div class="pro-copy">
+        <p class="eyebrow">For tradies</p>
+        <h2 id="pro-h">Paid call-outs for the gaps in your day</h2>
+        <p class="sub">Go online when you're free. Send an offer with your arrival time, get paid for the call-out, and quote the repair yourself. No lead fees, and no subscription for your first <span data-fee="tradieFreeMonths">6</span> months.</p>
+        <div class="cta-row"><a class="btn btn-primary" href="apply.html">Apply in 5 minutes</a><a class="btn btn-ghost" href="tradies.html">How it works for tradies</a></div>
+      </div>
+      <div class="pro-phones" aria-hidden="true">
+        <div class="phone phone-back"><img src="assets/img/screens/p-online.webp" alt="" width="390" height="844" loading="lazy"></div>
+        <div class="phone phone-front"><img src="assets/img/screens/p-offer.webp" alt="" width="390" height="844" loading="lazy"></div>
       </div>
     </div>
   </section>
@@ -107,8 +166,8 @@
     </div>
   </section>
 
-  <section class="band" id="faq" aria-labelledby="faq-h">
-    <div class="wrap">
+  <section class="band band-tint" id="faq" aria-labelledby="faq-h">
+    <div class="wrap faq-wrap">
       <div class="band-head"><h2 id="faq-h">Questions</h2></div>
       <div class="faq">
         <details><summary>What if no one is free?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></summary><p>If no offers arrive within 20 minutes, we tell you and you pay nothing. You can book for later instead.</p></details>
@@ -121,12 +180,24 @@
       </div>
     </div>
   </section>
+
+  <section class="band cta-end" aria-labelledby="end-h">
+    <div class="wrap">
+      <h2 id="end-h">Something broken right now?</h2>
+      <a class="btn btn-primary" href="app/index.html">Get offers from tradies nearby</a>
+    </div>
+  </section>
 </main>
 
 <footer class="site-footer">
   <div class="wrap">
-    <span class="foot-brand"><img src="assets/brand/inasec-logo-white.svg" alt="InaSec" width="139" height="26"><span>© 2026 InaSec. Work is done by independent licensed tradespeople.</span></span>
-    <nav><a href="tradies.html">For tradies</a><a href="apply.html">Apply</a><a href="terms.html">Terms</a><a href="tradie-terms.html">Tradie terms</a><a href="privacy.html">Privacy</a></nav>
+    <div class="foot-brand"><img src="assets/brand/inasec-logo-white.svg" alt="InaSec" width="139" height="26"><span>Tradies in a sec, at your door.</span></div>
+    <nav class="foot-cols" aria-label="Footer">
+      <div><h3>Homeowners</h3><a href="app/index.html">Book a tradie</a><a href="index.html#services">Services</a><a href="index.html#prices">Prices</a><a href="index.html#areas">Areas</a><a href="index.html#faq">Help</a></div>
+      <div><h3>Tradies</h3><a href="tradies.html">Become a tradie</a><a href="apply.html">Apply</a><a href="app/pro.html">Tradie app</a><a href="tradie-terms.html">Tradie terms</a></div>
+      <div><h3>Legal</h3><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a></div>
+    </nav>
+    <p class="foot-legal">© 2026 InaSec. Work is done by independent licensed tradespeople.</p>
   </div>
 </footer>
 

@@ -88,6 +88,8 @@
     $("#primary").textContent = f.btn; $("#j-status").textContent = f.note;
     var order = ["on_way", "close_by", "arrived", "completed"], i = order.indexOf(s);
     $$("#steps span").forEach(function (e, k) { e.className = k <= i ? "done" : k === i + 1 ? "on" : ""; });
+    var at = { booked: [44, 62], on_way: [178, 105], close_by: [292, 190], arrived: [292, 232] }[s], van = $("#j-van");
+    if (van && at) van.setAttribute("transform", "translate(" + at[0] + " " + at[1] + ")");
     $("#j-arrive").hidden = s === "arrived"; $("#cant").hidden = s === "arrived"; $("#no-access").hidden = s !== "arrived";
   }
   $("#primary").addEventListener("click", function () {
