@@ -1,12 +1,12 @@
 {
-  "name": "WizzRepairs",
-  "short_name": "WizzRepairs",
+  "name": "InaSec",
+  "short_name": "InaSec",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#f1f4f8",
-  "theme_color": "#071a3a",
+  "background_color": "#F4F2EE",
+  "theme_color": "#0B1B2E",
   "icons": [
-    { "src": "../assets/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "../assets/brand/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "../assets/brand/inasec-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../assets/brand/inasec-icon-512.png", "sizes": "512x512", "type": "image/png" }
   ]
 }

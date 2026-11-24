@@ -14,6 +14,7 @@ const { event } = require("./events");
 const { jobId, code } = require("./ids");
 const F = require("./fees");
 const weather = require("./weather");
+const CR = require("./credentials");
 
 const num = db.num;
 const iso = (d) => (d ? new Date(d).toISOString() : "");
@@ -108,29 +109,18 @@ async function tick() {
   try { nudged = await J.nudgeLostTracking(); } catch (e) { console.error("tracking", e.message); }
   // Tradies past their band plus the grace period: tell the customer, once, that cancelling is free.
   try { told = await J.tellCustomerLate(); } catch (e) { console.error("late", e.message); }
-  /*
-    Shifts that have run out. This is the whole reason going online carries an expiry: the server holds
-    the state, so nothing the phone does can end a shift, and without this a tradie who closed the app
-    and forgot would still be getting offers at midnight. They are told, by push and not by text -- the
-    job number only ever carries jobs.
-  */
-  const stale = await db.q(`update tradies set online = false, overnight = false, online_until = null, online_since = null
-    where online and coalesce(online_until, 'epoch'::timestamptz) <= now() returning id, user_id`);
-  for (const t of stale) {
-    try {
-      await push.notify(t.user_id, { title: "You're off shift", body: "Your shift has ended. Tap to go back online when you're ready for work.", url: "/app/pro.html", tag: "shift" });
-    } catch (e) { console.error("shift-end push", e.message); }
-  }
-  // Jobs nobody has taken yet: widen to the next wave of tradies.
-  let widened = 0;
-  try { widened = await J.widenDueJobs(); } catch (e) { console.error("widen", e.message); }
-  // ...and spend the next channel on tradies who haven't answered the push.
-  let escalated = null;
-  try { escalated = await J.escalateDue(); } catch (e) { console.error("escalate", e.message); }
+  // Tradies who closed the app hours ago aren't really available.
+  const stale = await db.q("update tradies set online = false where online and last_seen_at < now() - interval '3 hours' returning id");
   // Severe weather: at most one look at the Bureau's warnings every 15 minutes, however often tick runs.
   let storm = null;
   try { storm = await weather.maybeCheck(); } catch (e) { console.error("weather", e.message); }
-  return { closed, released, went_offline: stale.length, tracking_nudges: nudged, late_told: told, weather: storm, widened, escalated };
+  // Certificates coming up for expiry, and registers re-checked for anyone still waiting on verification.
+  // Once a day, in daylight (api/_lib/credentials.js maybeSweep).
+  let creds = null, chased = null;
+  try { creds = await CR.maybeSweep(); } catch (e) { console.error("credentials", e.message); }
+  // The onboarding call, chased. Rides on the daily sweep, so it runs once a day and not every minute.
+  if (creds) { try { chased = await chaseCalls(); } catch (e) { console.error("calls", e.message); } }
+  return { closed, released, went_offline: stale.length, tracking_nudges: nudged, late_told: told, weather: storm, credentials: creds, calls_chased: chased };
 }
 
 function payoutState(job, payouts) {
@@ -140,6 +130,33 @@ function payoutState(job, payouts) {
   if (payouts.every((p) => p.status === "forfeited")) return "forfeited";
   if (payouts.every((p) => ["released", "forfeited", "reversed"].includes(p.status))) return "paid";
   return job.status === "confirmed" ? "scheduled" : "waiting_confirmation";
+}
+
+/*
+  Chase the onboarding call.
+
+  Tradies now go live on their register checks, which means the rep no longer finds out about a new tradie by
+  being booked for a call. So after vetting.callChaseDays we raise it once: this tradie is live, taking jobs,
+  and still on the default fee card because nobody has set their prices. Once each, and only for the ones who
+  activated themselves -- a tradie ops approved by hand has already been spoken to.
+*/
+async function chaseCalls() {
+  const V = R.C().vetting || {};
+  const days = Number(V.callChaseDays || 3);
+  const due = await db.q(`select t.id, t.business_name, t.first_name, t.jobs_done, t.onboarding_booked_at, u.phone
+    from tradies t join users u on u.id = t.user_id
+    where t.status = 'active' and t.activated_by = 'auto' and t.onboarding_call_at is null and t.call_chased_at is null
+      and t.approved_at < now() - make_interval(days => $1)
+    limit 50`, [days]);
+  for (const t of due) {
+    await db.q("update tradies set call_chased_at = now() where id = $1", [t.id]);
+    await event(db, null, "onboarding_call_overdue", "system", {
+      tradie_id: t.id, business: t.business_name, phone: t.phone, jobs_done: t.jobs_done,
+      booked: t.onboarding_booked_at ? "has booked a time" : "hasn't booked a time",
+      why: "Live for " + days + "+ days with no onboarding call, so they're still on the default fee card",
+    }, { tradie_id: t.id, alert: true });
+  }
+  return due.length;
 }
 
 async function exportSince(sinceIso, limit = 500) {
@@ -155,15 +172,17 @@ async function exportSince(sinceIso, limit = 500) {
   const payouts = await pick("payouts");
   const waitlist = await pick("waitlist");
   const callbacks = await pick("callbacks");
+  const creds = await db.q(`select c.*, t.business_name from tradie_credentials c join tradies t on t.id = c.tradie_id
+    where c.updated_at >= $1 order by c.updated_at limit ${Number(limit)}`, [since]);
   const alerts = await db.q("select * from job_events where alert and created_at >= $1 order by id limit 200", [since]);
 
   const jobIds = jobs.map((j) => j.id);
   const jobPayouts = jobIds.length ? await db.q("select job_id, status from payouts where job_id = any($1::text[])", [jobIds]) : [];
   const jobPays = jobIds.length ? await db.q("select distinct on (job_id) job_id, stripe_payment_intent from payments where job_id = any($1::text[]) and kind = 'call_out' order by job_id, created_at desc", [jobIds]) : [];
 
-  const stamps = [tradies, jobs, offers, feeCards, messages, payments, payouts, waitlist, callbacks].flat().map((r) => new Date(r.updated_at).getTime());
+  const stamps = [tradies, jobs, offers, feeCards, messages, payments, payouts, waitlist, callbacks, creds].flat().map((r) => new Date(r.updated_at).getTime());
   const cursor = stamps.length ? new Date(Math.max(...stamps)).toISOString() : (sinceIso || new Date(0).toISOString());
-  const more = [tradies, jobs, offers, feeCards, messages, payments, payouts, waitlist, callbacks].some((r) => r.length >= limit);
+  const more = [tradies, jobs, offers, feeCards, messages, payments, payouts, waitlist, callbacks, creds].some((r) => r.length >= limit);
 
   return {
     cursor, more,
@@ -182,6 +201,19 @@ async function exportSince(sinceIso, limit = 500) {
         docs_ref: t.docs_ref || "", docs_received: list(t.docs_received), last_seen_at: iso(t.last_seen_at), notes: t.ops_notes || "",
         id_check: t.id_check || "", id_checked_at: iso(t.id_checked_at), id_checked_by: t.id_checked_by || "",
         id_check_note: t.id_note || "", id_deleted_at: iso(t.id_deleted_at),
+        activated_by: t.activated_by || "", paused_trades: list(t.paused_trades), paused_reason: t.paused_reason || "",
+        onboarding_booked_at: iso(t.onboarding_booked_at), onboarding_call_at: iso(t.onboarding_call_at),
+        gst_registered: t.gst_registered === null || t.gst_registered === undefined ? "" : t.gst_registered,
+        warranty_months: t.warranty_months ?? "", police_check_on: day(t.police_check_on),
+      })),
+      // One row per licence, certificate and check we hold. Ops can read what the register said and, for the
+      // ones no register answers (ARCtick, an interstate licence), mark it checked by hand.
+      Credentials: creds.map((c) => ({
+        credential_id: c.id, tradie_id: c.tradie_id, business_name: c.business_name || "", kind: c.kind,
+        state: c.state || "", number: c.number || "", issuer: c.issuer || "", detail: c.detail || "",
+        expiry: day(c.expiry), issued_on: day(c.issued_on), status: c.status, verify_status: c.verify_status || "",
+        verified_at: iso(c.verified_at), doc_on_file: c.doc_on_file, declared_at: iso(c.declared_at),
+        days_left: c.expiry ? CR.daysLeft(c.expiry) : "", ops_action: "",
       })),
       Jobs: jobs.map((j) => {
         const p = jobPays.find((x) => x.job_id === j.id);
@@ -202,6 +234,9 @@ async function exportSince(sinceIso, limit = 500) {
           payout_hold: j.payout_hold, handed_back_by: list(j.handed_back_by),
           window_start: iso(j.window_start), window_end: iso(j.window_end), wizz_pct: pct(j.platform_pct),
           no_access_evidence: noAccessSummary(j),
+          // Proof the tradie was at the door. Blank on an arrival nobody could confirm, which is exactly the
+          // row worth looking at: that payout is waiting rather than releasing on its own.
+          arrival_proof: j.arrival_proof || (j.arrived_at ? "unconfirmed" : ""), arrival_verified_at: iso(j.arrival_verified_at),
           notes: j.ops_notes || "",
         };
       }),
@@ -236,12 +271,10 @@ async function action(b, by) {
       if (!TRADIE_STATUS.includes(b.status)) fail(400, "bad_status");
       const t = await db.one(`update tradies set status = $2,
           approved_at = case when $2 = 'active' and approved_at is null then now() else approved_at end,
+          activated_by = case when $2 = 'active' and activated_by is null then $4 else activated_by end,
           saas_free_until = case when $2 = 'active' and saas_free_until is null then (now() + make_interval(months => $3))::date else saas_free_until end,
-          online = case when $2 = 'active' then online else false end,
-          online_until = case when $2 = 'active' then online_until else null end,
-          overnight = case when $2 = 'active' then overnight else false end,
-          went_offline_at = case when $2 = 'active' then went_offline_at else now() end
-        where id = $1 returning *`, [b.tradie_id, b.status, R.C().fees.tradieFreeMonths]);
+          online = case when $2 = 'active' then online else false end
+        where id = $1 returning *`, [b.tradie_id, b.status, R.C().fees.tradieFreeMonths, who]);
       if (!t) fail(404, "not_found");
       await event(db, null, "tradie_status", "ops", { tradie_id: t.id, status: b.status, by: who }, { tradie_id: t.id });
       if (b.status === "active") await push.notify(t.user_id, { title: "You're approved", body: "Set up payouts, then go online to get jobs.", url: "/app/pro.html" });
@@ -275,12 +308,68 @@ async function action(b, by) {
       if (!job) fail(404, "not_found");
       await M.refundJob(job.id);
       await db.q(`update jobs set status = 'cancelled', cancelled_at = coalesce(cancelled_at, now()), cancelled_by = 'ops',
-        cancel_reason = coalesce(cancel_reason, 'Cancelled and refunded by WizzRepairs'), payout_hold = true where id = $1`, [job.id]);
+        cancel_reason = coalesce(cancel_reason, 'Cancelled and refunded by InaSec'), payout_hold = true where id = $1`, [job.id]);
       await db.q("update offers set status = 'expired' where job_id = $1 and status = 'sent'", [job.id]);
       await event(db, job.id, "refunded", "ops", { by: who }, { tradie_id: job.tradie_id });
       await push.notify(job.customer_id, { title: "Your job was cancelled and refunded", body: "Any charge for this job has been refunded to your card.", url: "/app/" });
-      if (job.tradie_id) await push.notifyTradies(job.tradie_id, { title: "Job cancelled by WizzRepairs", body: `Job ${job.id} was cancelled. We'll be in touch.`, url: "/app/pro.html" });
+      if (job.tradie_id) await push.notifyTradies(job.tradie_id, { title: "Job cancelled by InaSec", body: `Job ${job.id} was cancelled. We'll be in touch.`, url: "/app/pro.html" });
       return { ok: true };
+    }
+    /*
+      ---------------------------------------------------------------- credentials
+      Most credentials need nobody here: ABNs and NSW licences are checked against the register, Stripe checks
+      identity, and anything declared is the tradie's to keep current in their own app. These two actions are
+      for the ones no API answers -- an ARCtick number, a Queensland or Victorian licence -- and for undoing a
+      mistake. Marking one checked re-runs activation, so a tradie waiting on exactly that goes live at once.
+    */
+    case "credential_check": {
+      const row = await db.one("select * from tradie_credentials where id = $1", [b.credential_id]);
+      if (!row) fail(404, "not_found", "No credential with that ID.");
+      const pass = b.result === undefined || b.result === "" ? true : /^(pass|passed|ok|verified|true|yes)$/i.test(String(b.result));
+      const r = await db.one(`update tradie_credentials set status = $2, verify_status = $3, verified_at = now() where id = $1 returning *`,
+        [row.id, pass ? "verified" : "failed", text(b.note, 120) || (pass ? "Checked against the register by " + who : "Rejected by " + who)]);
+      await event(db, null, "credential_checked", "ops", { tradie_id: row.tradie_id, kind: row.kind, result: r.status, by: who }, { tradie_id: row.tradie_id });
+      const after = await CR.assess(row.tradie_id);
+      return { ok: true, status: after.status, paused_trades: after.paused_trades };
+    }
+    // Re-run the whole assessment for one tradie: registers asked again, pauses recomputed, activation
+    // reconsidered. The "nothing has happened and I don't know why" button.
+    case "tradie_recheck": {
+      const t = await db.one("select * from tradies where id = $1", [b.tradie_id]);
+      if (!t) fail(404, "not_found");
+      await CR.verifyAll(t).catch((e) => console.error("recheck", t.id, e.message));
+      const after = await CR.assess(t.id);
+      await event(db, null, "tradie_rechecked", "ops", { tradie_id: t.id, by: who, status: after.status, verified: after.verified }, { tradie_id: t.id });
+      return { ok: true, status: after.status, verified: after.verified, paused_trades: after.paused_trades, paused_reason: after.paused_reason };
+    }
+    /*
+      An arrival the tradie couldn't confirm with the customer's code. The payout has no release clock until
+      somebody says the visit happened: the customer confirming the job does it, and so does this, once ops
+      have looked at the GPS fix on the job and whatever the customer says. It never creates the money, it only
+      lets the existing payout run on the normal clock.
+    */
+    case "confirm_arrival": {
+      const job = await db.one(`update jobs set arrival_verified_at = coalesce(arrival_verified_at, now()), arrival_proof = coalesce(arrival_proof, 'ops')
+        where id = $1 and arrived_at is not null returning *`, [b.job_id]);
+      if (!job) fail(404, "not_found", "That job hasn't been attended.");
+      const n = await db.q(`update payouts set release_after = coalesce(release_after, now() + make_interval(hours => $2)),
+          note = case when note like 'Arrival wasn''t confirmed%' then null else note end
+        where job_id = $1 and kind = 'call_out' and status = 'pending' returning id`, [job.id, R.C().rules.autoReleaseHours]);
+      await event(db, job.id, "arrival_confirmed_by_ops", "ops", { by: who, payouts: n.length }, { tradie_id: job.tradie_id });
+      return { ok: true, payouts: n.length };
+    }
+    /*
+      The onboarding call happened. Recorded from the sheet, and it is also the reminder to set this tradie's
+      fee card while the rep still has them on the phone -- until someone does, they are on the default card.
+    */
+    case "tradie_call_done": {
+      const t = await db.one(`update tradies set onboarding_call_at = coalesce($2::timestamptz, now()) where id = $1 returning *`,
+        [b.tradie_id, b.at || null]);
+      if (!t) fail(404, "not_found");
+      const card = await db.one("select id from fee_cards where tradie_id = $1 and active limit 1", [t.id]);
+      await event(db, null, "onboarding_call_done", "ops", { tradie_id: t.id, by: who,
+        fee_card: card ? "set" : "still the default \u2014 set one on the Fee cards tab" }, { tradie_id: t.id });
+      return { ok: true, onboarding_call_at: t.onboarding_call_at, fee_card: card ? "set" : "default" };
     }
     // ---------------------------------------------------------------- fee cards
     // A row in the sheet's "Fee cards" tab. No fee_card_id = a new card. Blank tradie_id = everyone; blank trade = every
@@ -343,4 +432,4 @@ async function action(b, by) {
   }
 }
 
-module.exports = { tick, exportSince, action };
+module.exports = { tick, chaseCalls, exportSince, action };

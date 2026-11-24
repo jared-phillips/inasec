@@ -12,7 +12,7 @@ const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness")
 
 process.env.WR_IGNORE_HOURS = "1";
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
-process.env.APP_URL = "https://wizzrepairs.com";
+process.env.APP_URL = "https://inasec.com.au";
 process.env.AUTH_SECRET = "test-secret-" + "a".repeat(32);
 delete process.env.WR_FORCE_LIVE; // this file tests the real gate
 

@@ -11,7 +11,7 @@ const { openApp } = require("./helpers/ui");
 process.env.WR_IGNORE_HOURS = "1";
 process.env.WR_FORCE_LIVE = "1"; // the launch flags in config.js are off; tests exercise the live code
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
-process.env.APP_URL = "https://wizzrepairs.com";
+process.env.APP_URL = "https://inasec.com.au";
 process.env.AUTH_SECRET = "test-secret-" + "a".repeat(32);
 const OPS = "x".repeat(40);
 
@@ -152,7 +152,7 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
 
   // ---------- customer confirms
   await Cu.until(() => Cu.screen() === "confirm", "confirm screen");
-  assert.match(Cu.$("#receipt").textContent, /Charged by WizzRepairs\$196\.99/, "the call-out total only");
+  assert.match(Cu.$("#receipt").textContent, /Charged by InaSec\$196\.99/, "the call-out total only");
   Cu.click(Cu.$('#stars [data-s="5"]'));
   Cu.click("#confirm");
   await Cu.until(() => Cu.screen() === "final", "final");

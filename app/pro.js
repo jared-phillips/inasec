@@ -1,4 +1,4 @@
-/* WizzRepairs Pro: the production tradie app. Talks to /api/v1 (api/v1.js) through TT_live (lib/live.js). */
+/* InaSec Pro: the production tradie app. Talks to /api/v1 (api/v1.js) through TT_live (lib/live.js). */
 (function () {
   var C = window.TT_CONFIG, L = window.TT_live, R = C.rules, W = window.WR_TRACK;
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -62,6 +62,13 @@
     $("#ap-trades").innerHTML = C.trades.map(function (t) { return '<label><input type="checkbox" name="trades" value="' + t.id + '">' + t.label + "</label>"; }).join("");
     $("#ap-postcodes").innerHTML = C.zonePostcodes.map(function (p) { return '<label><input type="checkbox" name="postcodes" value="' + p + '" checked>' + p + "</label>"; }).join("");
     $("#ap-days").innerHTML = DAYS.map(function (d, i) { return '<label><input type="checkbox" name="work_days" value="' + d[0] + '"' + (i < 5 ? " checked" : "") + ">" + d[1] + "</label>"; }).join("");
+    // Which registers we can check, and which ones a person has to look at. Said on the form, because it is
+    // the difference between going live in a minute and waiting for a call.
+    var lic = (C.credentials || []).filter(function (x) { return x.kind === "licence"; })[0] || {};
+    var states = lic.states || { NSW: { body: "NSW Fair Trading", api: true } };
+    $("#ap-licstate").innerHTML = Object.keys(states).map(function (s) {
+      return '<option value="' + s + '"' + (s === "NSW" ? " selected" : "") + ">" + s + " — " + states[s].body + (states[s].api ? "" : " (checked by hand)") + "</option>";
+    }).join("");
     apShow(apFill(st.me && st.me.draft)); go("apply");
   }
 
@@ -154,22 +161,47 @@
   });
 
   // ---------------------------------------------------------------- pending / setup checklist
+  /*
+    What's left before they can work, with the verified checks named one by one.
+
+    There is no "wait for approval" step any more: pass the register checks and the profile goes live on its
+    own (api/_lib/credentials.js). So this list only ever shows things the tradie can actually do something
+    about, and the onboarding call is an invitation rather than a gate.
+  */
   function showPending() {
-    var t = st.me.tradie, docs = t.docs_received || [];
+    var t = st.me.tradie, docs = t.docs_received || [], creds = st.me.credentials || [];
+    var cred = function (kind) { return creds.filter(function (c) { return c.kind === kind; })[0] || null; };
     var item = function (done, h, s, warn) { return '<li class="' + (done ? "done" : warn ? "warn" : "") + '"><i></i><span>' + h + (s ? "<small>" + s + "</small>" : "") + "</span></li>"; };
+    var abn = cred("abn"), lic = cred("licence");
+    var checkLine = function (c, what) {
+      if (!c) return "We don't have your " + what + " yet.";
+      if (c.verified) return c.verify_status ? c.verify_status + ", checked against the register." : "Checked against the register.";
+      if (c.verify_status) return c.verify_status + " — we'll look at this with you.";
+      return "Checking with the register now.";
+    };
     var items = [
       item(true, "Application received", "We've got your details."),
-      item(t.verified, "ABN and licence checked", t.verified ? "Both current." : t.abn_status || t.licence_status ? "We'll check this on your call." : "Checking now, or on your call."),
+      item(!!(abn && abn.verified), "ABN checked", checkLine(abn, "ABN")),
+      item(!!(lic && lic.verified), "Licence checked", checkLine(lic, "licence")),
       item(docs.indexOf("licence") > -1 && docs.indexOf("insurance") > -1 && docs.indexOf("id") > -1, "Documents uploaded", "Licence, certificate of currency and photo ID."),
-      item(t.status === "active", "Onboarding call and approval", t.status === "active" ? "You're approved." : "15 minutes with our team. Book below."),
-      item(t.payouts_enabled, "Payouts set up", t.payouts_enabled ? "We can pay you." : "Takes about 5 minutes with Stripe, our payments partner.")
+      item(t.payouts_enabled, "Payouts set up", t.payouts_enabled ? "We can pay you." : "About 5 minutes with Stripe, our payments partner."),
+      item(!!t.onboarding_call_at, "Your 15-minute call", t.onboarding_call_at ? "Done." : t.onboarding_booked_at
+        ? "Booked. We'll set your prices on it." : "Not blocking you \u2014 but it's where we set your prices, so book it in.")
     ];
     $("#pd-list").innerHTML = items.join("");
     var acts = [];
+    $("#pd-h").textContent = "Thanks, you're nearly there";
+    $("#pd-sub").textContent = "Your profile goes live the moment your licence and ABN come back clear — there's nobody here to wait for.";
     if (t.status === "rejected") { $("#pd-h").textContent = "We can't approve your application right now"; $("#pd-sub").textContent = "We've emailed you the reasons. Reply to that email if anything has changed."; }
     else if (t.status === "suspended") { $("#pd-h").textContent = "Your account is paused"; $("#pd-sub").textContent = "Contact us to sort it out."; }
-    if (t.status !== "active" && t.status !== "rejected" && C.bookingPageUrl) acts.push('<a class="btn btn-primary" href="' + esc(C.bookingPageUrl) + '" target="_blank" rel="noopener">Book your onboarding call</a>');
+    else if ((abn && abn.verify_status && !abn.verified) || (lic && lic.verify_status && !lic.verified)) {
+      $("#pd-sub").textContent = "One of your checks didn't come back clear, so a person needs to look. Book a call below and we'll sort it out on the spot.";
+    }
+    if (!t.onboarding_call_at && t.status !== "rejected" && C.bookingPageUrl) acts.push('<a class="btn btn-primary" data-book href="' + esc(C.bookingPageUrl) + '" target="_blank" rel="noopener">Book your 15-minute call</a>');
     if (!t.payouts_enabled && t.status !== "rejected") acts.push('<button class="btn btn-secondary" id="pd-payouts" data-payouts>' + (t.has_stripe ? "Finish setting up payouts" : "Set up payouts") + "</button>");
+    // Said before they wait for it, not after they open a ticket about it.
+    $("#pd-payout-note").textContent = !t.payouts_enabled && (C.copy || {}).firstPayouts ? C.copy.firstPayouts : "";
+    $("#pd-payout-note").hidden = !$("#pd-payout-note").textContent;
     var missing = ["licence", "insurance", "id"].filter(function (k) { return docs.indexOf(k) < 0; });
     if (missing.length && t.status !== "rejected") {
       st.docsRef = t.docs_ref;
@@ -198,10 +230,51 @@
     // iPhones only allow web push once the app is on the home screen, so say how instead of hiding the ask.
     var iosTab = /iP(hone|ad|od)/.test(navigator.userAgent) && !(window.navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
     $("#push-nudge").hidden = needPayouts || L.pushState() === "granted" || (L.pushState() === "unsupported" && !iosTab);
-    if (iosTab && L.pushState() === "unsupported") $("#push-nudge span").innerHTML = "<b>Get job alerts on your iPhone</b>Tap Share, then \"Add to Home Screen\". Open WizzRepairs Pro from there and turn alerts on.";
+    if (iosTab && L.pushState() === "unsupported") $("#push-nudge span").innerHTML = "<b>Get job alerts on your iPhone</b>Tap Share, then \"Add to Home Screen\". Open InaSec Pro from there and turn alerts on.";
     $("#online").disabled = needPayouts;
     if (needPayouts) { $("#on-h").textContent = "Almost there"; $("#on-s").textContent = "Set up payouts to start taking jobs"; }
+    // Paused trades: name which work has stopped and what brings it back. The account is still live, so this
+    // is a banner and not a locked screen.
+    drawCall(t);
+    var paused = t.paused_trades || [];
+    $("#paused-nudge").hidden = !paused.length;
+    if (paused.length) {
+      var names = paused.map(function (x) { return trade(x).label; }).join(" and ");
+      var all = (t.trades || []).every(function (x) { return paused.indexOf(x) > -1; });
+      $("#paused-h").textContent = all ? "Your jobs are paused" : names + " jobs are paused";
+      $("#paused-s").textContent = (t.paused_reason || "A certificate we hold for you is out of date") + ". Tap to update it — you're straight back on.";
+      if (all) { $("#online").disabled = true; $("#on-h").textContent = "Paused"; $("#on-s").textContent = t.paused_reason || "A certificate needs updating"; }
+    }
   }
+  $("#paused-nudge").addEventListener("click", function () { openProfile(); });
+
+  /*
+    The onboarding call, after going live rather than before.
+
+    Activation no longer waits on a diary, so this is the only thing that gets a new tradie into a
+    conversation with the rep -- and until that call happens they're on the default fee card, which is their
+    money as much as ours. Shown until it's done, never in the way.
+  */
+  function drawCall(t) {
+    var el = $("#call-nudge");
+    if (!el) return;
+    var want = t.status === "active" && !t.onboarding_call_at && C.bookingPageUrl;
+    el.hidden = !want;
+    if (!want) return;
+    el.href = C.bookingPageUrl;
+    $("#call-h").textContent = t.onboarding_booked_at ? "Your call is booked" : "Book your 15-minute call";
+    $("#call-s").textContent = t.onboarding_booked_at
+      ? "We'll set your call-out prices on it. Nothing stops in the meantime."
+      : "It's where we set your call-out prices. You're live either way \u2014 this just gets you off the standard rates.";
+  }
+  // Tapping through to the booking page is worth recording: it tells ops "booked, hasn't happened yet" from
+  // "hasn't got round to it", and stops the chase nagging someone with a time already in the diary.
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("[data-book], #call-nudge");
+    if (!a) return;
+    L.http("POST", "tradie/onboarding-call", {}).then(function () { return L.http("GET", "tradie/me"); })
+      .then(function (me) { st.me = me; drawCall(me.tradie); }).catch(function () {});
+  });
   $("#push-nudge").addEventListener("click", function () { if (L.pushState() === "unsupported") return; L.enablePush().then(function (r) { if (r === "on") { toast("Job alerts on", "We'll ping you when a job comes in."); } else if (r === "denied") toast("Alerts are blocked", "Turn on notifications for this site in your phone settings."); drawMe(); }); });
 
   function startPolling() { if (st.stopPoll) return; st.stopPoll = L.every(5000, poll); if (!st.ticker) st.ticker = setInterval(tick, 1000); }
@@ -226,7 +299,7 @@
 
   function render(f) {
     var prev = st.feed; st.feed = f;
-    setOnlineUi(f.online, f);
+    setOnlineUi(f.online);
     // Newly booked: jump to the job
     if (f.job && (!prev || !prev.job || prev.job.id !== f.job.id) && f.job.status === "booked" && cur() !== "job") { toast((f.job.customer_name || "The customer") + " chose you", "Arrive by " + time(f.job.arrive_by) + "."); openJob(); }
     if (cur() === "job" && f.job) drawJob(f.job);
@@ -267,49 +340,12 @@
     }
   }
 
-  function clockOf(ms) {
-    try { return new Date(ms).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase(); }
-    catch (e) { return ""; }
-  }
-  function setOnlineUi(on, f) {
+  function setOnlineUi(on) {
     $("#online").setAttribute("aria-pressed", !!on);
     $("#on-h").textContent = on ? "You're online" : "You're offline";
     var t = st.me && st.me.tradie;
     $("#on-s").textContent = on ? (t ? t.trades.map(function (x) { return trade(x).label; }).join(", ") + " jobs in your area" : "") : "Go online to get jobs nearby";
-
-    // A shift ends on its own, so say when rather than letting them find out.
-    var sh = $("#shift");
-    if (sh) {
-      sh.hidden = !on;
-      var until = f && f.online_until ? clockOf(f.online_until) : "";
-      var snoozed = f && f.snoozed_until;
-      $("#shift-until").textContent = snoozed
-        ? "Quiet until " + clockOf(f.snoozed_until) + ". Still on shift."
-        : (until ? "On shift until " + until + ". You'll need to switch back on after that." : "");
-      $("#snooze").hidden = !!snoozed;
-      $("#overnight").setAttribute("aria-pressed", !!(f && f.overnight));
-      $("#ring-urgent").setAttribute("aria-pressed", !!(f && f.ring_for_urgent));
-    }
   }
-  $("#snooze").addEventListener("click", function () {
-    L.http("POST", "tradie/snooze", {}).then(function (f) {
-      render(f);
-      toast("Quiet for 30 minutes", "You're still on shift. We'll start sending jobs again after that.");
-    }).catch(oops);
-  });
-  $("#overnight").addEventListener("click", function () {
-    var want = this.getAttribute("aria-pressed") !== "true";
-    L.http("POST", "tradie/online", { online: true, overnight: want }).then(function (f) {
-      render(f);
-      toast(want ? "You're on overnight" : "Overnight off", want ? "On shift through to 7am." : "Your shift ends at the usual time.");
-    }).catch(oops);
-  });
-  $("#ring-urgent").addEventListener("click", function () {
-    var want = this.getAttribute("aria-pressed") !== "true";
-    L.http("PATCH", "tradie/me", { ring_for_urgent: want }).then(function () { return poll(); }).then(function () {
-      toast(want ? "We'll ring you" : "We won't ring you", want ? "Only for urgent jobs nobody has answered." : "Pushes and texts only.");
-    }).catch(oops);
-  });
   $("#online").addEventListener("click", function () {
     var on = this.getAttribute("aria-pressed") !== "true";
     L.http("POST", "tradie/online", { online: on }).then(function (f) {
@@ -321,9 +357,7 @@
         loc.perm = p;
         if (p !== "granted") toast("Turn on location", "Tap \u201cOn my way\u201d on your first job and we'll ask. It's how the customer sees you coming.");
       });
-      toast(on ? "You're online" : "You're offline",
-        on ? (f.online_until ? "On shift until " + clockOf(f.online_until) + ". Keep your phone handy." : "Keep your phone handy.")
-           : "You won't get new jobs until you switch back on.");
+      toast(on ? "You're online" : "You're offline", on ? "Keep your phone handy." : "You won't get new jobs.");
     }).catch(oops);
   });
 
@@ -512,15 +546,62 @@
     var order = ["on_way", "close_by", "arrived", "completed"], i = order.indexOf(j.status);
     $$("#j-steps span").forEach(function (e, k) { e.className = k <= i ? "done" : k === i + 1 ? "on" : ""; });
     $("#j-repair").hidden = j.status !== "arrived";
+    if (j.status !== "booked" && j.status !== "on_way" && j.status !== "close_by") $("#code-box").hidden = true;
     drawRepair(j);
     $("#no-access").hidden = j.status !== "arrived" || !$("#na-box").hidden || !!j.no_access_at;
     $("#cant").hidden = j.status === "arrived";
     drawNoAccess(j);
     watchChat(j);
   }
+  /*
+    Arriving.
+
+    Where the job wants an arrival code, the big button opens the code box instead of sending the status: the
+    code is what proves attendance, and it's what lets the call-out payout release without waiting on the
+    customer. Arriving without it is always possible -- plenty of customers won't be standing there with their
+    phone -- it just costs the automatic release, and the button says so rather than hiding it.
+  */
+  function arrive(opts) {
+    var j = st.feed && st.feed.job; if (!j) return Promise.resolve();
+    var fix = W.supported() ? W.once(4000) : Promise.resolve(null);
+    return fix.then(function (at) {
+      var body = { status: "arrived" };
+      if (at) { body.lat = at.lat; body.lng = at.lng; body.accuracy = at.accuracy; }
+      if (opts && opts.code) body.code = opts.code;
+      if (opts && opts.noCode) { body.no_code = true; body.no_code_why = opts.why || "customer couldn't give the code"; }
+      return L.http("POST", "tradie/jobs/" + j.id + "/status", body);
+    }).then(function (f) {
+      stopTracking();
+      $("#code-box").hidden = true; $("#code-in").value = ""; $("#code-err").textContent = "";
+      render(f);
+      if (opts && opts.noCode) toast("Arrival recorded", "We've saved where you are. Your payout waits until the customer confirms.");
+    });
+  }
+  function askCode(j) {
+    $("#code-box").hidden = false;
+    $("#code-err").textContent = "";
+    var left = j.arrival && j.arrival.tries_left;
+    $("#code-why").textContent = left === 0
+      ? "No tries left on the code. Tap below and we'll record where you are instead — your payout then waits for the customer to confirm."
+      : "It's on their screen in the InaSec app. Typing it in confirms you're here, which is what releases your call-out payout without waiting.";
+    $("#code-in").focus();
+  }
+  $("#code-go").addEventListener("click", function () {
+    var b = this, code = $("#code-in").value.replace(/\D/g, "");
+    if (!code) { $("#code-err").textContent = "Type the code they can see."; return; }
+    busy(b, true, "Checking");
+    arrive({ code: code }).catch(function (e) { $("#code-err").textContent = e.message; poll(); }).then(function () { busy(b, false); });
+  });
+  $("#code-skip").addEventListener("click", function () {
+    var b = this;
+    if (!confirm("Arrive without the code? The call-out is still charged, but your payout waits until the customer confirms the job.")) return;
+    busy(b, true, "Recording");
+    arrive({ noCode: true, why: "customer couldn't give the code" }).catch(oops).then(function () { busy(b, false); });
+  });
   $("#primary").addEventListener("click", function () {
     var j = st.feed && st.feed.job; if (!j) return;
     var next = FLOW[j.status].next, b = this;
+    if (next === "arrived" && j.arrival && j.arrival.wanted && $("#code-box").hidden) return askCode(j);
     if (next === "completed" && !confirm("Mark the job complete? The customer will be asked to confirm.")) return;
     busy(b, true);
     // Arriving is the tap that charges the customer's call-out, so send where they were when they pressed it.
@@ -616,7 +697,7 @@
     L.http("POST", "tradie/jobs/" + j.id + "/hand-back").then(function (f) { st.lastJob = null; render(f); go("home"); toast("Job handed back", "The customer has been told."); }).catch(oops);
   });
 
-  // ---------------------------------------------------------------- messages and calls (through WizzRepairs: numbers stay private)
+  // ---------------------------------------------------------------- messages and calls (through InaSec: numbers stay private)
   var chat = { stop: null, jobId: null, list: [], seen: 0, info: {}, calledAt: 0 };
   function sget(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }
   function sset(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }
@@ -677,12 +758,24 @@
     st.lastJob = null; st.rated = 0;
     $("#d-id").textContent = j.id;
     var late = !!j.late;
-    $("#d-ontime").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span>' + (late ? "You arrived more than " + R.lateGraceMin + " minutes after your time, so the call-out payout is forfeited." : "Nice work. You arrived on time.") + "</span>";
+    $("#d-ontime").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><span>' + (late && R.lateForfeit ? "You arrived more than " + R.lateGraceMin + " minutes after your time, so the call-out payout is forfeited." : "Nice work. You arrived on time.") + "</span>";
     var lines = [], total = 0;
-    if (j.call_out) { var c = late ? 0 : (j.you_get || 0); total += c; lines.push('<div class="line"><span>Call-out<small>Customer paid ' + money(j.call_out) + (late ? ", forfeited" : "") + '</small></span><span class="amt">' + money(c) + "</span></div>"); }
+    if (j.call_out) { var lost = late && R.lateForfeit; var c = lost ? 0 : (j.you_get || 0); total += c; lines.push('<div class="line"><span>Call-out<small>Customer paid ' + money(j.call_out) + (lost ? ", forfeited" : "") + '</small></span><span class="amt">' + money(c) + "</span></div>"); }
     lines.push('<div class="line total"><span>You get</span><span class="amt">' + money(total) + "</span></div>");
     $("#d-lines").innerHTML = lines.join("");
-    $("#d-when").textContent = "Any repair work you quoted is paid to you directly by the customer. The call-out is paid to your bank once " + (j.customer_name || "the customer") + " confirms, or automatically after " + R.autoReleaseHours + " hours if they don't report a problem. Stripe usually takes " + R.payoutDays + " to land.";
+    // Two different promises, depending on whether the arrival was confirmed, and the difference is the
+    // tradie's to see rather than something they discover from a payout that never arrives.
+    var proven = j.arrival && (j.arrival.verified_at || j.arrival.proof);
+    $("#d-when").textContent = "Any repair work you agreed is paid to you directly by the customer. " +
+      (proven
+        ? "The call-out is paid to your bank once " + (j.customer_name || "the customer") + " confirms, or automatically after " + R.autoReleaseHours + " hours if they don't report a problem."
+        : "You arrived without the customer's code, so this one waits for " + (j.customer_name || "the customer") + " to confirm the job rather than paying out on its own. We've recorded where you were.") +
+      " Stripe usually takes " + R.payoutDays + " to land." +
+      (st.me && st.me.stats && !st.me.stats.jobs && (C.copy || {}).firstPayouts ? " " + C.copy.firstPayouts : "");
+    $("#d-stmt").onclick = function () {
+      var b = this; busy(b, true, "Making your PDF");
+      L.download("tradie/jobs/" + j.id + "/statement.pdf", "InaSec-statement-" + j.id + ".pdf").catch(oops).then(function () { busy(b, false, "Download this job's statement (PDF)"); });
+    };
     $("#d-rate-h").textContent = "Rate " + (j.customer_name || "the customer");
     $("#rate").innerHTML = [1, 2, 3, 4, 5].map(function (n) { return '<button aria-label="' + n + ' stars" data-s="' + n + '">' + STAR + "</button>"; }).join("");
     $("#rate").onclick = function (e) {
@@ -710,8 +803,23 @@
         if (p.note) sub += " · " + esc(p.note);
         return '<div class="line"><span>' + esc(p.issue) + "<small>" + sub + '</small></span><span style="display:grid;justify-items:end;gap:4px"><span class="amt">' + money(p.amount) + '</span><span class="status-tag ' + t[1] + '">' + t[0] + "</span></span></div>";
       }).join("") : '<p class="muted">No payouts yet. Go online to get your first job.</p>';
+      // Stripe holds the first payout from a new connected account for longer than a normal transfer. Told
+      // here, where they're looking for it, rather than left to feel like we're sitting on their money.
+      $("#e-first").textContent = e.first_payouts || "";
+      $("#e-first").hidden = !e.first_payouts;
+      if (!$("#e-from").value) {
+        var now = new Date(), q = new Date(now.getFullYear(), now.getMonth() - 3, 1);
+        $("#e-from").value = q.toISOString().slice(0, 10);
+        $("#e-to").value = now.toISOString().slice(0, 10);
+      }
     }).catch(oops);
   }
+  $("#e-stmt").addEventListener("click", function () {
+    var b = this;
+    busy(b, true, "Making your PDF");
+    L.download("tradie/statement.pdf?from=" + encodeURIComponent($("#e-from").value) + "&to=" + encodeURIComponent($("#e-to").value), "InaSec-statement.pdf")
+      .catch(oops).then(function () { busy(b, false); });
+  });
   $("#e-dash").addEventListener("click", function () { var b = this; busy(b, true, "Opening Stripe"); L.http("POST", "tradie/payouts/dashboard").then(function (r) { location.href = r.url; }).catch(function (e) { busy(b, false); oops(e); }); });
 
   // ---------------------------------------------------------------- profile
@@ -721,25 +829,136 @@
     $("#p-init").textContent = (t.first_name[0] || "") + (t.last_name[0] || "");
     $("#p-name").textContent = t.first_name + " " + t.last_name;
     $("#p-meta").innerHTML = esc(t.business_name) + (t.rating ? " · " + STAR + t.rating.toFixed(1) + " (" + t.rating_count + ")" : "") + " · " + t.jobs_done + " jobs";
-    $("#p-facts").innerHTML = [["Mobile", st.me.phone], ["ABN", t.abn], ["Licence", t.licence_number], ["Free until", t.saas_free_until || "12 months from approval"]]
+    $("#p-facts").innerHTML = [["Mobile", st.me.phone], ["ABN", t.abn], ["Licence", t.licence_number], ["Free until", t.saas_free_until || (C.fees.tradieFreeMonths || 6) + " months from approval"]]
       .map(function (r) { return '<div class="line"><span>' + r[0] + '</span><span class="amt">' + esc(r[1]) + "</span></div>"; }).join("");
     chips($("#p-trades"), "trades", C.trades.map(function (x) { return [x.id, x.label]; }), t.trades);
     chips($("#p-postcodes"), "postcodes", C.zonePostcodes.map(function (p) { return [p, p]; }), t.postcodes.length ? t.postcodes : C.zonePostcodes);
     $("#p-days").innerHTML = DAYS.map(function (d) { return '<label><input type="checkbox" name="work_days" value="' + d[0] + '"' + (t.work_days.indexOf(d[0]) > -1 ? " checked" : "") + ">" + d[1] + "</label>"; }).join("");
     $("#p-vehicle").value = t.vehicle || ""; $("#p-email").value = t.email || "";
-    $("#p-licexp").value = (t.licence_expiry || "").slice(0, 10); $("#p-insexp").value = (t.insurance_expiry || "").slice(0, 10);
     st.docsRef = t.docs_ref;
     $("#p-push").checked = L.pushState() === "granted";
+    drawBadges();
+    drawCreds();
   }
+
+  /*
+    Win more work.
+
+    Every badge in this panel is on the offer card the customer picks from, so a gap here is a job going to
+    someone else. The panel says what each missing one is worth (config badges[].pitch) and puts one next step
+    in front of them instead of a list of chores.
+  */
+  function drawBadges() {
+    var p = st.me.profile;
+    if (!p || !p.badges || !p.badges.length) { $("#p-badges").hidden = true; return; }
+    $("#p-badges").hidden = false;
+    $("#p-complete").textContent = p.complete + "%";
+    $("#p-meter").style.width = p.complete + "%";
+    $("#p-badge-next").textContent = p.next ? p.next.pitch || ("Add your " + p.next.label.toLowerCase() + ".")
+      : "Every badge we offer is on your profile. Customers see all of them on your offers.";
+    $("#p-badge-list").innerHTML = p.badges.map(function (b) {
+      // The one we're pushing carries its pitch; the rest just say they're missing, so the panel stays
+      // scannable rather than becoming five paragraphs of sales copy.
+      var next = p.next && p.next.key === b.key;
+      var sub = b.earned ? (b.detail || (b.verified ? "Verified" : b.declared ? "Declared, document on file" : ""))
+        : next ? (b.pitch || b.missing || "") : (b.missing || "");
+      var cta = !b.earned && CRED_OF[b.key] ? '<button data-cred="' + CRED_OF[b.key] + '">Add</button>' : "";
+      return '<div class="badge-row ' + (b.earned ? "on" : "off") + '"><i></i><span><b>' + esc(b.label) + "</b>" +
+        (sub ? "<small>" + esc(sub) + "</small>" : "") + "</span>" + cta + "</div>";
+    }).join("");
+  }
+  // Which credential a missing badge is asking for, so "Add" opens the right form.
+  // ID is earned by finishing Stripe payouts, so it has no form of its own to open.
+  var CRED_OF = { licence: "licence", insured: "public_liability", police: "police_check", workers_comp: "workers_comp", warranty: "warranty", arctick: "arctick" };
+
+  /*
+    Licences and cover, held by the tradie.
+
+    This is the whole of self-serve compliance: a certificate that runs out tonight is replaced by the person
+    it belongs to, at 9pm, without finding anyone at our end. Verified and declared are kept visibly apart,
+    because a customer is told which is which.
+  */
+  function drawCreds() {
+    var creds = st.me.credentials || [];
+    var shown = creds.filter(function (c) { return c.held || c.required; });
+    $("#p-creds").innerHTML = shown.length ? shown.map(function (c) {
+      var bits = [];
+      if (c.verified) bits.push("Verified" + (c.verify_status ? " — " + c.verify_status : ""));
+      else if (c.held) bits.push("Declared" + (c.doc_on_file ? ", document on file" : ", no document yet"));
+      else bits.push("Not added yet");
+      if (c.number) bits.push(c.state ? c.state + " " + c.number : c.number);
+      if (c.detail) bits.push(c.detail);
+      if (c.expiry) bits.push(c.days_left < 0 ? "Expired " + dateShort(new Date(c.expiry).getTime()) : "Expires " + dateShort(new Date(c.expiry).getTime()) + (c.days_left <= 30 ? " (" + c.days_left + " days)" : ""));
+      var bad = c.held && !c.current;
+      return '<div class="line' + (bad ? " lapsed" : "") + '"><span><b>' + esc(c.label) + "</b><small>" + esc(bits.join(" · ")) + "</small></span>" +
+        '<button class="link" data-cred="' + c.kind + '">' + (c.held ? (bad ? "Renew" : "Update") : "Add") + "</button></div>";
+    }).join("") : '<p class="muted">Nothing on file yet.</p>';
+    var missing = creds.filter(function (c) { return !c.held && !c.required; });
+    $("#p-cred-add").innerHTML = missing.length
+      ? '<button class="link" id="p-cred-more">Add ' + missing.map(function (c) { return c.label.toLowerCase(); }).join(", ") + "</button>" : "";
+  }
+
+  // One small form, reused for whichever credential is being added or renewed.
+  function credForm(kind) {
+    var c = (st.me.credentials || []).filter(function (x) { return x.kind === kind; })[0];
+    var rule = (C.credentials || []).filter(function (x) { return x.kind === kind; })[0] || {};
+    if (!c && !rule.kind) return;
+    var label = (c && c.label) || rule.label || kind;
+    var states = rule.states ? Object.keys(rule.states) : null;
+    var f = document.createElement("div");
+    f.className = "cred-form";
+    f.innerHTML = "<b>" + esc(label) + "</b>" +
+      (rule.note ? '<p class="small muted">' + esc(rule.note) + "</p>" : "") +
+      (states ? '<label class="field"><span>Issued in</span><select class="input" id="cf-state">' + states.map(function (s) {
+        return '<option value="' + s + '"' + (c && c.state === s ? " selected" : "") + ">" + s + " — " + esc(rule.states[s].body) + "</option>"; }).join("") + "</select></label>" : "") +
+      (kind === "warranty" ? '<label class="field"><span>Warranty you offer</span><select class="input" id="cf-detail"><option value="3 months">3 months</option><option value="6 months">6 months</option><option value="12 months" selected>12 months</option><option value="24 months">2 years</option></select></label>' : "") +
+      (kind === "public_liability" ? '<label class="field"><span>Insurer</span><input class="input" id="cf-issuer" value="' + esc((c && c.issuer) || "") + '"></label>' +
+        '<label class="field"><span>Cover</span><select class="input" id="cf-detail"><option>$5M</option><option>$10M</option><option>$20M</option><option>Other</option></select></label>' : "") +
+      (["licence", "arctick", "workers_comp"].indexOf(kind) > -1 ? '<label class="field"><span>' + (kind === "workers_comp" ? "Policy number" : "Number") + '</span><input class="input" id="cf-number" value="' + esc((c && c.number) || "") + '"></label>' : "") +
+      (kind === "police_check" ? '<label class="field"><span>Date issued</span><input class="input" id="cf-issued" type="date" value="' + esc((c && c.issued_on) || "") + '"></label>' : "") +
+      (rule.expires && kind !== "police_check" ? '<label class="field"><span>Expiry</span><input class="input" id="cf-expiry" type="date" value="' + esc((c && c.expiry) || "") + '"></label>' : "") +
+      '<p class="danger small" id="cf-err" role="alert"></p>' +
+      '<div class="actions2"><button class="btn btn-secondary btn-sm" id="cf-cancel">Cancel</button><button class="btn btn-primary btn-sm" id="cf-save">Save</button></div>';
+    $("#p-cred-add").innerHTML = "";
+    $("#p-cred-add").appendChild(f);
+    if (c && c.detail && $("#cf-detail")) $("#cf-detail").value = c.detail;
+    f.scrollIntoView({ block: "nearest" });
+    $("#cf-cancel").addEventListener("click", function () { drawCreds(); });
+    $("#cf-save").addEventListener("click", function () {
+      var b = this, body = { kind: kind };
+      if ($("#cf-state")) body.state = $("#cf-state").value;
+      if ($("#cf-number")) body.number = $("#cf-number").value;
+      if ($("#cf-issuer")) body.issuer = $("#cf-issuer").value;
+      if ($("#cf-detail")) body.detail = $("#cf-detail").value;
+      if ($("#cf-expiry")) body.expiry = $("#cf-expiry").value;
+      if ($("#cf-issued")) body.issued_on = $("#cf-issued").value;
+      busy(b, true, "Saving");
+      L.http("POST", "tradie/credentials", body).then(function (r) {
+        st.me = r.me;
+        toast("Saved", r.status === "active" && !(r.paused_trades || []).length ? "You're live on everything you cover." : "");
+        drawBadges(); drawCreds(); drawMe();
+      }).catch(function (e) { $("#cf-err").textContent = e.message; }).then(function () { busy(b, false, "Save"); });
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("[data-cred]");
+    if (btn) { e.preventDefault(); credForm(btn.getAttribute("data-cred")); }
+    if (e.target.id === "p-cred-more") {
+      var missing = (st.me.credentials || []).filter(function (c) { return !c.held; });
+      $("#p-cred-add").innerHTML = missing.map(function (c) { return '<button class="link" data-cred="' + c.kind + '">Add ' + esc(c.label.toLowerCase()) + "</button>"; }).join("");
+    }
+  });
   $("#p-save").addEventListener("click", function () {
     var vals = function (sel) { return $$(sel + " input:checked").map(function (i) { return i.value; }); };
     var trades = vals("#p-trades"), pcs = vals("#p-postcodes");
     if (!trades.length) return toast("Choose at least one trade", "");
     if (!pcs.length) return toast("Choose at least one postcode", "");
     var b = this; busy(b, true, "Saving");
+    // Expiry dates aren't here any more: each licence and certificate is its own row with its own renew
+    // button above, so there is one place a date can change and one place it is checked.
     L.http("PATCH", "tradie/me", { trades: trades, postcodes: pcs.length === C.zonePostcodes.length ? [] : pcs, work_days: vals("#p-days"),
-      vehicle: $("#p-vehicle").value, email: $("#p-email").value, licence_expiry: $("#p-licexp").value || null, insurance_expiry: $("#p-insexp").value || null })
-      .then(function (me) { st.me = me; toast("Saved", ""); }).catch(oops).then(function () { busy(b, false); });
+      vehicle: $("#p-vehicle").value, email: $("#p-email").value })
+      .then(function (me) { st.me = me; drawBadges(); drawCreds(); toast("Saved", ""); }).catch(oops).then(function () { busy(b, false); });
   });
   $("#p-push").addEventListener("change", function () {
     var box = this;

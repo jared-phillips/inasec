@@ -1,4 +1,4 @@
-/* WizzRepairs marketing site. No framework, so it ports to Webflow cleanly. */
+/* InaSec marketing site. No framework, so it ports to Webflow cleanly. */
 (function () {
   var C = window.TT_CONFIG || { fees: {}, endpoints: {}, trades: [] };
   var f = C.fees || {};
@@ -27,7 +27,7 @@
   window.TT_post = function (key, payload) {
     var url = (C.endpoints || {})[key];
     payload = Object.assign({ event: key, sent_at: new Date().toISOString(), source: "web" }, payload);
-    if (!url) { console.info("[WizzRepairs demo] would POST to endpoints." + key, payload); return Promise.resolve({ demo: true }); }
+    if (!url) { console.info("[InaSec demo] would POST to endpoints." + key, payload); return Promise.resolve({ demo: true }); }
     return window.TT_send(url, payload);
   };
 

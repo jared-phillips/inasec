@@ -1,10 +1,10 @@
 /*
-  WizzRepairs: single source of truth for brand, pricing, rules and integration endpoints.
+  InaSec: single source of truth for brand, pricing, rules and integration endpoints.
   Site and both apps read window.TT_CONFIG. Decisions from the journey board (10 Oct 2026) are noted inline.
 */
 window.TT_CONFIG = {
-  brand: "WizzRepairs",
-  domain: "wizzrepairs.com",
+  brand: "InaSec",
+  domain: "inasec.com.au",
   supportPhone: "1300 000 000",      // placeholder
   launchZone: "Eastern Suburbs",     // start in one zone, branch out later
   zonePostcodes: ["2021", "2022", "2024", "2025", "2026", "2027", "2028", "2029", "2031", "2032", "2033", "2034", "2035", "2036"],
@@ -40,55 +40,24 @@ window.TT_CONFIG = {
     { key: "later", fromMin: 180, maxMin: 600, price: 120, label: "Later today",    band: "3+ hrs, today" }
   ],
   fees: {
-    booking: 6.99,           // paid by the customer, kept by WizzRepairs
-    platformShare: 0.30,     // DEFAULT card: WizzRepairs keeps this share of the call-out. Negotiated per tradie on their fee card.
-    tradieSaas: 99,          // per month, from month 13
-    tradieFreeMonths: 12,
+    booking: 6.99,           // paid by the customer, kept by InaSec
+    platformShare: 0.30,     // DEFAULT card: InaSec keeps this share of the call-out. Negotiated per tradie on their fee card.
+    tradieSaas: 99,          // per month, from month 7
+    tradieFreeMonths: 6,
     cardPct: 0.0175, cardFixed: 0.30   // Stripe AU domestic card estimate
   },
   rules: {
     maxOffers: 3,            // customer sees up to 3 offers
     offerWindowSec: 120,     // tradie has 2 minutes to respond
     noTradieMin: 20,         // no offers in 20 min: tell the customer, release the hold
-    lateGraceMin: 20,        // tradie more than 20 min late on their own ETA forfeits the call-out payout
+    lateGraceMin: 10,        // tradie more than 10 min past the end of their band: customer is told and can cancel free
+    lateForfeit: true,       // agreed 22 Nov 2026: arriving more than lateGraceMin late forfeits the tradie's call-out share
     confirmDays: 20,         // customer must confirm the job within 20 business days
     payoutDays: "1 to 3 business days",
     autoReleaseHours: 48,    // payout released this long after "Job complete" if the customer hasn't confirmed or reported a problem (TBC)
     chooseWindowMin: 30,     // customer has this long to choose an offer before the request closes (free)
     scheduleDays: 7,         // "Pick a time": how far ahead a customer can book
-    windowHours: 2,          // ...and how wide the arrival window they pick is
-
-    /*
-      Dispatch. An offer goes to the best-matched tradie first and widens from there, because a text you
-      win one time in ten is spam and a text you win one time in two is a job. The exception is the
-      30-minute band, where a one-at-a-time hunt costs the customer more than a few wasted notifications.
-    */
-    waveSizes: [1, 3, 99],   // tradies reached on wave 1, 2, 3...
-    fastWaveSizes: [4, 99],  // ...and on the fast band, which can't afford to go one at a time
-    waveSeconds: 60,         // a wave gets this long to answer before the next one opens
-
-    /*
-      The channel ladder, per tradie and not per offer: pushing and texting at the same moment is what
-      makes dispatch feel like a bombardment. Push is free and silent when it fails, so it always goes
-      first. A text is the alarm. A call only ever goes to a tradie who asked to be rung.
-    */
-    smsAfterSec: 60,         // no response to the push by now: text them
-    voiceAfterSec: 120,      // still nothing, fast band, and they opted in: ring them
-
-    // How much we are willing to interrupt one person.
-    maxOffersPerHour: 6,
-    snoozeMin: 30,
-    missesBeforeOffline: 3,  // ignored offers in a row before we take them offline and say so
-
-    /*
-      Going online lapses on its own. The server is the only thing that holds the state, so a closed tab
-      or a flat battery can't turn it off -- which means something has to, or a tradie who forgot gets
-      woken at midnight. It runs to onlineUntilHour local time, with a floor so a late start is still
-      worth having, and overnight is a separate deliberate choice because that is where the premium is.
-    */
-    onlineUntilHour: 22,
-    onlineMinHours: 3,
-    overnightUntilHour: 7
+    windowHours: 2           // ...and how wide the arrival window they pick is
   },
 
   // Live location, while a tradie is driving to a job and not a minute longer.
@@ -137,7 +106,132 @@ window.TT_CONFIG = {
   // most of it paid to the tradie for their travel time. Once they arrive the call-out is payable.
   // No access: if the tradie arrives, waits noAccessWaitMin and can't reach you, the call-out is payable.
   // Privacy. Photo ID is deleted when it's checked, and never kept longer than idMaxDays.
-  privacy: { idMaxDays: 30, contact: "hello@wizzrepairs.com" },
+  privacy: { idMaxDays: 30, contact: "hello@inasec.com.au" },
+
+  // ---------------------------------------------------------------- vetting: verified vs declared
+  /*
+    Two kinds of check, and they are not the same promise, so they never share a word in front of a customer.
+
+      Verified  we checked it ourselves against a register or a payments provider. Nobody's word is involved.
+      Declared  the tradie told us and gave us the document. We say "declared", never "verified".
+
+    A profile goes live the moment the VERIFIED set passes: no queue, no person in the loop (autoActivate).
+    Being dispatched also needs payouts set up with Stripe, which is checked separately and alerted on, and
+    every trade the tradie works needs its own credentials current (see credentials[].covers).
+
+    When a register can't be reached -- no ABR_GUID / NSW_API_KEY, or a state we have no API for -- the
+    application falls to manual review exactly as it did before. Auto-activation never guesses.
+  */
+  vetting: {
+    autoActivate: true,
+    /*
+      The onboarding call still happens -- it is where the rep sets the tradie's fee card and prices, and a
+      tradie who never has it sits on the default card forever. It is not a gate, though: the profile goes
+      live on the register checks and the call is chased afterwards (callChaseDays), so the funnel never waits
+      on a diary. Set callRequired to true to put it back in front of activation.
+    */
+    callRequired: false,
+    callChaseDays: 3,
+    warnDays: [30, 14, 7],        // before a credential expires: push, a text, and an ops alert, once each
+    policeCheckMonths: 36,        // a police check older than this stops counting
+    expiredGraceDays: 0           // no grace: an expired certificate is an expired certificate
+  },
+
+  /*
+    Every credential we hold, what makes it current, and which trades it covers.
+
+      how      "register"  we check it against a public register (api: true = we can do it without a person)
+               "stripe"    Stripe's own identity and bank check on their Express account
+               "declared"  their word, with a document on file
+      covers   trade ids this credential is required for, or "all"
+      required true = those trades are PAUSED while it's missing or expired. false = it's a badge, not a gate.
+
+    Expiry pauses the trades in `covers` and nothing else. The account stays open, the tradie keeps earning on
+    everything else, and the fix is theirs to make in the app (api/_lib/credentials.js).
+  */
+  credentials: [
+    { kind: "abn", label: "ABN", how: "register", api: true, register: "Australian Business Register",
+      covers: "all", required: true, expires: false, verifiedLabel: "ABN active" },
+    { kind: "licence", label: "Trade licence", how: "register", api: true, register: "NSW Fair Trading Trades Register",
+      // One licence row per state. NSW is the only one we can check by API today; the others are declared
+      // with the document on file until we hold a key, which is honest and keeps us out of other states' funnels.
+      states: { NSW: { body: "NSW Fair Trading", api: true }, QLD: { body: "QBCC", api: false }, VIC: { body: "VBA", api: false } },
+      // Every trade, not only the ones NSW licenses. Jared's call, 6 Nov: we hold a licence for everyone who
+      // works on the platform and we check it, so an expired one stops all their work rather than some of it.
+      covers: "all", required: true, expires: true, verifiedLabel: "Licence verified" },
+    { kind: "arctick", label: "ARCtick licence", how: "register", api: false, register: "Australian Refrigeration Council",
+      lookup: "https://www.arctick.com.au/licence-search/",
+      // No API exists: ops confirms the number against the public register. Only gates split-system work, so it
+      // never holds up a plumber or a sparky. Inert until an air-conditioning trade exists in `trades` below.
+      covers: ["aircon"], required: true, expires: true, verifiedLabel: "ARCtick verified",
+      note: "Needed for any work on a split system (handling refrigerant)." },
+    { kind: "stripe_id", label: "Identity", how: "stripe", api: true, covers: "all", required: true, expires: false,
+      verifiedLabel: "ID checked" },
+    { kind: "public_liability", label: "Public liability", how: "declared", covers: "all", required: true, expires: true,
+      declaredLabel: "Insured" },
+    { kind: "workers_comp", label: "Workers compensation", how: "declared", covers: "all", required: false, expires: true,
+      declaredLabel: "Workers comp", teamOnly: true },     // only asked of a tradie with staff
+    { kind: "police_check", label: "Police check", how: "declared", covers: "all", required: false, expires: true,
+      declaredLabel: "Police checked" },
+    { kind: "warranty", label: "Workmanship warranty", how: "declared", covers: "all", required: false, expires: false,
+      declaredLabel: "Warranty" }
+  ],
+
+  /*
+    Badges. The tradie's own conversion lever: every one is shown to customers on the offer card, and the Pro
+    app says plainly which ones they're missing and what each is worth. Accreditation stops being a cost we
+    chase and becomes work they're losing.
+
+      from      the credential kind that earns it, or a record field
+      customer  shown on the offer card
+      pitch     what the tradie sees, in the app, next to the badge they haven't got
+  */
+  badges: [
+    { key: "licence", label: "Licence verified", from: "licence", customer: true,
+      pitch: "Customers see your licence checked against the register, not just typed in." },
+    { key: "insured", label: "Insured", from: "public_liability", customer: true, detail: "cover",
+      pitch: "Your cover amount sits on every offer you send." },
+    { key: "police", label: "Police checked", from: "police_check", customer: true,
+      pitch: "The badge customers look for when they're letting a stranger in at night." },
+    { key: "workers_comp", label: "Workers comp", from: "workers_comp", customer: true,
+      pitch: "Shows you're covered if you bring someone with you." },
+    { key: "warranty", label: "Warranty", from: "warranty", customer: true, detail: "months",
+      pitch: "A warranty on your workmanship is the one badge nobody else in the list has." },
+    { key: "id", label: "ID checked", from: "stripe_id", customer: true,
+      pitch: "Stripe checks who you are when you set up payouts. Nothing else to do." },
+    { key: "arctick", label: "ARCtick", from: "arctick", customer: true,
+      pitch: "Lets you take split-system jobs, which nobody without it can." },
+    { key: "on_time", label: "On time", from: "on_time", customer: true, min: 90, after: 5,
+      pitch: "Arrive inside your band and this appears once you've done 5 jobs." },
+    { key: "rated", label: "Highly rated", from: "rating", customer: true, min: 4.5, after: 3,
+      pitch: "Ask for a rating when you finish. 4.5 and up earns this." }
+  ],
+
+  /*
+    Arrival code. A four-digit code per job, shown to the customer, entered by the tradie at the door.
+
+    It is proof of attendance, not a password: the call-out is still captured when the tradie taps "I've
+    arrived", because the customer has already authorised it and a tradie shouldn't be out of pocket for a
+    customer who won't come to the door. What the code gates is the RELEASE of their call-out payout --
+    verified arrivals release on the usual rules.autoReleaseHours clock, unverified ones wait for the customer
+    to confirm or for ops. The can't-get-in evidence (GPS at the door, a photo, a logged contact attempt)
+    counts as proof in its own right, so nobody-home jobs are unaffected.
+  */
+  arrival: { codeLength: 4, tries: 3, showFrom: "on_way" },
+
+  // Invoices. One PDF per job for the customer, one for the tradie, and a period statement for their BAS.
+  // Fill company in before customerLive: without an ABN a document can't call itself a tax invoice, and the
+  // PDF says so rather than pretending. gstRegistered drives whether GST is broken out at all.
+  company: { legalName: "", abn: "", acn: "", gstRegistered: false, address: "", email: "accounts@inasec.com.au" },
+  invoices: { terms: "Paid in the app at the time of the job.", enabled: true },
+
+  // Lines we say the same way every time. Payout timing is the number-one early support ticket from tradies:
+  // Stripe holds the first payout from a brand new connected account, and a tradie who hasn't been told that
+  // assumes we're sitting on their money.
+  copy: {
+    firstPayouts: "Your first payouts can take a little longer than 7 days while Stripe sets up your new account. That is completely normal.",
+    declaredNote: "Declared by the tradie, with the document on file. We verify licences and ABNs against the register ourselves."
+  },
 
   cancellation: {
     freeMin: 5,
@@ -147,7 +241,7 @@ window.TT_CONFIG = {
   },
 
   // Couldn't get in. The customer paid a call-out and got nothing fixed, which is the worst note to end on, so
-  // the return visit comes with a credit. It is taken out of WizzRepairs' share and never the tradie's, and the
+  // the return visit comes with a credit. It is taken out of InaSec' share and never the tradie's, and the
   // server caps it at our share of that booking, so a discounted job can never pay the tradie more than we
   // collect. Set credit to 0 to switch the whole thing off.
   reattempt: { credit: 40, days: 7 },
@@ -156,7 +250,7 @@ window.TT_CONFIG = {
   // waiting 20 minutes. Measured on jobs waiting for offers per tradie who is online and able to take work.
   surge: { jobsPerTradie: 1.5, minJobs: 3 },
 
-  // Onboarding call booking. Paste your sales rep's Calendly event link (e.g. https://calendly.com/name/wizzrepairs-onboarding).
+  // Onboarding call booking. Paste your sales rep's Calendly event link (e.g. https://calendly.com/name/inasec-onboarding).
   // In Calendly, add two invitee questions in this order: "Business name" (a1) and "Mobile" (a2) so they prefill.
   calendly: { url: "" },
   // Google Calendar appointment schedule (replaces Calendly; free on Google Workspace Business Starter).
@@ -181,7 +275,7 @@ window.TT_CONFIG = {
   // Keys (Stripe publishable, Google sign-in, push) come from GET {apiBase}/public-config, not this file.
   apiBase: "/api/v1",
 
-  // Google Apps Script web app (the WizzRepairs Ops sheet). Paste the /exec URL here after deploying
+  // Google Apps Script web app (the InaSec Ops sheet). Paste the /exec URL here after deploying
   // ops/apps-script/Code.gs. When set and customerLive is true, every event below goes to this one URL
   // (the script routes on the "event" field) and the Make webhooks are no longer used.
   appsScriptUrl: "https://script.google.com/macros/s/AKfycbyGem6IqSmQEsmWsIDEdpOB-uyXNZGWND76hwSX6za2PVj7zjTbEvHEjieAaSkkHSk/exec",
@@ -262,6 +356,30 @@ window.TT_laterTier = function (card) { var t = window.TT_CONFIG.callOutTiers; r
 
 // All-in price the customer pays for a call-out. Show this figure first, everywhere a price appears.
 window.TT_total = function (callOut) { return Math.round((callOut + window.TT_CONFIG.fees.booking) * 100) / 100; };
+
+// One credential kind's rules, or null for a kind we don't hold.
+window.TT_credential = function (kind) {
+  var list = window.TT_CONFIG.credentials || [];
+  for (var i = 0; i < list.length; i++) if (list[i].kind === kind) return list[i];
+  return null;
+};
+
+// Which credential kinds have to be current before a tradie can be sent this trade.
+// "all" covers every trade; a list covers only the trades in it.
+window.TT_tradeRequires = function (trade) {
+  return (window.TT_CONFIG.credentials || []).filter(function (c) {
+    if (!c.required) return false;
+    return c.covers === "all" || (Array.isArray(c.covers) && c.covers.indexOf(trade) > -1);
+  }).map(function (c) { return c.kind; });
+};
+
+// The credential kinds we check ourselves (the verified set) and the ones taken on the tradie's word.
+window.TT_verifiedKinds = function () {
+  return (window.TT_CONFIG.credentials || []).filter(function (c) { return c.how !== "declared"; }).map(function (c) { return c.kind; });
+};
+window.TT_declaredKinds = function () {
+  return (window.TT_CONFIG.credentials || []).filter(function (c) { return c.how === "declared"; }).map(function (c) { return c.kind; });
+};
 
 // What it costs to cancel right now. Returns { fee: number|null, why: string }. fee null = can't cancel in app.
 window.TT_cancelTerms = function (job, now) {

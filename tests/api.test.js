@@ -9,7 +9,7 @@ const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness")
 process.env.WR_IGNORE_HOURS = "1";
 process.env.WR_FORCE_LIVE = "1"; // the launch flags in config.js are off; tests exercise the live code
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
-process.env.APP_URL = "https://wizzrepairs.com";
+process.env.APP_URL = "https://inasec.com.au";
 process.env.AUTH_SECRET = "test-secret-" + "a".repeat(32);
 
 let api, db, S, pushes = [], texts = [], pool, signIn;
@@ -44,7 +44,7 @@ async function onboardTradie(token, trade = "plumber", first = "Sam") {
   S.accounts[t.stripe_account_id].payouts_enabled = true;
   const st = expectOk(await api("GET", "tradie/payouts/status", null, token)).tradie;
   assert.strictEqual(st.payouts_enabled, true);
-  assert.ok(st.saas_free_until, "12 months free set on approval");
+  assert.ok(st.saas_free_until, "free period set on approval");
   expectOk(await api("POST", "push/subscribe", { subscription: { endpoint: "https://push.test/" + me.id, keys: { p256dh: "k", auth: "a" } } }, token), "push");
   expectOk(await api("POST", "tradie/online", { online: true }, token), "online");
   return me.id;

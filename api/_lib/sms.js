@@ -42,7 +42,7 @@ async function post(url, opts) {
 const providers = {
   async clicksend(to, text, fromOverride) {
     const from = fromOverride || process.env.SMS_FROM || "";
-    const msg = { source: "wizzrepairs", body: text, to };
+    const msg = { source: "inasec", body: text, to };
     if (from) msg.from = from;
     const body = await post("https://rest.clicksend.com/v3/sms/send", {
       method: "POST",

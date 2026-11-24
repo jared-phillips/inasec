@@ -1,9 +1,9 @@
 /**
- * WizzRepairs Ops: Apps Script for the "WizzRepairs Ops" Google Sheet.
+ * InaSec Ops: Apps Script for the "InaSec Ops" Google Sheet.
  * Replaces the Airtable base and the Make scenarios with free Google tools.
  *
  * Paste this whole file into the sheet's Extensions > Apps Script editor (replace everything),
- * save, then run from the "WizzRepairs" menu in the sheet:
+ * save, then run from the "InaSec" menu in the sheet:
  *   1. Set up or repair the sheet
  *   2. Create the forms
  *   3. Install automations
@@ -17,7 +17,7 @@
  *    and emails ops about anything that needs a person (new applications, no offers, problems, failed payouts);
  *  - edits ops make here go back to the app: Tradies.status (approve/suspend), notes, Google rating,
  *    the Jobs.ops_action dropdown (hold_payout, release_payout, cancel_and_refund), and the Fee cards tab
- *    (each tradie's call-out prices and WizzRepairs' share, optionally per repair type);
+ *    (each tradie's call-out prices and InaSec' share, optionally per repair type);
  *  - the old web endpoints for jobs and applications are switched off so nothing is recorded twice.
  *
  * Rules kept here:
@@ -28,7 +28,7 @@
  */
 
 const TZ = 'Australia/Sydney';
-const FORMS_FOLDER_ID = '0ADVXn0nZpWihUk9PVA'; // WizzRepairs shared drive (Workspace)
+const FORMS_FOLDER_ID = '0ADVXn0nZpWihUk9PVA'; // InaSec shared drive (Workspace)
 const MAX_ROWS = 2000;
 let TEST_MODE = false;
 
@@ -48,7 +48,14 @@ const LISTS = {
   when: ['now', 'today', 'schedule'],
   payout_status: ['waiting_confirmation', 'scheduled', 'paid', 'forfeited', 'held', 'failed'],
   offer_status: ['sent', 'chosen', 'not_chosen', 'withdrawn', 'expired', 'handed_back'],
-  ops_action: ['hold_payout', 'release_payout', 'cancel_and_refund'],
+  ops_action: ['hold_payout', 'release_payout', 'cancel_and_refund', 'confirm_arrival'],
+  // Credentials > ops_action. Most credentials need nobody here (ABNs and NSW licences are checked against
+  // the register, Stripe checks identity, declared ones are the tradie's to keep current); these are for the
+  // ones no API answers -- an ARCtick number, a Queensland or Victorian licence -- and for undoing a mistake.
+  cred_action: ['checked', 'rejected', 'recheck tradie'],
+  cred_kind: ['abn', 'licence', 'arctick', 'stripe_id', 'public_liability', 'workers_comp', 'police_check', 'warranty'],
+  cred_status: ['declared', 'verified', 'failed', 'expired', 'removed'],
+  arrival_proof: ['code', 'customer_confirmed', 'no_access_evidence', 'ops', 'unconfirmed'],
   no_offers_cause: ['none_online', 'all_busy'],
   callback_status: ['new', 'called', 'booked', 'referred', 'closed'],
   tier: ['fast', 'hour', 'hrs3', 'later'],
@@ -77,7 +84,10 @@ const SCHEMA = {
       ['saas_free_until', 'd'], ['google_place_id', 't'], ['google_rating', 'n'], ['google_count', 'n'], ['referral', 't'],
       ['postcodes', 't'], ['payouts_enabled', 'b'], ['approved_at', 'dt'], ['app_rating', 'n'], ['last_seen_at', 'dt'],
       ['docs_ref', 't'], ['docs_received', 't'], ['id_check', 't', 'id_check'], ['id_checked_at', 'dt'], ['id_checked_by', 't'],
-      ['id_deleted_at', 'dt'], ['id_check_note', 't'], ['privacy_flag', 't'], ['last_chased_at', 'dt'], ['notes', 't']],
+      ['id_deleted_at', 'dt'], ['id_check_note', 't'], ['privacy_flag', 't'], ['last_chased_at', 'dt'],
+      ['activated_by', 't'], ['paused_trades', 't'], ['paused_reason', 't'], ['gst_registered', 'b'],
+      ['onboarding_booked_at', 'dt'], ['onboarding_call_at', 'dt'],
+      ['police_check_on', 'd'], ['warranty_months', 'n'], ['notes', 't']],
     fx: ['jobs_done', 'wizz_rating', 'late_count', 'licence_expiring_soon', 'insurance_expiring_soon', 'check_id_link']
   },
   Jobs: {
@@ -94,7 +104,8 @@ const SCHEMA = {
       ['window_start', 'dt'], ['window_end', 'dt'], ['wizz_pct', 'n'], ['no_access_evidence', 't'],
       ['no_offers_cause', 't', 'no_offers_cause'], ['late_told_at', 'dt'], ['tracking_lost_at', 'dt'],
       ['repair_agreed', 'cur'], ['repair_note', 't'], ['repair_at', 'dt'], ['repair_disputed_at', 'dt'], ['repair_dispute', 't'],
-      ['credit', 'cur'], ['reattempt_of', 't'], ['reattempt_credit', 'cur'], ['reattempt_used_on', 't']],
+      ['credit', 'cur'], ['reattempt_of', 't'], ['reattempt_credit', 'cur'], ['reattempt_used_on', 't'],
+      ['arrival_proof', 't', 'arrival_proof'], ['arrival_verified_at', 'dt']],
     fx: ['customer_total', 'late', 'wizz_share', 'tradie_payout', 'confirm_overdue']
   },
   Offers: {
@@ -103,12 +114,25 @@ const SCHEMA = {
       ['licence_number', 't'], ['status', 't', 'offer_status'], ['notes', 't'], ['band', 't'], ['tier', 't', 'tier'], ['wizz_pct', 'n'], ['fee_card_id', 't']],
     fx: ['tradie_name']
   },
-  // Each tradie's call-out prices and WizzRepairs' share. Edit a row here and it's saved to the app.
+  // Each tradie's call-out prices and InaSec' share. Edit a row here and it's saved to the app.
   // Leave tradie_id blank for everyone, trade blank for every repair type. A new row gets its fee_card_id from the app.
   'Fee cards': {
     key: 'fee_card_id',
     cols: [['fee_card_id', 't'], ['tradie_id', 't'], ['business_name', 't'], ['trade', 't', 'trades'], ['fast_30min', 'cur'],
       ['within_1hr', 'cur'], ['within_3hr', 'cur'], ['later_today', 'cur'], ['wizz_pct', 'n'], ['switched_off', 'b'], ['note', 't'], ['updated_by', 't'], ['updated_at', 'dt']],
+    fx: []
+  },
+  /*
+    Every licence, certificate and check we hold, one row each. The tradie keeps these current in their own
+    app; this tab is for seeing the state of them and for checking by hand the ones no register will answer.
+    An expired row pauses the trades that credential covers (Tradies > paused_trades) and nothing else.
+  */
+  Credentials: {
+    key: 'credential_id',
+    cols: [['credential_id', 't'], ['tradie_id', 't'], ['business_name', 't'], ['kind', 't', 'cred_kind'],
+      ['state', 't'], ['number', 't'], ['issuer', 't'], ['detail', 't'], ['expiry', 'd'], ['issued_on', 'd'],
+      ['status', 't', 'cred_status'], ['verify_status', 't'], ['verified_at', 'dt'], ['doc_on_file', 'b'],
+      ['declared_at', 'dt'], ['days_left', 'n'], ['ops_action', 't', 'cred_action'], ['notes', 't']],
     fx: []
   },
   Messages: {
@@ -163,8 +187,8 @@ const SCHEMA = {
 };
 
 const CONFIG_DEFAULTS = [
-  ['booking_fee', 6.99, 'Paid by the customer, kept by WizzRepairs'],
-  ['platform_share', 0.30, 'Share of the call-out kept by WizzRepairs. TO BE CONFIRMED (30 to 33%)'],
+  ['booking_fee', 6.99, 'Paid by the customer, kept by InaSec'],
+  ['platform_share', 0.30, 'Share of the call-out kept by InaSec. TO BE CONFIRMED (30 to 33%)'],
   ['tier1_max_min', 30, 'Band 1: there under 30 min'], ['tier1_price', 190, 'Call-out, excluding the booking fee'],
   ['tier2_max_min', 60, 'Band 2: there in 30 min to 1 hr'], ['tier2_price', 150, ''],
   ['tier3_max_min', 180, 'Band 3: there in 1 to 3 hrs'], ['tier3_price', 135, ''],
@@ -183,20 +207,20 @@ const CONFIG_DEFAULTS = [
   ['id_check_warn_days', 7, 'Privacy Monitor flags an unchecked ID after this many days'],
   ['open_hour', 7, 'Service hours start (Sydney time)'], ['close_hour', 22, 'Service hours end'],
   ['zone_postcodes', '2021,2022,2024,2025,2026,2027,2028,2029,2031,2032,2033,2034,2035,2036', 'Eastern Suburbs launch zone'],
-  ['ops_email', 'ops@wizzrepairs.com', 'Where alerts go. Use your own address until Workspace is set up.'],
-  ['from_alias', 'hello@wizzrepairs.com', 'Send-as alias for automated emails. Set it up in Gmail first, or emails go from the account address.'],
-  ['from_name', 'WizzRepairs', ''],
-  ['reply_to', 'support@wizzrepairs.com', ''],
-  ['tradies_email', 'tradies@wizzrepairs.com', ''],
+  ['ops_email', 'ops@inasec.com.au', 'Where alerts go. Use your own address until Workspace is set up.'],
+  ['from_alias', 'hello@inasec.com.au', 'Send-as alias for automated emails. Set it up in Gmail first, or emails go from the account address.'],
+  ['from_name', 'InaSec', ''],
+  ['reply_to', 'support@inasec.com.au', ''],
+  ['tradies_email', 'tradies@inasec.com.au', ''],
   ['booking_page_url', '', 'Google Calendar booking page for the onboarding call (replaces Calendly)'],
   ['booking_calendar_id', 'primary', "Calendar that holds the booking page. 'primary' = the script owner's calendar."],
   ['onboarding_event_keyword', 'Intro Call', 'Booked events whose title contains this are treated as onboarding calls'],
   ['verify_api_url', '', 'Full URL of /api/verify-tradie once the site is on Vercel. Blank = mark needs_review.'],
   ['storm_feed_url', 'http://www.bom.gov.au/fwo/IDZ00054.warnings_nsw.xml', 'BOM NSW warnings. Confirm the feed ID before relying on it.'],
   ['storm_keywords', 'Severe Thunderstorm,Flood,Damaging Winds,Heavy Rain,Severe Weather', 'The app also pushes and texts these warnings to tradies itself (config.js weatherAlerts).'],
-  ['site_url', 'https://wizzrepairs.com', ''],
-  ['admin_url', 'https://wizzrepairs.com/admin/', 'ID check screen on Vercel. Used by the check_id_link column.'],
-  ['app_api_url', '', 'Production API, e.g. https://wizzrepairs.com/api/v1. When set: this sheet mirrors the app every minute, ops edits go back to the app, and the old web endpoints are off.'],
+  ['site_url', 'https://inasec.com.au', ''],
+  ['admin_url', 'https://inasec.com.au/admin/', 'ID check screen on Vercel. Used by the check_id_link column.'],
+  ['app_api_url', '', 'Production API, e.g. https://inasec.com.au/api/v1. When set: this sheet mirrors the app every minute, ops edits go back to the app, and the old web endpoints are off.'],
   ['intake_paused', false, 'TRUE = the web endpoint turns away new job requests (use in an outage)'],
   ['require_job_token', false, 'TRUE once the customer app sends job_token with status and confirm events'],
   ['complaint_form_url', '', 'Filled by Create the forms'],
@@ -206,7 +230,7 @@ const CONFIG_DEFAULTS = [
 
 // ---------------------------------------------------------------- menu
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('WizzRepairs')
+  SpreadsheetApp.getUi().createMenu('InaSec')
     .addItem('1. Set up or repair the sheet', 'setup')
     .addItem('2. Create the forms', 'createForms')
     .addItem('3. Install automations', 'installTriggers')
@@ -240,7 +264,7 @@ function setup() {
   HDR_CACHE = {};
   ss.setActiveSheet(ss.getSheetByName('Dashboard'));
   log_('info', 'setup', 'Sheet set up or repaired');
-  toast_('Sheet set up. Next: WizzRepairs > 2. Create the forms.');
+  toast_('Sheet set up. Next: InaSec > 2. Create the forms.');
 }
 
 function styleHeader_(range, formula) {
@@ -398,7 +422,7 @@ function buildDashboard_(sh) {
   const ss = sh.getParent();
   const T = (n) => colRef_(ss, 'Tradies', n), J = (n) => colRef_(ss, 'Jobs', n), R = (n) => colRef_(ss, 'Requests', n);
   const rows = [
-    ['WizzRepairs dashboard', null], ['', null], ['Tradies', null],
+    ['InaSec dashboard', null], ['', null], ['Tradies', null],
     ['Applied, waiting for onboarding', `=COUNTIF(${T('status')},"applied")`],
     ['Verifying', `=COUNTIF(${T('status')},"verifying")`],
     ['Active', `=COUNTIF(${T('status')},"active")`],
@@ -418,7 +442,7 @@ function buildDashboard_(sh) {
     ['Late arrivals (all time)', `=COUNTIF(${J('late')},TRUE)`],
     ['Average rating', `=IFERROR(ROUND(AVERAGEIF(${J('rating')},">0"),2),"")`],
     ['Customer payments, confirmed jobs', `=SUMIFS(${J('customer_total')},${J('status')},"confirmed")`],
-    ['WizzRepairs share plus booking fees, confirmed jobs', `=SUMIFS(${J('wizz_share')},${J('status')},"confirmed")+SUMIFS(${J('booking_fee')},${J('status')},"confirmed")`],
+    ['InaSec share plus booking fees, confirmed jobs', `=SUMIFS(${J('wizz_share')},${J('status')},"confirmed")+SUMIFS(${J('booking_fee')},${J('status')},"confirmed")`],
     ['', null], ['Customers and compliance', null],
     ['Waitlist sign-ups', '=COUNTA(Waitlist!A2:A)'],
     ['Open requests and complaints', `=COUNTA(Requests!A2:A)-COUNTIF(${R('status')},"closed")`],
@@ -439,17 +463,21 @@ function buildDashboard_(sh) {
 function buildReadme_(sh) {
   sh.clear();
   const lines = [
-    ['WizzRepairs Ops', 'h'],
+    ['InaSec Ops', 'h'],
     ['The operations database. It replaces the Tradetap Airtable base. The website, the apps, the forms and the Apps Script write here.', ''],
     ['', ''], ['Tabs', 'b'],
     ['Dashboard: the numbers and what needs attention.', ''],
     ['Tradies: one row per application or tradie. Key: tradie_id.', ''],
     ['Jobs: one row per customer request. Key: job_id. tradie_id points at the Tradies tab.', ''],
     ['Offers: one row per tradie offer on a job.', ''],
-    ['Fee cards: what each tradie charges for a call-out, one price per arrival band (under 30 min, 30 min to 1 hr, 1 to 3 hrs, later today), and the share WizzRepairs keeps (wizz_pct, e.g. 30). Edit a row and it saves to the app. Blank tradie_id = everyone; blank trade = every repair type. The most specific card wins. Tick switched_off to stop using a card. Changes apply to new offers only.', ''],
+    ['Fee cards: what each tradie charges for a call-out, one price per arrival band (under 30 min, 30 min to 1 hr, 1 to 3 hrs, later today), and the share InaSec keeps (wizz_pct, e.g. 30). Edit a row and it saves to the app. Blank tradie_id = everyone; blank trade = every repair type. The most specific card wins. Tick switched_off to stop using a card. Changes apply to new offers only.', ''],
     ['Messages: every message between customers and tradies. Neither side sees the other\'s number.', ''],
     ['Payments, Payouts: card payments and tradie payouts, copied from the app every minute. (Quotes is no longer used: repair work is agreed between the customer and the tradie.)', ''],
-    ['Working from this sheet: change Tradies > status to approve (active) or pause (suspended) a tradie. Use Jobs > ops_action to hold or release a payout, or cancel and refund a job. Notes save back to the app.', ''],
+    ['Working from this sheet: change Tradies > status to approve (active) or pause (suspended) a tradie. Use Jobs > ops_action to hold or release a payout, confirm an arrival nobody could confirm, or cancel and refund a job. Notes save back to the app.', ''],
+    ['Tradies approve themselves: a profile goes live the moment the ABN and licence come back clear from the register (Tradies > activated_by says "auto"). Nothing sits in a queue waiting for a person.', ''],
+    ['The onboarding call still happens, after they go live rather than before. Record it by putting a date in Tradies > onboarding_call_at, and set their card on the Fee cards tab while you have them: until you do they are on the default prices. Anyone live for 3 days without a call is emailed to ops once.', ''],
+    ['Credentials tab: one row per licence, certificate and check. An expired row pauses only the trades that credential covers (Tradies > paused_trades); the account stays active and the tradie renews it in their own app. Use ops_action = checked for the ones no register answers (ARCtick, interstate licences).', ''],
+    ['Jobs > arrival_proof: how we know the tradie was there. "unconfirmed" means they arrived without the code on the customer screen, so that call-out payout waits for the customer to confirm or for ops_action = confirm_arrival.', ''],
     ['Waitlist: people outside the launch zone.', ''],
     ['Requests: complaints, cancellation-fee disputes and privacy requests. The public forms write here.', ''],
     ['Incidents: possible data breaches and safety incidents. The internal form writes here.', ''],
@@ -461,12 +489,12 @@ function buildReadme_(sh) {
     ['1. Never put photo ID, licence or insurance files in this sheet, in Drive or in email. They live in private storage (Vercel Blob, Sydney).', ''],
     ['2. Never record ID numbers. The id_check columns hold the result only.', ''],
     ['3. Grey headers are formula columns. Don\'t type in them or below them.', ''],
-    ['4. The script finds columns by header name. Renaming or deleting a header stops the script filling that column. Run WizzRepairs > Set up or repair to put missing columns back.', ''],
+    ['4. The script finds columns by header name. Renaming or deleting a header stops the script filling that column. Run InaSec > Set up or repair to put missing columns back.', ''],
     ['5. Every price shown to a customer is the total: call_out plus booking_fee (the customer_total column).', ''],
     ['6. Share this sheet with named people only. Never "anyone with the link".', ''],
-    ['', ''], ['Menu: WizzRepairs (top of the sheet)', 'b'],
+    ['', ''], ['Menu: InaSec (top of the sheet)', 'b'],
     ['Set up or repair the sheet: builds or fixes tabs, columns, dropdowns and formulas. Safe to run again; it never deletes data rows.', ''],
-    ['Create the forms: makes the complaint, privacy request and incident forms in Drive > WizzRepairs > 05 Forms. Run once.', ''],
+    ['Create the forms: makes the complaint, privacy request and incident forms in Drive > InaSec > 05 Forms. Run once.', ''],
     ['Install automations: switches on the scheduled jobs (every 5 and 15 minutes, hourly, daily at 7am). Safe to run again.', ''],
     ['Run self-test: pushes a pretend tradie and job through the whole flow, checks the sums, then deletes the test rows.', '']
   ];
@@ -591,7 +619,7 @@ function log_(level, source, message) {
   } catch (e) { console.error(e); }
 }
 
-function toast_(msg) { try { SpreadsheetApp.getActive().toast(msg, 'WizzRepairs', 8); } catch (e) { console.log(msg); } }
+function toast_(msg) { try { SpreadsheetApp.getActive().toast(msg, 'InaSec', 8); } catch (e) { console.log(msg); } }
 
 function esc_(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
@@ -603,7 +631,7 @@ function mail_(to, subject, lines, opts) {
   if (MailApp.getRemainingDailyQuota() < 5) { log_('warn', 'mail', 'Daily email quota nearly used; skipped: ' + subject); return; }
   const html = '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">' +
     lines.map(l => l.startsWith('<') ? l : '<p>' + esc_(l) + '</p>').join('') + '</div>';
-  const o = { htmlBody: html, name: cfg_('from_name') || 'WizzRepairs', replyTo: opts.replyTo || cfg_('reply_to') || undefined };
+  const o = { htmlBody: html, name: cfg_('from_name') || 'InaSec', replyTo: opts.replyTo || cfg_('reply_to') || undefined };
   const alias = cfg_('from_alias');
   if (alias && GmailApp.getAliases().indexOf(alias) !== -1) o.from = alias;
   GmailApp.sendEmail(to, subject, lines.map(l => l.replace(/<[^>]+>/g, '')).join('\n\n'), o);
@@ -621,7 +649,7 @@ function table_(rows) {
 // The token is the one returned by jobRequest; only its hash is stored. Always required for reads.
 function doGet(e) {
   const q = (e && e.parameter) || {};
-  if (!q.job_id) return json_({ ok: true, service: 'WizzRepairs ops', time: new Date().toISOString() });
+  if (!q.job_id) return json_({ ok: true, service: 'InaSec ops', time: new Date().toISOString() });
   if (appMode_()) return json_({ ok: false, error: 'use_app' });
   try {
     if (!rateOk_({ event: 'jobRead', job_id: q.job_id })) return json_({ ok: false, error: 'rate_limited' });
@@ -654,7 +682,7 @@ function doPost(e) {
     if (p._hp) return json_({ ok: true }); // honeypot field filled: a bot. Pretend it worked.
     const h = HANDLERS[p.event];
     if (!h) return json_({ ok: false, error: 'unknown_event' });
-    if (appMode_() && p.event !== 'serverAction' && p.event !== 'onboardingBooked') return json_({ ok: false, error: 'use_app', why: 'Jobs and applications now go through the WizzRepairs app.' });
+    if (appMode_() && p.event !== 'serverAction' && p.event !== 'onboardingBooked') return json_({ ok: false, error: 'use_app', why: 'Jobs and applications now go through the InaSec app.' });
     if (!rateOk_(p)) return json_({ ok: false, error: 'rate_limited' });
     const out = withLock_(() => h(p)) || {};
     return json_(Object.assign({ ok: true }, out));
@@ -733,12 +761,12 @@ function handleTradieApply_(p) {
     'Documents are in private storage only. Open the ID check screen to review them.'
   ]);
   const book = cfg_('booking_page_url');
-  mail_(rec.email, 'Thanks for applying to WizzRepairs', [
+  mail_(rec.email, 'Thanks for applying to InaSec', [
     'Hi ' + (rec.first_name || 'there') + ',',
     'Thanks for applying. Your reference is ' + id + '.',
     book ? 'Next step: book your 15-minute onboarding call here: ' + book : 'Next step: we\'ll be in touch to book a 15-minute onboarding call.',
     'On the call we go through your licence, insurance and how jobs work. Please have your licence handy.',
-    'The WizzRepairs team'
+    'The InaSec team'
   ], { replyTo: cfg_('tradies_email') });
   return { tradie_id: id, verified: !!rec.verified, needs_review: !!rec.needs_review };
 }
@@ -1023,7 +1051,7 @@ function stormWatch_() {
   const url = cfg_('storm_feed_url');
   if (!url) return;
   try {
-    const xml = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0 WizzRepairs' } }).getContentText();
+    const xml = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0 InaSec' } }).getContentText();
     const kws = String(cfg_('storm_keywords')).split(/\s*,\s*/).filter(String);
     const titles = (xml.match(/<title>([^<]+)<\/title>/g) || []).map(t => t.replace(/<\/?title>/g, ''));
     const hits = titles.filter(t => kws.some(k => t.toLowerCase().indexOf(k.toLowerCase()) !== -1) && /sydney|metropolitan/i.test(t));
@@ -1055,9 +1083,9 @@ function chaseOnboarding_() {
   rows_('Tradies').filter(t => (t.status === 'applied' || t.status === 'verifying') && !t.onboarding_call).forEach(t => {
     const age = daysSince_(t.applied_at);
     if (age >= 2 && age < 7 && daysSince_(t.last_chased_at) >= 3 && book) {
-      mail_(t.email, 'Book your WizzRepairs onboarding call', ['Hi ' + (t.first_name || 'there') + ',',
-        'You applied to WizzRepairs but haven\'t booked your 15-minute onboarding call yet. It\'s the last step before you can take jobs.',
-        'Book a time here: ' + book, 'The WizzRepairs team'], { replyTo: cfg_('tradies_email') });
+      mail_(t.email, 'Book your InaSec onboarding call', ['Hi ' + (t.first_name || 'there') + ',',
+        'You applied to InaSec but haven\'t booked your 15-minute onboarding call yet. It\'s the last step before you can take jobs.',
+        'Book a time here: ' + book, 'The InaSec team'], { replyTo: cfg_('tradies_email') });
       patch_('Tradies', t._row, { last_chased_at: new Date() });
     } else if (age >= 7 && age < 8) {
       ops_('Call ' + (t.business_name || t.first_name) + ': no onboarding call booked after 7 days',
@@ -1070,9 +1098,9 @@ function onboardingReminders_() {
   const tomorrow = Utilities.formatDate(new Date(Date.now() + 86400000), TZ, 'yyyy-MM-dd');
   rows_('Tradies').filter(t => t.onboarding_call instanceof Date &&
     Utilities.formatDate(t.onboarding_call, TZ, 'yyyy-MM-dd') === tomorrow).forEach(t => {
-    mail_(t.email, 'Reminder: your WizzRepairs onboarding call tomorrow', ['Hi ' + (t.first_name || 'there') + ',',
+    mail_(t.email, 'Reminder: your InaSec onboarding call tomorrow', ['Hi ' + (t.first_name || 'there') + ',',
       'Your onboarding call is ' + fmtDate_(t.onboarding_call) + '. It takes about 15 minutes. Please have your licence handy.',
-      'Need a different time? Reply to this email.', 'The WizzRepairs team'], { replyTo: cfg_('tradies_email') });
+      'Need a different time? Reply to this email.', 'The InaSec team'], { replyTo: cfg_('tradies_email') });
   });
 }
 
@@ -1086,14 +1114,14 @@ function expiryChecks_() {
       if (left < 0) {
         patch_('Tradies', t._row, { status: 'suspended', online: false,
           notes: clean_((t.notes ? t.notes + ' | ' : '') + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd') + ' suspended: ' + label + ' expired') });
-        mail_(t.email, 'Your WizzRepairs account is paused', ['Hi ' + (t.first_name || 'there') + ',',
+        mail_(t.email, 'Your InaSec account is paused', ['Hi ' + (t.first_name || 'there') + ',',
           'Your ' + label + ' expired on ' + Utilities.formatDate(t[f], TZ, 'd MMM yyyy') + ', so we\'ve paused job offers.',
-          'Reply with your renewal details and we\'ll switch you back on.', 'The WizzRepairs team'], { replyTo: cfg_('tradies_email') });
+          'Reply with your renewal details and we\'ll switch you back on.', 'The InaSec team'], { replyTo: cfg_('tradies_email') });
         ops_('Suspended ' + t.tradie_id + ': ' + label + ' expired', [table_([['Business', t.business_name], ['Mobile', t.mobile]])]);
       } else if ([30, 14, 7, 1].indexOf(left) !== -1) {
         mail_(t.email, 'Your ' + label + ' expires in ' + left + ' day' + (left === 1 ? '' : 's'), ['Hi ' + (t.first_name || 'there') + ',',
           'Your ' + label + ' expires on ' + Utilities.formatDate(t[f], TZ, 'd MMM yyyy') + '. Send us your renewal before then to keep getting jobs.',
-          'The WizzRepairs team'], { replyTo: cfg_('tradies_email') });
+          'The InaSec team'], { replyTo: cfg_('tradies_email') });
       }
     });
   });
@@ -1135,8 +1163,8 @@ function dailyDigest_() {
   const chaseToday = toChase.filter(x => [1, 3, 10].indexOf(x[1]) !== -1);
   chaseToday.forEach(([j, d]) => {
     if (j.customer_email) mail_(j.customer_email, 'Is your job done? Please confirm', ['Hi ' + (j.customer_name || 'there') + ',',
-      'Your tradie marked job ' + j.job_id + ' as finished. Please open the WizzRepairs app and confirm, or tell us if something is wrong.',
-      'The WizzRepairs team']);
+      'Your tradie marked job ' + j.job_id + ' as finished. Please open the InaSec app and confirm, or tell us if something is wrong.',
+      'The InaSec team']);
   });
   const sections = [];
   const add = (title, rows) => { if (rows.length) sections.push('<h3>' + esc_(title) + '</h3>' + table_(rows)); };
@@ -1300,7 +1328,7 @@ function alertOps_(a) {
 function onOpsEdit(e) {
   if (!e || !e.range || !appMode_()) return;
   const r = e.range, sh = r.getSheet(), tab = sh.getName();
-  if (['Tradies', 'Jobs', 'Fee cards'].indexOf(tab) === -1 || r.getNumRows() !== 1 || r.getNumColumns() !== 1 || r.getRow() < 2) return;
+  if (['Tradies', 'Jobs', 'Fee cards', 'Credentials'].indexOf(tab) === -1 || r.getNumRows() !== 1 || r.getNumColumns() !== 1 || r.getRow() < 2) return;
   HDR_CACHE = {};
   const h = headers_(tab), col = r.getColumn(), name = Object.keys(h).find(n => h[n] === col), row = r.getRow();
   const cell = k => sh.getRange(row, h[k]).getValue();
@@ -1314,12 +1342,29 @@ function onOpsEdit(e) {
       trade: String(cell('trade') || '').trim(), fast_30min: cell('fast_30min'), within_1hr: cell('within_1hr'),
       within_3hr: cell('within_3hr'), later_today: cell('later_today'),
       wizz_pct: cell('wizz_pct'), active: cell('switched_off') !== true, note: String(cell('note') || '') };
+  } else if (tab === 'Credentials') {
+    // "checked" and "rejected" record a human verification of one credential; "recheck tradie" asks the app to
+    // run the registers again and reconsider activation, which is the "nothing has happened and I don't know
+    // why" button. Either way the app re-assesses, so a tradie waiting on exactly this goes live at once.
+    if (name !== 'ops_action' || !e.value) return;
+    const credId = cell('credential_id'), tradieId = cell('tradie_id');
+    if (e.value === 'recheck tradie') {
+      if (!tradieId) return;
+      body = { action: 'tradie_recheck', tradie_id: tradieId };
+    } else {
+      if (!credId) return;
+      body = { action: 'credential_check', credential_id: credId, result: e.value === 'checked' ? 'pass' : 'fail',
+        note: String(cell('notes') || '') };
+    }
   } else if (tab === 'Tradies') {
     const id = cell('tradie_id');
     if (!id) return;
     if (name === 'status') body = { action: 'tradie_status', tradie_id: id, status: String(e.value || '') };
     if (name === 'notes') body = { action: 'tradie_notes', tradie_id: id, notes: String(r.getValue() || '') };
     if (name === 'google_rating' || name === 'google_count') body = { action: 'tradie_google', tradie_id: id, google_rating: cell('google_rating'), google_count: cell('google_count') };
+    // Type a date (or anything) into onboarding_call_at to record that the call happened. Clearing the cell
+    // does nothing, so an accidental delete can't un-record a call.
+    if (name === 'onboarding_call_at' && e.value) body = { action: 'tradie_call_done', tradie_id: id, at: cell('onboarding_call_at') };
   } else {
     const id = cell('job_id');
     if (!id) return;
@@ -1342,7 +1387,11 @@ function onOpsEdit(e) {
     }
     log_('info', 'onOpsEdit', JSON.stringify(body).slice(0, 400));
     toast_('Saved to the app: ' + body.action.replace(/_/g, ' '));
-    if (name === 'ops_action') { r.setNote('Done ' + fmtDate_(new Date()) + ' by ' + body.by + ': ' + body.action); r.clearContent(); }
+    if (name === 'ops_action') {
+      const extra = out && out.status ? ' (tradie is now ' + out.status + (out.paused_trades && out.paused_trades.length ? ', paused: ' + out.paused_trades.join(', ') : '') + ')' : '';
+      r.setNote('Done ' + fmtDate_(new Date()) + ' by ' + body.by + ': ' + body.action + extra);
+      r.clearContent();
+    }
   } catch (err) {
     log_('error', 'onOpsEdit', err.message + ' ' + JSON.stringify(body).slice(0, 300));
     toast_('Not saved to the app: ' + err.message);
@@ -1362,7 +1411,7 @@ function installTriggers() {
   ScriptApp.newTrigger('syncFromApp').timeBased().everyMinutes(1).create();
   ScriptApp.newTrigger('onOpsEdit').forSpreadsheet(SpreadsheetApp.getActive()).onEdit().create();
   log_('info', 'installTriggers', 'Scheduled jobs installed');
-  toast_('Automations on. Next: WizzRepairs > 4. Run self-test.');
+  toast_('Automations on. Next: InaSec > 4. Run self-test.');
 }
 
 // ---------------------------------------------------------------- forms
@@ -1372,7 +1421,7 @@ function createForms() {
   const privacyNote = 'We use what you send only to deal with your request. See our privacy policy at ' + cfg_('site_url') + '/privacy.html';
 
   if (!props.getProperty('FORM_COMPLAINT')) {
-    const f = FormApp.create('WizzRepairs: tell us about a problem');
+    const f = FormApp.create('InaSec: tell us about a problem');
     f.setDescription('Use this form for a complaint, a cancellation fee you think is wrong, or anything else that went badly. We reply within 2 business days. ' + privacyNote);
     try { f.setRequireLogin(false); } catch (e) { }
     f.addTextItem().setTitle('Your name').setRequired(true);
@@ -1386,7 +1435,7 @@ function createForms() {
     finishForm_(f, folder, 'FORM_COMPLAINT', 'onComplaintForm', 'complaint_form_url');
   }
   if (!props.getProperty('FORM_PRIVACY')) {
-    const f = FormApp.create('WizzRepairs: privacy request');
+    const f = FormApp.create('InaSec: privacy request');
     f.setDescription('Ask to see, correct or delete the information we hold about you, opt out of marketing, or make a privacy complaint. Please don\'t attach or type any ID numbers. We\'ll contact you to confirm it\'s you. We respond within 30 days.');
     try { f.setRequireLogin(false); } catch (e) { }
     f.addTextItem().setTitle('Your name').setRequired(true);
@@ -1399,7 +1448,7 @@ function createForms() {
     finishForm_(f, folder, 'FORM_PRIVACY', 'onPrivacyForm', 'privacy_form_url');
   }
   if (!props.getProperty('FORM_INCIDENT')) {
-    const f = FormApp.create('WizzRepairs: incident report (team only)');
+    const f = FormApp.create('InaSec: incident report (team only)');
     f.setDescription('Report anything that might be a data breach or a safety incident: a lost phone, an email sent to the wrong person, ID found somewhere it shouldn\'t be, a threat to a customer or tradie. Report first, investigate later. Don\'t include ID numbers or copies of documents.');
     try { f.setRequireLogin(true); } catch (e) { }
     f.addTextItem().setTitle('Your name').setRequired(true);
@@ -1411,7 +1460,7 @@ function createForms() {
     f.addParagraphTextItem().setTitle('What have you done so far?');
     finishForm_(f, folder, 'FORM_INCIDENT', 'onIncidentForm', 'incident_form_url');
   }
-  toast_('Forms created in Drive > WizzRepairs > 05 Forms. Links are on the Config tab. Next: 3. Install automations.');
+  toast_('Forms created in Drive > InaSec > 05 Forms. Links are on the Config tab. Next: 3. Install automations.');
 }
 
 function finishForm_(form, folder, prop, handler, cfgKey) {
@@ -1435,7 +1484,7 @@ function onComplaintForm(e) {
     details: a['What happened?'], outcome_wanted: a['What would put it right?'], status: 'acknowledged', acknowledged_at: new Date(), source: 'form' }));
   mail_(a['Email'], 'We\'ve received your message', ['Hi ' + (a['Your name'] || 'there') + ',',
     'Thanks for letting us know. A person will look at it and reply within 2 business days.',
-    'In the first three months after launch, any disputed cancellation fee is refunded first and reviewed after.', 'The WizzRepairs team']);
+    'In the first three months after launch, any disputed cancellation fee is refunded first and reviewed after.', 'The InaSec team']);
   ops_('New ' + String(a['What is it about?']).toLowerCase() + ' from ' + a['Your name'], [table_(Object.keys(a).map(k => [k, a[k]]))]);
 }
 
@@ -1445,7 +1494,7 @@ function onPrivacyForm(e) {
     email: a['Email'], mobile: a['Mobile'], details: a['Details'], status: 'acknowledged', acknowledged_at: new Date(), source: 'form' }));
   mail_(a['Email'], 'Your privacy request', ['Hi ' + (a['Your name'] || 'there') + ',',
     'We\'ve received your request. We\'ll contact you to confirm it\'s you, then respond within 30 days.',
-    'Please don\'t send copies of ID by email.', 'The WizzRepairs team'], { replyTo: 'privacy@wizzrepairs.com' });
+    'Please don\'t send copies of ID by email.', 'The InaSec team'], { replyTo: 'privacy@inasec.com.au' });
   ops_('Privacy request: ' + a['What would you like to do?'], [table_(Object.keys(a).map(k => [k, a[k]])), 'Respond within 30 days (control D11).']);
 }
 
@@ -1455,7 +1504,7 @@ function onIncidentForm(e) {
     data_involved: a['What information might be involved?'], people_affected: a['Roughly how many people are affected?'],
     contained: a['Is it contained?'], actions_taken: a['What have you done so far?'] }));
   ops_('INCIDENT reported by ' + a['Your name'], [table_(Object.keys(a).map(k => [k, a[k]])),
-    'Follow the data breach response plan: contain today, assess within 30 days. Drive > WizzRepairs > 04 Compliance.']);
+    'Follow the data breach response plan: contain today, assess within 30 days. Drive > InaSec > 04 Compliance.']);
 }
 
 // ---------------------------------------------------------------- self-test

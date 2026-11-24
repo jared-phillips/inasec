@@ -133,7 +133,7 @@ async function startSignIn(req, body) {
     console.log("sms not configured; code for " + phone + " is " + code);
     return { sent: true, dev_code: code };
   }
-  await sms.send(phone, code + " is your WizzRepairs code. It expires in " + CODE_MINUTES + " minutes.");
+  await sms.send(phone, code + " is your InaSec code. It expires in " + CODE_MINUTES + " minutes.");
   return { sent: true };
 }
 

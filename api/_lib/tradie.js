@@ -11,6 +11,8 @@ const { event } = require("./events");
 const { tradieId } = require("./ids");
 const F = require("./fees");
 const relay = require("./relay");
+const CR = require("./credentials");
+const B = require("./badges");
 
 const num = db.num;
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -48,24 +50,21 @@ function profileFields(b) {
   if (b.postcodes !== undefined) out.postcodes = [].concat(b.postcodes).map(String).filter((p) => C.zonePostcodes.includes(p));
   if (b.base_postcode !== undefined) out.base_postcode = /^\d{4}$/.test(String(b.base_postcode)) ? String(b.base_postcode) : null;
   if (b.work_days !== undefined) out.work_days = [].concat(b.work_days).filter((d) => DAYS.includes(d));
-  // Opting in to being rung about emergencies. Their choice, so the most intrusive channel is a
-  // privilege the keen ones take rather than something done to everyone.
-  if (b.ring_for_urgent !== undefined) out.ring_for_urgent = !!b.ring_for_urgent;
   ["licence_expiry", "insurance_expiry", "wc_expiry"].forEach((k) => { if (b[k] !== undefined) out[k] = parseDate(b[k]); });
   // docs_ref is never taken from the browser: the server makes each person's document folder (api/upload-url.js).
   if (b.docs_received !== undefined) out.docs_received = [].concat(b.docs_received).filter((k) => ["id", "licence", "insurance"].includes(k));
   return out;
 }
 
-async function verify(t) {
-  // Reuses the ABR and NSW Trades Register checks. Missing API keys = mark for manual review.
-  if (!process.env.ABR_GUID || !process.env.NSW_API_KEY) return { needs_review: true };
-  const { checkAbn, checkLicence } = require("../verify-tradie");
-  const [a, l] = await Promise.allSettled([checkAbn(t.abn), checkLicence(t.licence_number || "")]);
-  const abn = a.status === "fulfilled" ? a.value : { ok: false, status: "Lookup failed" };
-  const lic = l.status === "fulfilled" ? l.value : { ok: false, status: "Lookup failed" };
-  return { abn_status: abn.status, abn_entity_name: abn.name || null, licence_status: lic.status, verified: !!(abn.ok && lic.ok), needs_review: !(abn.ok && lic.ok),
-    licence_expiry: lic.expiry ? String(lic.expiry).slice(0, 10) : undefined };
+/*
+  Verification now runs through api/_lib/credentials.js: each licence, certificate and check is its own row,
+  the registers are asked about the ones we can ask about, and the profile activates itself the moment the
+  verified set passes. Missing API keys still mean manual review -- auto-activation never guesses.
+*/
+async function verifyAndActivate(t, b = {}) {
+  await CR.fromApplication(t, b);
+  await CR.verifyAll(t).catch((e) => console.error("verify", t.id, e.message));
+  return CR.assess(t.id);
 }
 
 async function apply(user, b) {
@@ -90,10 +89,9 @@ async function apply(user, b) {
       values ($1, $2, ${cols.map((_, i) => "$" + (i + 3)).join(", ")}, 'verifying', now()) returning *`, [tradieId(), user.id, ...cols.map((k) => f[k])]);
   }
   await db.q("update users set role = 'tradie', first_name = coalesce(first_name, $2), email = coalesce(email, $3) where id = $1", [user.id, f.first_name, f.email]);
-  const v = await verify(t);
-  const vk = Object.keys(v).filter((k) => v[k] !== undefined);
-  if (vk.length) t = await db.one(`update tradies set ${vk.map((k, i) => `${k} = $${i + 2}`).join(", ")} where id = $1 returning *`, [t.id, ...vk.map((k) => v[k])]);
-  await event(db, null, "tradie_applied", "tradie", { tradie_id: t.id, business: t.business_name, trades: t.trades, verified: t.verified }, { alert: true, tradie_id: t.id });
+  const r = await verifyAndActivate(t, b);
+  await event(db, null, "tradie_applied", "tradie", { tradie_id: t.id, business: t.business_name, trades: t.trades,
+    verified: r.verified, activated: r.status === "active" }, { alert: true, tradie_id: t.id });
   return me(user);
 }
 
@@ -113,7 +111,9 @@ async function update(user, b) {
 const DRAFT_FIELDS = ["first_name", "last_name", "email", "business_name", "abn", "business_type",
   "years_operating", "team_size", "website", "google_profile", "trades", "postcodes", "base_postcode",
   "work_days", "vehicle", "licence_number", "licence_type", "licence_expiry", "insurer",
-  "insurance_cover", "insurance_expiry", "wc_policy", "wc_expiry", "referral"];
+  "insurance_cover", "insurance_expiry", "wc_policy", "wc_expiry", "referral",
+  // Declared credentials collected on the form: they become credential rows when the application lands.
+  "licence_state", "arctick_number", "arctick_expiry", "police_check_on", "warranty_months"];
 const DRAFT_MAX = 8000;
 
 async function saveDraft(user, b) {
@@ -142,6 +142,8 @@ async function me(user) {
   const today = await db.one(`select coalesce(sum(amount) filter (where created_at::date = (now() at time zone 'Australia/Sydney')::date), 0) as today,
     coalesce(sum(amount) filter (where status in ('pending','held')), 0) as pending from payouts where tradie_id = $1 and status <> 'forfeited'`, [t.id]);
   const ontime = await db.one(`select count(*) filter (where late is not true)::int as ok, count(*)::int as n from jobs where tradie_id = $1 and arrived_at is not null`, [t.id]);
+  const creds = await CR.summary(t);
+  const stats = { today: num(today.today), pending: num(today.pending), on_time: ontime.n ? Math.round((ontime.ok / ontime.n) * 100) : 100, jobs: t.jobs_done };
   return {
     phone: user.phone,
     tradie: {
@@ -154,8 +156,17 @@ async function me(user) {
       verified: t.verified, needs_review: t.needs_review, online: t.online, payouts_enabled: t.payouts_enabled, has_stripe: !!t.stripe_account_id,
       saas_free_until: t.saas_free_until, rating: num(t.rating), rating_count: t.rating_count, jobs_done: t.jobs_done,
       google_rating: num(t.google_rating), google_count: t.google_count,
+      // Trades that are out of action because a credential covering them lapsed. The account is still active:
+      // everything else they do keeps earning (api/_lib/credentials.js).
+      paused_trades: t.paused_trades || [], paused_reason: t.paused_reason || null,
+      activated_by: t.activated_by || null, gst_registered: t.gst_registered,
+      // The onboarding call. Not a gate on going live, but the only time anyone sets this tradie's prices,
+      // so the app keeps asking until it's happened.
+      onboarding_booked_at: t.onboarding_booked_at, onboarding_call_at: t.onboarding_call_at,
     },
-    stats: { today: num(today.today), pending: num(today.pending), on_time: ontime.n ? Math.round((ontime.ok / ontime.n) * 100) : 100, jobs: t.jobs_done },
+    credentials: creds,
+    profile: B.forTradie(t, creds, stats),
+    stats,
   };
 }
 
@@ -174,7 +185,7 @@ async function stripeOnboard(user, origin) {
     const a = await stripe().accounts.create({
       type: "express", country: "AU", email: t.email,
       capabilities: { transfers: { requested: true } },
-      business_profile: { name: t.business_name, mcc: "1711", product_description: "Emergency trade call-outs booked through WizzRepairs" },
+      business_profile: { name: t.business_name, mcc: "1711", product_description: "Emergency trade call-outs booked through InaSec" },
       metadata: { tradie_id: t.id },
     }, { idempotencyKey: "acct-" + t.id });
     acct = a.id;
@@ -188,8 +199,17 @@ async function stripeOnboard(user, origin) {
 
 async function syncStripeAccount(accountId) {
   const a = await stripe().accounts.retrieve(accountId);
-  const t = await db.one("update tradies set payouts_enabled = $2 where stripe_account_id = $1 returning id, payouts_enabled", [accountId, !!a.payouts_enabled]);
-  return t;
+  const t = await db.one("update tradies set payouts_enabled = $2 where stripe_account_id = $1 returning *", [accountId, !!a.payouts_enabled]);
+  // Stripe's own identity and bank check is one of the credentials we hold, so record it and re-assess:
+  // a tradie whose last missing piece was Stripe goes live here without anyone being asked.
+  if (t && a.payouts_enabled) {
+    await db.q(`insert into tradie_credentials (tradie_id, kind, number, issuer, status, verify_status, verified_at)
+        values ($1, 'stripe_id', $2, 'Stripe', 'verified', 'Payouts enabled', now())
+      on conflict (tradie_id, kind, state, number) do update set status = 'verified', verify_status = 'Payouts enabled', verified_at = now()`,
+      [t.id, accountId]);
+    await CR.assess(t.id).catch((e) => console.error("assess", t.id, e.message));
+  }
+  return t ? { id: t.id, payouts_enabled: t.payouts_enabled } : null;
 }
 
 async function stripeStatus(user) {
@@ -208,58 +228,21 @@ async function stripeDashboard(user) {
 }
 
 // ---------------------------------------------------------------- online and offers
-/*
-  Going on or off shift. The state is absolute, never a flip, so a double tap, a retried request or a
-  stale tab can't invert it -- and because the server is the only thing holding it, nothing the phone
-  does (closing the tab, dying, losing the service worker) can change it either.
-
-  Going on sets when it lapses. Going off is explicit and sticky: went_offline_at is recorded and
-  nothing ever infers someone back on.
-*/
-async function setOnline(user, on, opts = {}) {
+async function setOnline(user, on) {
   const t = await mine(user);
   if (on) {
     if (t.status !== "active") fail(403, "not_active", "You can go online once your account is approved.");
     if (!t.payouts_enabled) fail(403, "payouts_needed", "Set up payouts first so we can pay you.");
-    const lapsed = expiredPapers(t);
-    if (lapsed) fail(403, "papers_expired", `Your ${lapsed} has expired. Send us the new one and we'll put you back on.`);
-    const overnight = !!opts.overnight;
-    const until = new Date(R.onlineUntil(Date.now(), t.timezone, overnight));
-    await db.q(`update tradies set online = true, overnight = $2, online_until = $3,
-        online_since = coalesce(online_since, now()), went_offline_at = null, snooze_until = null,
-        offer_misses = 0, last_seen_at = now() where id = $1`, [t.id, overnight, until]);
-    await J.dispatchOpenJobsTo({ ...t, online: true });
-  } else {
-    await offline(t.id, "self");
+    // A lapsed certificate pauses the trades it covers, not the account. Going online is still allowed while
+    // anything is left to work on; only when every trade is paused is there nothing to go online for, and
+    // then the message names the document rather than leaving them to guess.
+    const paused = t.paused_trades || [];
+    if ((t.trades || []).length && (t.trades || []).every((x) => paused.includes(x))) {
+      fail(403, "credentials_expired", (t.paused_reason || "A certificate we hold for you is out of date") + ". Update it in your profile and you're straight back on.");
+    }
   }
-  return feed(user);
-}
-
-// Licence or insurance out of date: they can still see the app, they just can't be sent work.
-function expiredPapers(t) {
-  const past = (d) => d && new Date(d).getTime() < Date.now();
-  if (past(t.licence_expiry)) return "licence";
-  if (past(t.insurance_expiry)) return "insurance";
-  return null;
-}
-
-/*
-  Take a tradie off shift. One place, so every route to it -- their own switch, signing out, being
-  suspended, papers lapsing, ignoring offers -- leaves the same state behind and can't be undone by
-  anything that merely looks like activity.
-*/
-async function offline(tradieId, why) {
-  await db.q(`update tradies set online = false, overnight = false, online_until = null, online_since = null,
-    went_offline_at = now(), last_seen_at = now() where id = $1`, [tradieId]);
-  return why;
-}
-
-// Quiet for a while without going off shift: the pressure valve that stops someone switching off for good.
-async function snooze(user, mins) {
-  const t = await mine(user);
-  const C = R.C();
-  const n = Math.min(Math.max(Number(mins) || C.rules.snoozeMin, 5), 240);
-  await db.q("update tradies set snooze_until = now() + make_interval(mins => $2), last_seen_at = now() where id = $1", [t.id, n]);
+  await db.q("update tradies set online = $2, online_since = case when $2 then now() else null end, last_seen_at = now() where id = $1", [t.id, !!on]);
+  if (on) await J.dispatchOpenJobsTo({ ...t, online: true });
   return feed(user);
 }
 
@@ -278,11 +261,7 @@ async function feed(user) {
   const view = async (j) => Object.assign(await J.tradieJobView(j, t.id), { expires_at: J.ms(j.expires_at),
     prices: F.priceList(await F.cardFor(t.id, j.trade)), closes_in_min: Number.isFinite(R.minutesToClose()) ? R.minutesToClose() : null });
   return {
-    online: t.online && (!t.online_until || new Date(t.online_until) > new Date()),
-    online_until: J.ms(t.online_until), overnight: !!t.overnight,
-    snoozed_until: t.snooze_until && new Date(t.snooze_until) > new Date() ? J.ms(t.snooze_until) : null,
-    ring_for_urgent: !!t.ring_for_urgent,
-    status: t.status,
+    online: t.online, status: t.status,
     job: active ? await J.tradieJobView(active, t.id) : null,
     offers: await Promise.all(offersOpen.filter((j) => j.status === "offers").map(view)),
     sent: sent.map((o) => ({ job_id: o.job_id, issue: o.issue, suburb: J.suburb(o.address, o.postcode), eta_min: o.eta_min,
@@ -374,6 +353,11 @@ async function sendOffer(user, jobId, b) {
   const t = await activeTradie(user);
   const pre = await db.one("select * from jobs where id = $1", [jobId]);
   if (!pre) fail(404, "not_found", "That job has gone.");
+  // Dispatch already leaves out paused trades; checked again here so a job sent before a certificate lapsed
+  // can't be offered on afterwards. The whole point of pausing a trade is that no job of it goes out.
+  if ((t.paused_trades || []).includes(pre.trade)) {
+    fail(403, "trade_paused", (t.paused_reason || "A certificate we hold for you is out of date") + ", so we can't send you this one. Update it in your profile.");
+  }
   const card = await F.cardFor(t.id, pre.trade);
   let eta, tier;
   if (pre.window_end) {
@@ -449,11 +433,50 @@ const COPY = {
   completed: () => ({ title: "Is the job done?", body: "Confirm to release payment, or tell us if something's wrong." }),
 };
 
+/*
+  The arrival code: four digits the customer has in their app, typed in by the tradie at the door.
+
+  It proves attendance, which until now nothing did -- "I was there" against "nobody came" was one person's
+  word against another's, in both directions. What it does NOT do is gate the money coming in: the call-out is
+  still captured when the tradie taps "I've arrived", because the customer authorised that at booking and a
+  tradie shouldn't be out of pocket for a customer who won't come to the door.
+
+  What it gates is the RELEASE of their call-out payout (api/_lib/money.js createPayouts):
+    code correct   proof on file, payout releases on the usual autoReleaseHours clock.
+    no code        arrival unproven, so no automatic release: the customer confirming the job releases it, or
+                   ops do. Tapping arrived still works -- we keep the GPS fix and tell ops why.
+  The can't-get-in evidence (a fix at the door, a photo, a logged contact attempt) is proof in its own right,
+  so nobody-home jobs are unaffected.
+*/
+function codeOk(job, given) {
+  const want = String(job.arrival_code || "").replace(/\D/g, "");
+  const got = String(given === undefined || given === null ? "" : given).replace(/\D/g, "");
+  return !!want && want.length === got.length && require("crypto").timingSafeEqual(Buffer.from(want), Buffer.from(got));
+}
+
+async function checkArrivalCode(job, b) {
+  const A = R.C().arrival || {};
+  const given = b && (b.code !== undefined && b.code !== null && String(b.code).trim() !== "") ? b.code : null;
+  if (!job.arrival_code) return { proof: null, note: "no code was issued for this job" };   // booked before codes existed
+  if (given === null) {
+    if (!b || !b.no_code) fail(400, "need_code", "Ask the customer for the 4-digit code in their app, or tap “Can't get the code”.");
+    return { proof: null, note: String(b.no_code_why || "tradie said the customer couldn't give the code").slice(0, 120) };
+  }
+  if (codeOk(job, given)) return { proof: "code", note: null };
+  const tries = await db.one("update jobs set arrival_tries = arrival_tries + 1 where id = $1 returning arrival_tries", [job.id]);
+  const left = Math.max(0, Number(A.tries || 3) - Number(tries.arrival_tries));
+  await event(db, job.id, "arrival_code_wrong", "tradie", { tries: tries.arrival_tries }, { tradie_id: job.tradie_id });
+  fail(400, left ? "wrong_code" : "code_tries_used",
+    left ? `That's not the code. ${left} ${left === 1 ? "try" : "tries"} left — it's the 4 digits on their screen.`
+      : "That's not the code either. Tap “Can't get the code” and we'll record where you are instead.");
+}
+
 async function setStatus(user, jobId, status, b) {
   const C = R.C();
   const t = await mine(user);
   const job = await myJob(t, jobId);
   if (!(NEXT[job.status] || []).includes(status)) fail(409, "bad_step", "That step doesn't apply right now.");
+  const arrival = status === "arrived" ? await checkArrivalCode(job, b) : null;
   const updated = await db.tx(async (x) => {
     let extra = "";
     const args = [jobId, status, job.status];
@@ -461,6 +484,7 @@ async function setStatus(user, jobId, status, b) {
     if (status === "close_by") extra = ", close_by_at = now()";
     if (status === "arrived") {
       extra = `, arrived_at = now(), late = now() > arrive_by + make_interval(mins => ${Number(C.rules.lateGraceMin)})`;
+      if (arrival && arrival.proof) extra += `, arrival_verified_at = now(), arrival_proof = '${arrival.proof}'`;
       // The one position worth keeping: where they were when they tapped the button that takes the customer's
       // money. If the customer later says nobody came, this is the answer. Recorded only if their phone offers
       // it, because a tradie who has refused location can still work.
@@ -485,7 +509,12 @@ async function setStatus(user, jobId, status, b) {
     // They're there: stop holding a position we no longer need. (Reads are guarded by status as well, so a
     // row that somehow survives is never shown — but not keeping it is the point.)
     if (status === "arrived") await stopTracking(jobId, x);
-    await event(x, jobId, status, "tradie", status === "arrived" ? { late: j.late } : null, { tradie_id: t.id });
+    await event(x, jobId, status, "tradie", status === "arrived" ? { late: j.late, arrival_proof: arrival && arrival.proof } : null, { tradie_id: t.id });
+    // An arrival nobody could confirm is worth an ops line of its own: it is the only kind that won't pay out
+    // on its own, and ops would otherwise find out from a tradie asking where their money is.
+    if (status === "arrived" && arrival && !arrival.proof) {
+      await event(x, jobId, "arrival_unverified", "tradie", { why: arrival.note, tries: j.arrival_tries }, { tradie_id: t.id, alert: true });
+    }
     return j;
   });
   if (!updated) fail(409, "bad_step", "That step doesn't apply right now.");
@@ -542,7 +571,11 @@ async function noAccess(user, jobId, b = {}) {
   // return visit is the only thing that makes that bearable, and it comes out of our share, not the tradie's.
   const credit = Number((C.reattempt || {}).credit || 0);
   await db.tx(async (x) => {
-    const j = await x.one(`update jobs set status = 'completed', completed_at = now(), reattempt_credit = $2
+    // The evidence collected here (a fix at the door, the photo, a logged attempt to reach them) is proof of
+    // attendance in its own right, so a nobody-home job pays out on the usual clock without an arrival code —
+    // which the customer was never there to give.
+    const j = await x.one(`update jobs set status = 'completed', completed_at = now(), reattempt_credit = $2,
+        arrival_verified_at = coalesce(arrival_verified_at, now()), arrival_proof = coalesce(arrival_proof, 'no_access_evidence')
       where id = $1 and status = 'arrived' returning *`, [jobId, credit || null]);
     if (j) { await M.createPayouts(x, j); await event(x, jobId, "no_access_complete", "tradie", { contact_attempts: tries, credit }, { tradie_id: t.id, alert: true }); }
   });
@@ -557,7 +590,7 @@ async function noAccess(user, jobId, b = {}) {
 /*
   What the tradie and customer agreed for the repair itself.
 
-  WizzRepairs does not touch this money (31 Oct decision: repair work is paid directly). We record it anyway,
+  InaSec does not touch this money (31 Oct decision: repair work is paid directly). We record it anyway,
   because without a record a disagreement is one person's word against another's, and we are the ones who put
   them in a room together. Saved while the tradie is on site or just after, and shown to the customer.
 */
@@ -574,7 +607,7 @@ async function recordRepair(user, jobId, b = {}) {
     [jobId, agreed === null ? null : R.round2(agreed), note]);
   await event(db, jobId, "repair_recorded", "tradie", { agreed: j.repair_agreed === null ? null : Number(j.repair_agreed), note }, { tradie_id: t.id });
   await push.notify(job.customer_id, { title: agreed === null ? `${t.first_name} added a note about the repair` : `${t.first_name} recorded $${R.round2(agreed)} for the repair`,
-    body: "WizzRepairs doesn't charge this \u2014 you pay your tradie directly. Check it in the app if it doesn't look right.",
+    body: "InaSec doesn't charge this \u2014 you pay your tradie directly. Check it in the app if it doesn't look right.",
     url: "/app/", tag: "job-" + jobId });
   return { ok: true, repair: { agreed: j.repair_agreed === null ? null : Number(j.repair_agreed), note: j.repair_note } };
 }
@@ -654,15 +687,67 @@ async function earnings(user) {
       platform_fee: num(p.platform_fee), amount: num(p.amount), status: p.status, release_after: J.ms(p.release_after), released_at: J.ms(p.released_at),
       note: p.note, job_status: p.job_status, created_at: J.ms(p.created_at) })),
     payouts_enabled: t.payouts_enabled, saas_free_until: t.saas_free_until,
+    // The first payout from a brand new connected account sits with Stripe for longer than the usual
+    // transfer. Said here, before they wait for it and open a ticket. (config copy.firstPayouts)
+    first_payouts: num(sum.all_time) > 0 ? null : (R.C().copy || {}).firstPayouts || null,
   };
 }
 
 async function history(user) {
   const t = await mine(user);
   const rows = await db.q("select * from jobs where tradie_id = $1 order by booked_at desc nulls last limit 50", [t.id]);
-  return { jobs: await Promise.all(rows.map((j) => J.tradieJobView(j, t.id))) };
+  const invoice = require("./invoice");
+  return { jobs: await Promise.all(rows.map(async (j) => Object.assign(await J.tradieJobView(j, t.id),
+    { completed_at: J.ms(j.completed_at), statement: invoice.ready(j) }))) };
+}
+
+/*
+  The tradie tapped through to the booking page. Recorded so ops can tell "hasn't got round to it" from
+  "booked, hasn't happened yet", and so the chase (api/_lib/ops.js chaseCalls) doesn't nag someone who already
+  has a time in the diary.
+*/
+async function bookingOpened(user) {
+  const t = await mine(user);
+  await db.q("update tradies set onboarding_booked_at = coalesce(onboarding_booked_at, now()) where id = $1", [t.id]);
+  await event(db, null, "onboarding_call_booked", "tradie", { tradie_id: t.id }, { tradie_id: t.id });
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- credentials, held by the tradie themselves
+async function credentials(user) {
+  const t = await mine(user);
+  return { credentials: await CR.summary(t), paused_trades: t.paused_trades || [], paused_reason: t.paused_reason || null,
+    profile: B.forTradie(t, await CR.summary(t), (await me(user)).stats) };
+}
+async function saveCredential(user, b) {
+  const t = await mine(user);
+  const out = await CR.save(t, b);
+  return Object.assign(out, { me: await me(user) });
+}
+async function removeCredential(user, id) {
+  const t = await mine(user);
+  await CR.remove(t, id);
+  return me(user);
+}
+
+// Their own copy of a job, and a period statement for the BAS.
+async function statement(user, jobId) {
+  const t = await mine(user);
+  await myJob(t, jobId);                           // 404s unless the job is theirs
+  const out = await require("./invoice").forTradie(jobId);
+  if (!out || out.notYet) fail(409, "not_yet", "There's a statement once you've been on site.");
+  return out;
+}
+async function periodStatement(user, from, to) {
+  const t = await mine(user);
+  const day = (v, fallback) => (CR.parseDate(v) || fallback);
+  const now = new Date();
+  const start = day(from, new Date(now.getFullYear(), now.getMonth() - 3, 1).toISOString().slice(0, 10));
+  const end = day(to, now.toISOString().slice(0, 10));
+  if (start > end) fail(400, "bad_range", "Check those dates.");
+  return require("./invoice").forPeriod(t.id, start, end);
 }
 
 module.exports = { recordRepair, apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
   setStatus, track, stopTracking, noAccess, noAccessPhotoUrl, handBack, rateCustomer, messages, sendMessage, call, earnings, history, saveDraft,
-  snooze, offline, expiredPapers };
+  credentials, saveCredential, removeCredential, statement, periodStatement, verifyAndActivate, codeOk, bookingOpened };

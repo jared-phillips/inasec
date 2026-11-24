@@ -22,7 +22,7 @@ p { margin: 0; }
   min-height: 54px; padding: 0 24px; border-radius: 999px; border: 0; cursor: pointer;
   font: 600 1.02rem/1 var(--font); text-decoration: none;
 }
-.btn-primary { background: var(--action); color: #fff; }
+.btn-primary { background: var(--action); color: var(--on-action); }
 .btn-primary:hover { background: var(--action-hover); }
 .btn-secondary { background: var(--ground); color: var(--ink); }
 .btn-secondary:hover { background: var(--ground-2); }
@@ -37,7 +37,7 @@ p { margin: 0; }
 .nav { display: flex; align-items: center; gap: 28px; font-size: 0.98rem; }
 .nav a { text-decoration: none; color: var(--ink-2); }
 .nav a:hover { color: var(--ink); }
-.nav .btn { min-height: 44px; padding: 0 18px; color: #fff; }
+.nav .btn { min-height: 44px; padding: 0 18px; color: var(--on-action); }
 @media (max-width: 720px) { .nav a:not(.btn) { display: none; } }
 .nav .btn { white-space: nowrap; }
 @media (max-width: 420px) { .logo img { height: 24px; } .nav .btn { padding: 0 14px; } }
@@ -216,3 +216,18 @@ input[type=range] { width: 100%; accent-color: var(--action); }
 .area-map .area-fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); padding: 24px; text-align: center; }
 .area-label { font: 600 12px/1.2 var(--font, system-ui), sans-serif; color: #10204a; background: rgba(255,255,255,.92); padding: 3px 7px; border-radius: 6px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.15); pointer-events: none; }
 .wr-addr { position: relative; }
+
+/* Homepage refresh (10 Nov): dark booking hero and a clear booking panel. */
+.book { position:relative; overflow:hidden; color:#fff; background:var(--navy); padding-block:clamp(42px,7vw,82px) clamp(54px,8vw,96px); }
+.book .wrap { position:relative; z-index:1; }
+.book h1 { max-width:13ch; font-weight:900; font-stretch:112%; }
+.book .answer, .book .sub { max-width:34em; color:#d3ddf0; }
+.book .list svg { color:var(--signal-on-dark); }
+.form { background:#fff; color:var(--ink); border:1px solid rgba(255,255,255,.55); box-shadow:0 24px 70px rgba(0,0,0,.25); }
+.trade span { transition:border-color .16s,background-color .16s,transform .16s; }
+.trade span:hover { border-color:var(--signal); transform:translateY(-1px); }
+.trade input:checked + span { background:var(--signal-soft); }
+.book .danger { padding-top:12px; border-top:1px solid var(--line); }
+.book + .band { border-top:0; }
+@media(max-width:880px){.book h1{max-width:14ch}}
+@media(max-width:560px){.book{padding-top:34px}.form{border-radius:18px}}

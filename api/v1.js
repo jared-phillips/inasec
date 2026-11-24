@@ -1,9 +1,11 @@
 /*
-  WizzRepairs API (one Vercel function, so we stay inside the Hobby plan's function limit).
+  InaSec API (one Vercel function, so we stay inside the Hobby plan's function limit).
   vercel.json rewrites /api/v1/<anything> here. Every route returns JSON.
 
   Customer:  POST /jobs, GET /jobs/current, GET /jobs/:id, POST /jobs/:id/book, POST /jobs/:id/booked,
-             POST /jobs/:id/cancel, POST /jobs/:id/confirm, POST /jobs/:id/problem
+             POST /jobs/:id/cancel, POST /jobs/:id/confirm, POST /jobs/:id/problem, GET /jobs/:id/invoice.pdf
+  Paperwork: GET /jobs/:id/invoice.pdf (customer), GET /tradie/jobs/:id/statement.pdf, GET /tradie/statement.pdf?from=&to=
+  Vetting:   GET|POST /tradie/credentials, POST /tradie/credentials/:id/remove (licences and certificates, held by the tradie)
   Tradie:    POST /tradie/jobs/:id/repair (what was agreed for the repair; a record, never a charge), GET /tradie/me, POST /tradie/apply, PUT /tradie/draft (part-finished application), PATCH /tradie/me, POST /tradie/online, GET /tradie/feed,
              POST /tradie/offers/:jobId, POST /tradie/offers/:jobId/pass, POST /tradie/offers/:jobId/withdraw,
              POST /tradie/jobs/:id/status, /track (live position while driving), /no-access, /hand-back, /rate-customer,
@@ -86,21 +88,14 @@ const routes = [
   ["POST", `jobs/${JOB}/confirm`, async (req, b, m) => customer.confirm(await currentUser(req), m[1], b)],
   ["POST", `jobs/${JOB}/problem`, async (req, b, m) => customer.problem(await currentUser(req), m[1], b)],
   ["POST", `jobs/${JOB}/repair-dispute`, async (req, b, m) => customer.disputeRepair(await currentUser(req), m[1], b)],
+  ["GET", `jobs/${JOB}/invoice.pdf`, async (req, b, m) => asPdf(await customer.invoice(await currentUser(req), m[1]))],
 
   // tradie
   ["GET", "tradie/me", async (req) => tradie.me(await currentUser(req))],
   ["POST", "tradie/apply", async (req, b) => tradie.apply(await currentUser(req), b)],
   ["PUT", "tradie/draft", async (req, b) => tradie.saveDraft(await currentUser(req), b)],
   ["PATCH", "tradie/me", async (req, b) => tradie.update(await currentUser(req), b)],
-  // Absolute, never a flip: a double tap or a retried request can't leave a tradie in the wrong state.
-  ["POST", "tradie/online", async (req, b) => tradie.setOnline(await currentUser(req), !!b.online, { overnight: !!b.overnight })],
-  ["POST", "tradie/snooze", async (req, b) => tradie.snooze(await currentUser(req), b.minutes)],
-  /*
-    Signing out takes them off shift. Sessions are tokens we don't hold, so there is nothing to revoke
-    here -- but leaving someone online after they signed out is the one state that would have them
-    getting job texts for a shift they think they ended.
-  */
-  ["POST", "tradie/signout", async (req) => { const u = await currentUser(req); const t = await tradie.me(u); if (t.tradie) await tradie.offline(t.tradie.id, "signout"); return { ok: true }; }],
+  ["POST", "tradie/online", async (req, b) => tradie.setOnline(await currentUser(req), !!b.online)],
   ["GET", "tradie/feed", async (req) => tradie.feed(await currentUser(req))],
   ["POST", `tradie/offers/${JOB}`, async (req, b, m) => tradie.sendOffer(await currentUser(req), m[1], b)],
   ["POST", `tradie/offers/${JOB}/pass`, async (req, b, m) => tradie.pass(await currentUser(req), m[1])],
@@ -117,6 +112,14 @@ const routes = [
   ["POST", `tradie/jobs/${JOB}/rate-customer`, async (req, b, m) => tradie.rateCustomer(await currentUser(req), m[1], b)],
   ["GET", "tradie/earnings", async (req) => tradie.earnings(await currentUser(req))],
   ["GET", "tradie/history", async (req) => tradie.history(await currentUser(req))],
+  // Licences, certificates and checks: held, renewed and replaced by the tradie themselves.
+  ["POST", "tradie/onboarding-call", async (req) => tradie.bookingOpened(await currentUser(req))],
+  ["GET", "tradie/credentials", async (req) => tradie.credentials(await currentUser(req))],
+  ["POST", "tradie/credentials", async (req, b) => tradie.saveCredential(await currentUser(req), b)],
+  ["POST", `tradie/credentials/${ID}/remove`, async (req, b, m) => tradie.removeCredential(await currentUser(req), m[1])],
+  // Their own paperwork: one job, or a period for the BAS.
+  ["GET", `tradie/jobs/${JOB}/statement.pdf`, async (req, b, m) => asPdf(await tradie.statement(await currentUser(req), m[1]))],
+  ["GET", "tradie/statement.pdf", async (req) => asPdf(await tradie.periodStatement(await currentUser(req), qs(req).get("from"), qs(req).get("to")))],
   ["POST", "tradie/payouts/setup", async (req) => tradie.stripeOnboard(await currentUser(req), origin())],
   ["GET", "tradie/payouts/status", async (req) => tradie.stripeStatus(await currentUser(req))],
   ["POST", "tradie/payouts/dashboard", async (req) => tradie.stripeDashboard(await currentUser(req))],
@@ -126,19 +129,26 @@ const routes = [
   ["POST", "voice/bridge", async (req) => relay.bridge(req)],
   ["GET", "voice/bridge", async (req) => relay.bridge(req)],
   ["POST", "voice/inbound", async (req, b) => relay.voiceInbound(req, b)],
-  // Ringing a tradie about an emergency: the keypad carries the bands, so a call is a real accept.
-  ["POST", "voice/offer", async (req, b) => relay.voiceOffer(req, b)],
-  ["GET", "voice/offer", async (req, b) => relay.voiceOffer(req, b)],
-  ["POST", "voice/offer-key", async (req, b) => relay.voiceOfferKey(req, b)],
-  ["GET", "voice/offer-key", async (req, b) => relay.voiceOfferKey(req, b)],
 
   // ops sheet
-  ["GET", "ops/export", async (req) => { opsOnly(req); const t = await ops.tick(); return Object.assign(await ops.exportSince(qs(req).get("since")), { tick: t }); }],
+  ["GET", "ops/export", async (req) => {
+    opsOnly(req); const t = await ops.tick();
+    // The sheet calls this every minute, which makes it the heartbeat for WhatsApp alerts too. Never allowed to break the sync.
+    await require("./_lib/whatsapp").notifyAlerts().catch((e) => console.error("whatsapp alerts", e.message));
+    return Object.assign(await ops.exportSince(qs(req).get("since")), { tick: t });
+  }],
   ["POST", "ops/tick", async (req) => { opsOnly(req); return ops.tick(); }],
   ["POST", "ops/action", async (req, b) => { opsOnly(req); return ops.action(b, b.by); }],
 ];
 
 function qs(req) { return new URL(req.url, "http://x").searchParams; }
+
+// A PDF instead of JSON. The router hands anything with __pdf straight to the response, and the apps fetch it
+// with the sign-in token and save the blob, so an invoice is never reachable from a guessed URL.
+function asPdf(out) {
+  if (!out || !out.buffer) fail(404, "not_found", "There's nothing to download for that one yet.");
+  return { __pdf: out.buffer, filename: out.filename || "inasec.pdf" };
+}
 
 function routeOf(req) {
   const u = new URL(req.url, "http://x");
@@ -157,6 +167,13 @@ module.exports = async (req, res) => {
       const body = method === "GET" ? {} : await readJson(req);
       const out = await fn(req, body, m);
       if (out && out.__xml) { res.statusCode = 200; res.setHeader("Content-Type", "text/xml; charset=utf-8"); res.setHeader("Cache-Control", "no-store"); return res.end(out.__xml); }
+      if (out && out.__pdf) {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", `attachment; filename="${String(out.filename).replace(/[^\w.\-]/g, "")}"`);
+        res.setHeader("Cache-Control", "no-store");
+        return res.end(out.__pdf);
+      }
       return send(res, 200, out);
     }
     return send(res, 404, { error: "not_found", message: "No such endpoint." });

@@ -18,7 +18,7 @@ const push = require("./push");
 const sms = require("./sms");
 const { event } = require("./events");
 
-let fetcher = (url) => fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (WizzRepairs severe weather check; ops@wizzrepairs.com)" } }).then((r) => {
+let fetcher = (url) => fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (InaSec severe weather check; ops@inasec.com.au)" } }).then((r) => {
   if (!r.ok) throw new Error("feed " + r.status);
   return r.text();
 });
@@ -70,7 +70,7 @@ async function notify(w) {
     const site = "https://" + R.C().domain + "/app/pro.html";
     for (const t of offline.filter((x) => x.weather_sms !== false && x.phone)) {
       try {
-        await sms.raw(t.phone, `WizzRepairs: the Bureau has issued a ${plain(w.title)}. Expect emergency call-outs. Go online: ${site} Reply STOP to stop weather texts.`);
+        await sms.raw(t.phone, `InaSec: the Bureau has issued a ${plain(w.title)}. Expect emergency call-outs. Go online: ${site} Reply STOP to stop weather texts.`);
       } catch (e) { console.error("weather sms", t.id, e.message); }
     }
   }

@@ -13,7 +13,7 @@ const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness")
 process.env.WR_IGNORE_HOURS = "1";
 process.env.WR_FORCE_LIVE = "1";
 process.env.OPS_SHARED_SECRET = "u".repeat(40);
-process.env.APP_URL = "https://wizzrepairs.com";
+process.env.APP_URL = "https://inasec.com.au";
 process.env.AUTH_SECRET = "test-secret-" + "u".repeat(32);
 process.env.GEOCODER = "none";
 
@@ -183,7 +183,7 @@ test("nobody came because a tradie was blocked on payouts: the alert says which"
 });
 
 /*
-  Repair work is agreed and paid directly between the two of them (31 Oct decision), so WizzRepairs holds no
+  Repair work is agreed and paid directly between the two of them (31 Oct decision), so InaSec holds no
   money and can't settle a disagreement with a refund. What it can do is keep a record and hold the call-out
   payout, which is what this tests.
 */

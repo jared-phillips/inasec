@@ -1,4 +1,4 @@
-/* WizzRepairs data adapter.
+/* InaSec data adapter.
    The UI only talks to TT_api. Today it runs a local simulation ("demo" mode).
    MVP backend is the Ops Google Sheet + Apps Script (no live tracking): replace bodies marked LIVE with
    POSTs to appsScriptUrl and GET ?job_id=&token= reads. The UI does not change. See ops/README.md. */
@@ -21,7 +21,7 @@
   function post(key, payload) {
     var url = (C.endpoints || {})[key];
     payload = Object.assign({ event: key, sent_at: new Date().toISOString() }, payload);
-    if (!url) { console.info("[WizzRepairs demo] " + key, payload); return Promise.resolve(); }
+    if (!url) { console.info("[InaSec demo] " + key, payload); return Promise.resolve(); }
     return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   }
   function set(id, status, extra) {
@@ -37,7 +37,7 @@
     emit(id);
   }
   function rank(offers) {
-    // Stack rank: arrival time first, then Google rating, then WizzRepairs rating
+    // Stack rank: arrival time first, then Google rating, then InaSec rating
     return offers.slice().sort(function (a, b) { return a.eta_min - b.eta_min || b.google - a.google || b.rating - a.rating; });
   }
   // Each example tradie has their own fee card, like the real thing (Ops sheet > Fee cards).

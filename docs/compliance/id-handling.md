@@ -38,7 +38,7 @@ Photo ID, licence copies and insurance certificates never go into the Ops sheet,
     - OPS_SHARED_SECRET: 40 or more random characters (generate it in a password manager)
     - ADMIN_TOKEN=jared:(32+ random characters). Add a name:token pair per reviewer, comma-separated.
     - ID_MAX_DAYS=30
-    - ALLOWED_ORIGIN=https://wizzrepairs.com
+    - ALLOWED_ORIGIN=https://inasec.com.au
     - CRON_SECRET is set by Vercel automatically when crons are enabled.
 3. **Apps Script.** In the Ops sheet, open Extensions > Apps Script > Project settings > Script properties. Add `OPS_SHARED_SECRET` with the same value as Vercel. On the Config tab, set `admin_url` to the app's `/admin/` address.
 4. **Test.**

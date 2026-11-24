@@ -1,6 +1,6 @@
 /*
   Web push to the customer and tradie apps (works on Android, desktop, and iPhone when the app is added to the home screen).
-  Env: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:ops@wizzrepairs.com).
+  Env: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:ops@inasec.com.au).
   Generate keys once with: npx web-push generate-vapid-keys
   Missing keys = push is skipped (the apps still poll while open).
 */
@@ -12,7 +12,7 @@ function lib() {
   if (ready !== null) return ready;
   if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) return (ready = false);
   const wp = require("web-push");
-  wp.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:ops@wizzrepairs.com", process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+  wp.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:ops@inasec.com.au", process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
   return (ready = wp);
 }
 function setSender(s) { sender = s; }

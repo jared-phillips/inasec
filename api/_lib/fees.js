@@ -1,12 +1,12 @@
 /*
-  Fee cards: what each tradie charges for a call-out, and what share WizzRepairs keeps.
+  Fee cards: what each tradie charges for a call-out, and what share InaSec keeps.
 
   A card has one call-out price per arrival band (config.js callOutTiers):
     fast   there within 30 minutes
     hour   there in 30 minutes to an hour
     hrs3   there in one to three hours
     later  later today (or in a window the customer scheduled)
-  and platform_pct, the share of the call-out WizzRepairs keeps (e.g. 0.30). The tradie gets the rest.
+  and platform_pct, the share of the call-out InaSec keeps (e.g. 0.30). The tradie gets the rest.
 
   Cards are set by ops in the Ops sheet ("Fee cards" tab) and can be scoped:
     tradie + trade   this tradie, this repair type        (most specific, wins)

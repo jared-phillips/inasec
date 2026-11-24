@@ -1,7 +1,7 @@
 {
-  "name": "wizzrepairs",
+  "name": "inasec",
   "private": true,
-  "description": "WizzRepairs: emergency tradies, fast. Static apps + Vercel functions + Neon Postgres.",
+  "description": "InaSec: emergency tradies, fast. Static apps + Vercel functions + Neon Postgres.",
   "engines": {
     "node": "22.x"
   },

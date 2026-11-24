@@ -1,4 +1,4 @@
-/* WizzRepairs customer web-app (prototype). Screens are sections toggled by data-screen. */
+/* InaSec customer web-app (prototype). Screens are sections toggled by data-screen. */
 (function () {
   var C = window.TT_CONFIG, S = window.TT_STATUS, api = window.TT_api;
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -199,7 +199,7 @@
     var payload = { postcode: postcode(), trade: state.trade, mobile: $("#mobile").value };
     var url = C.endpoints.waitlist;
     if (LIVE) api.waitlist(payload).catch(function () {});
-    else if (url) window.TT_send(url, Object.assign({ event: "waitlist" }, payload)).catch(function () {}); else console.info("[WizzRepairs demo] waitlist", payload);
+    else if (url) window.TT_send(url, Object.assign({ event: "waitlist" }, payload)).catch(function () {}); else console.info("[InaSec demo] waitlist", payload);
     this.textContent = "You're on the waitlist"; this.disabled = true;
   });
   $("#alerts").addEventListener("change", function () {
@@ -267,7 +267,7 @@
       '<div class="offer-price"><b>' + money(window.TT_total(o.call_out)) + '</b><span>total</span><span>incl. ' + money(C.fees.booking) + ' booking fee</span></div></div>' +
       (tags.length ? '<div class="tagline">' + tags.join("") + "</div>" : "") +
       '<div class="who-row"><div class="avatar">' + esc(o.initials) + '</div><div><div class="pro-name">' + esc(o.full) + '</div><div class="pro-meta">Licence ' + esc(o.licence) + ", " + esc(o.vehicle) + "</div></div></div>" +
-      '<div class="ratings"><div><b>' + (o.rating ? STAR + esc(o.rating) : "New") + '</b><span>WizzRepairs, ' + esc(o.jobs) + ' jobs</span></div><div><b>' + (o.google ? STAR + esc(o.google) : "–") + '</b><span>Google' + (o.google ? ", " + esc(o.googleCount) + " reviews" : "") + "</span></div></div>" +
+      '<div class="ratings"><div><b>' + (o.rating ? STAR + esc(o.rating) : "New") + '</b><span>InaSec, ' + esc(o.jobs) + ' jobs</span></div><div><b>' + (o.google ? STAR + esc(o.google) : "–") + '</b><span>Google' + (o.google ? ", " + esc(o.googleCount) + " reviews" : "") + "</span></div></div>" +
       '<button class="btn btn-primary" data-choose="' + esc(o.offer_id) + '">Choose ' + esc(o.name) + "</button></article>";
   }
   function windowText(w) { return w ? new Date(w.start).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }) + ", " + time(w.start) + " to " + time(w.end) : ""; }
@@ -373,7 +373,7 @@
       var cls = i < idx ? "done" : i === idx ? "now" : "";
       return '<li class="' + cls + '"><i></i><span>' + s.label + "</span><time>" + (times[s.key] && i <= idx ? time(times[s.key]) : "") + "</time></li>";
     }).join("");
-    $("#t-pro").innerHTML = '<div class="avatar">' + esc(t.initials) + '</div><div><div class="pro-name">' + esc(t.full) + '</div><div class="pro-meta">' + STAR + esc(t.rating) + " WizzRepairs, " + esc(t.google) + " Google</div><div class=\"pro-meta\">Licence " + esc(t.licence) + '</div></div><div style="text-align:right"><div class="plate">' + esc(t.plate) + '</div><div class="pro-meta" style="margin-top:6px;justify-content:flex-end">' + esc(t.vehicle) + "</div></div>";
+    $("#t-pro").innerHTML = '<div class="avatar">' + esc(t.initials) + '</div><div><div class="pro-name">' + esc(t.full) + '</div><div class="pro-meta">' + STAR + esc(t.rating) + " InaSec, " + esc(t.google) + " Google</div><div class=\"pro-meta\">Licence " + esc(t.licence) + '</div></div><div style="text-align:right"><div class="plate">' + esc(t.plate) + '</div><div class="pro-meta" style="margin-top:6px;justify-content:flex-end">' + esc(t.vehicle) + "</div></div>";
     $("#wait-tip").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>' + WAIT[job.trade] + "</span>";
     $("#wait-tip").hidden = st === "arrived";
     drawTracking(job);
@@ -449,13 +449,13 @@
     $("#receipt").innerHTML =
       '<div class="line"><span>Call-out<small>' + esc(t.tier) + "</small></span><span class=\"amt\">" + money(job.call_out) + "</span></div>" +
       '<div class="line"><span>Booking fee</span><span class="amt">' + money(job.booking_fee) + "</span></div>" +
-      '<div class="line total"><span>Charged by WizzRepairs</span><span class="amt">' + money(window.TT_total(job.call_out)) + "</span></div>";
+      '<div class="line total"><span>Charged by InaSec</span><span class="amt">' + money(window.TT_total(job.call_out)) + "</span></div>";
     drawRepair(job);
     $("#problem-box").hidden = true; $("#not-done").hidden = false;
     go("confirm", { replace: true });
   }
   /*
-    The repair itself. WizzRepairs doesn't charge it and never holds it, so all we can honestly do is show what
+    The repair itself. InaSec doesn't charge it and never holds it, so all we can honestly do is show what
     the tradie wrote down and give the customer a way to say it's wrong. That record is the only thing either
     side has to point at later, which is why it's worth showing even though no money moves through us.
   */
@@ -468,7 +468,7 @@
       $("#c-repair-t").textContent = (r.agreed != null ? (t.name || "Your tradie") + " recorded " + money(r.agreed) + " agreed for the repair work. " : "")
         + (r.note ? "\u201c" + r.note + "\u201d " : "")
         + (r.disputed_at ? "You've told us this isn't what was agreed. We're looking into it and the payout is on hold."
-          : "WizzRepairs doesn't charge this \u2014 you pay " + (t.name || "your tradie") + " directly.");
+          : "InaSec doesn't charge this \u2014 you pay " + (t.name || "your tradie") + " directly.");
     }
     // Nobody could get in, so the next visit is discounted. Said here and again on the final screen.
     var ra = job.reattempt;
@@ -479,7 +479,7 @@
   $("#repair-wrong").addEventListener("click", function () { $("#repair-box").hidden = false; this.hidden = true; $("#repair-why").focus(); });
   $("#send-repair-dispute").addEventListener("click", function () {
     Promise.resolve(api.disputeRepair(state.jobId, $("#repair-why").value)).catch(function (e) { toast("Not sent", e.message); });
-    toast("Sent to WizzRepairs", "We'll be in touch, and we've put the payout on hold.");
+    toast("Sent to InaSec", "We'll be in touch, and we've put the payout on hold.");
     $("#repair-box").hidden = true;
   });
 
@@ -492,7 +492,7 @@
   $("#not-done").addEventListener("click", function () { $("#problem-box").hidden = false; this.hidden = true; $("#problem").focus(); });
   $("#send-problem").addEventListener("click", function () {
     Promise.resolve(api.reportProblem(state.jobId, $("#problem").value)).catch(function (e) { toast("Not sent", e.message); });
-    toast("Sent to WizzRepairs", "We'll contact you and hold the payment until it's sorted.");
+    toast("Sent to InaSec", "We'll contact you and hold the payment until it's sorted.");
     $("#problem-box").hidden = true;
   });
 
@@ -568,7 +568,7 @@
     if (a.getAttribute("data-act") === "msg") openChat(); else placeCall();
   });
 
-  // ---------- messages and calls with the tradie (through WizzRepairs: numbers stay private) ----------
+  // ---------- messages and calls with the tradie (through InaSec: numbers stay private) ----------
   var chat = { stop: null, seen: 0, list: [], jobId: null, info: {} };
   function watchChat(job) {
     if (chat.jobId === job.id && chat.stop) return;

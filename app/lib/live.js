@@ -1,5 +1,5 @@
 /*
-  WizzRepairs live client, shared by the customer app and the tradie app.
+  InaSec live client, shared by the customer app and the tradie app.
    - Phone sign-in (our own SMS code; see api/_lib/auth.js)
    - API calls with the sign-in token: TT_live.http("POST", "jobs", body)
    - Web push subscription (service worker app/sw.js)
@@ -88,7 +88,7 @@
     if (el.hidden) return;
     el.innerHTML = offline
       ? "<b>You're offline.</b> We'll pick up where you left off as soon as you're back."
-      : "<b>We can't reach WizzRepairs.</b> If this is an emergency, call us on " + esc(C.supportPhone || "")
+      : "<b>We can't reach InaSec.</b> If this is an emergency, call us on " + esc(C.supportPhone || "")
         + ' &middot; <a href="help.html">What to do</a>';
   }
   function noteRequest(ok) {

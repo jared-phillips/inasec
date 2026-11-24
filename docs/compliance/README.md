@@ -37,7 +37,7 @@ Every control has an owner, a frequency and evidence that it ran. Automated cont
 | D11 | Access and correction requests missed | privacy@ inbox checked daily. Respond within 30 days. | Manual | Daily | Requests tab (the privacy request form writes here) |
 | **Workspace** | | | | | |
 | W1 | A team Google account is taken over | 2-Step Verification enforced for everyone; passkey or security key on the super admin; Alert center emails on suspicious sign-ins | Automated + design | Always on | Admin console settings, checked in the D6 review |
-| W2 | Customer data forwarded or shared outside the team | Automatic forwarding off; Drive link sharing defaults to Restricted; files live in the WizzRepairs shared drive | Design | Always on | Admin console settings, checked in the D6 review |
+| W2 | Customer data forwarded or shared outside the team | Automatic forwarding off; Drive link sharing defaults to Restricted; files live in the InaSec shared drive | Design | Always on | Admin console settings, checked in the D6 review |
 | **Release gate** | | | | | |
 | R1 | Launching with undecided legal text | `RELEASE=1` test fails while any `class="decide"` or draft banner remains. It runs on the `release` branch. | Automated | Each release | Green release run |
 
@@ -54,7 +54,7 @@ Every control has an owner, a frequency and evidence that it ran. Automated cont
 
 ## Where things are
 
-- **Ops sheet** (Drive: WizzRepairs/02 Operations/WizzRepairs Ops): Evidence log, Requests and Incidents tabs, and the privacy_flag column.
+- **Ops sheet** (Drive: InaSec/02 Operations/InaSec Ops): Evidence log, Requests and Incidents tabs, and the privacy_flag column.
 - **Apps Script** (in the Ops sheet, Extensions > Apps Script; source in the repo at `ops/apps-script/Code.gs`): the Privacy Monitor, reminders and the monthly and quarterly compliance emails.
 - **Tradie ID and document handling**: the ID check procedure, storage setup and what to do when a control fails.
 - **Retention schedule**: what's kept, where, and for how long.

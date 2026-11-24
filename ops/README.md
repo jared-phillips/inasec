@@ -13,13 +13,13 @@ The operations back end moved from Airtable + Make to Google Workspace on 15 Oct
 
 | Was | Now |
 |---|---|
-| Airtable base `Tradetap` (appk7kjF6OfE7b6vs) | Google Sheet **WizzRepairs Ops** (Drive: WizzRepairs/02 Operations) |
+| Airtable base `Tradetap` (appk7kjF6OfE7b6vs) | Google Sheet **InaSec Ops** (Drive: InaSec/02 Operations) |
 | 14 Make scenarios + Privacy Monitor | `apps-script/Code.gs`, pasted into the sheet (Extensions > Apps Script) |
 | Make webhook URLs in `config.js` | One Apps Script web app URL: `appsScriptUrl` in `config.js` |
 | Calendly | Google Calendar appointment schedule: `bookingPageUrl` in `config.js`, `booking_page_url` on the Config tab |
 | Airtable token in Vercel | `OPS_SCRIPT_URL` + `OPS_SHARED_SECRET` in Vercel; same secret in Apps Script script properties |
 
-Step-by-step setup: the **WizzRepairs setup runbook** Google Doc (Drive: WizzRepairs/01 Setup and admin).
+Step-by-step setup: the **InaSec setup runbook** Google Doc (Drive: InaSec/01 Setup and admin).
 
 ## Endpoint contract
 

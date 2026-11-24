@@ -11,7 +11,7 @@
     ABR_GUID            Free GUID from https://abr.business.gov.au/Tools/WebServices
     NSW_API_KEY         From api.nsw.gov.au, "Trades API" product (app key)
     NSW_API_SECRET      App secret for the same app
-    ALLOWED_ORIGIN      e.g. https://wizzrepairs.com (CORS for the Webflow site)
+    ALLOWED_ORIGIN      e.g. https://inasec.com.au (CORS for the Webflow site)
 
   NSW endpoints (from the Trades API swagger spec, product 25):
     GET https://api.onegov.nsw.gov.au/oauth/client_credential/accesstoken?grant_type=client_credentials

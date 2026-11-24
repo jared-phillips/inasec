@@ -21,7 +21,7 @@ const num = db.num;
 
   A customer who paid for a tradie to turn up and couldn't let them in has paid for nothing. The credit is how
   we ask for a second chance. Two rules keep it safe:
-    - it comes out of WizzRepairs' share (the booking fee plus our cut of the call-out), never the tradie's;
+    - it comes out of InaSec' share (the booking fee plus our cut of the call-out), never the tradie's;
     - so it is capped at that share. If our share on this job is small, the credit is simply smaller.
   Spent once: the granting job records which job spent it, and that is set in the same transaction as the booking.
 */
@@ -66,7 +66,7 @@ async function createBookingIntent(user, job, offer) {
     amount: R.cents(amount), currency: "aud", customer,
     capture_method: "manual", setup_future_usage: "off_session",
     automatic_payment_methods: { enabled: true },
-    description: `WizzRepairs ${job.id} call-out (${job.trade})`,
+    description: `InaSec ${job.id} call-out (${job.trade})`,
     statement_descriptor_suffix: "CALL-OUT",
     metadata: { job_id: job.id, offer_id: offer.id, kind: "call_out" },
     transfer_group: job.id,
@@ -173,7 +173,7 @@ async function chargeQuote(user, job, quote) {
     pi = await stripe().paymentIntents.create({
       amount: R.cents(quote.total), currency: "aud", customer, payment_method: basePi.payment_method,
       off_session: true, confirm: true,
-      description: `WizzRepairs ${job.id} repair work`,
+      description: `InaSec ${job.id} repair work`,
       metadata: { job_id: job.id, quote_id: quote.id, kind: "quote" }, transfer_group: job.id,
     }, { idempotencyKey: "quote-" + quote.id });
   } catch (e) {
@@ -210,7 +210,7 @@ async function createPayouts(t, job) {
   const hold = job.payout_hold ? "held" : "pending";
   if (call && job.call_out) {
     const s = R.split(job.call_out, job.platform_pct);
-    const forfeited = job.late === true;
+    const forfeited = C.rules.lateForfeit === true && job.late === true;
     await t.q(`insert into payouts (tradie_id, job_id, kind, payment_id, gross, platform_fee, amount, status, release_after, note)
       values ($1, $2, 'call_out', $3, $4, $5, $6, $7, now() + make_interval(hours => $8), $9) on conflict do nothing`,
       [job.tradie_id, job.id, call.id, s.gross, s.platform_fee, forfeited ? 0 : s.amount, forfeited ? "forfeited" : hold,
@@ -242,7 +242,7 @@ async function releasePayout(payoutId, { override = false } = {}) {
       const tr = await stripe().transfers.create({
         amount: R.cents(p.amount), currency: "aud", destination: p.stripe_account_id, transfer_group: p.job_id,
         source_transaction: p.stripe_charge || undefined,
-        description: `WizzRepairs ${p.job_id} ${p.kind.replace("_", " ")}`, metadata: { payout_id: p.id, job_id: p.job_id },
+        description: `InaSec ${p.job_id} ${p.kind.replace("_", " ")}`, metadata: { payout_id: p.id, job_id: p.job_id },
       }, { idempotencyKey: "payout-" + p.id });
       const done = await x.one("update payouts set status = 'released', released_at = now(), stripe_transfer_id = $2, note = null where id = $1 returning *", [p.id, tr.id]);
       await event(x, p.job_id, "payout_released", "system", { payout_id: p.id, amount: num(p.amount), kind: p.kind }, { tradie_id: p.tradie_id });

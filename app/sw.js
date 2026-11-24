@@ -1,5 +1,5 @@
 /*
-  WizzRepairs service worker: shows push notifications, opens the right screen when tapped, and keeps one page
+  InaSec service worker: shows push notifications, opens the right screen when tapped, and keeps one page
   available when everything else is down.
 
   help.html is the only thing cached. It carries the phone number and what to do while you wait, so it has to
@@ -7,7 +7,7 @@
   books emergency tradies is worse than no copy.
 */
 var HELP = "help-v1";
-var HELP_FILES = ["help.html", "../assets/css/tokens.css", "../assets/css/site.css", "../assets/brand/wizzrepairs-logo.svg"];
+var HELP_FILES = ["help.html", "../assets/css/tokens.css", "../assets/css/site.css", "../assets/brand/inasec-logo.svg"];
 
 self.addEventListener("install", function (e) {
   self.skipWaiting();
@@ -28,9 +28,9 @@ self.addEventListener("fetch", function (e) {
   e.respondWith(fetch(e.request).catch(function () { return caches.match(e.request, { ignoreSearch: true }); }));
 });
 self.addEventListener("push", function (e) {
-  var d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: "WizzRepairs", body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || "WizzRepairs", {
-    body: d.body || "", tag: d.tag, renotify: !!d.tag, icon: "../assets/brand/icon-192.png", badge: "../assets/brand/icon-192.png",
+  var d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: "InaSec", body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || "InaSec", {
+    body: d.body || "", tag: d.tag, renotify: !!d.tag, icon: "../assets/brand/inasec-icon-192.png", badge: "../assets/brand/inasec-icon-192.png",
     data: { url: d.url || "./" }, requireInteraction: /New job/.test(d.title || "")
   }));
 });

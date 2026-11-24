@@ -17,7 +17,7 @@ Ops Google Sheet  <── every minute ── /api/v1/ops/export   (rows + alert
                   ── your edits ────> /api/v1/ops/action   (approve/suspend tradies, hold/release payouts, refunds, notes)
 ```
 
-You run the business from the **WizzRepairs Ops** sheet. You shouldn't need to open Neon, Vercel or Stripe day to day.
+You run the business from the **InaSec Ops** sheet. You shouldn't need to open Neon, Vercel or Stripe day to day.
 
 ## Monthly cost at pilot scale
 
@@ -51,7 +51,7 @@ session token we sign ourselves. The only outside service is the company that se
 
 1. Sign up at **clicksend.com**. Account > **API Credentials**: copy the API username and API key.
 2. Top up with credit. It is prepaid, so it stops when the credit runs out — that is the spending cap.
-3. Optional: Numbers > **Sender IDs** to register `WizzRepair` (11 characters max) so texts come from the
+3. Optional: Numbers > **Sender IDs** to register `InaSec` (11 characters max) so texts come from the
    name rather than a number. Without it ClickSend sends from a shared number, which works fine.
 4. Generate the signing secret for session tokens and keep it somewhere safe:
 
@@ -74,11 +74,11 @@ returns the code in its response instead of texting it, and the sign-in sheet fi
 
 ## 4. Payments: Stripe Connect (30 minutes, plus Stripe's review)
 
-1. dashboard.stripe.com > create the WizzRepairs account (Australia). Until the Pty Ltd is registered, Stripe accepts a sole trader, but switch to the company before taking real money.
+1. dashboard.stripe.com > create the InaSec account (Australia). Until the Pty Ltd is registered, Stripe accepts a sole trader, but switch to the company before taking real money.
 2. **Connect** > Get started > **Platform or marketplace** > account type **Express**. Platform profile: you collect payments and pay out sellers ("separate charges and transfers").
-3. Connect > Settings > Branding: logo, colour `#174BFF`, name WizzRepairs.
+3. Connect > Settings > Branding: logo, colour `#174BFF`, name InaSec.
 4. Developers > API keys: copy the **publishable** and **secret** keys (test mode first).
-5. Developers > Webhooks > add **two** endpoints, both to `https://wizzrepairs.com/api/stripe-webhook`:
+5. Developers > Webhooks > add **two** endpoints, both to `https://inasec.com.au/api/stripe-webhook`:
    - Events on **your account**: `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `charge.dispute.created`.
    - Events on **connected accounts**: `account.updated`.
    Copy both signing secrets and put them in `STRIPE_WEBHOOK_SECRET` separated by a comma.
@@ -108,23 +108,23 @@ Vercel > Project > Settings > Environment Variables (Production and Preview):
 | `STRIPE_PUBLISHABLE_KEY` | `pk_test_...` then `pk_live_...` |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...,whsec_...` (both endpoints) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | from step 5 |
-| `VAPID_SUBJECT` | `mailto:ops@wizzrepairs.com` |
-| `APP_URL` | `https://wizzrepairs.com` |
+| `VAPID_SUBJECT` | `mailto:ops@inasec.com.au` |
+| `APP_URL` | `https://inasec.com.au` |
 | `OPS_SHARED_SECRET` | 40+ random characters. The **same** value goes in Apps Script (step 7) |
 | `BLOB_READ_WRITE_TOKEN`, `BLOB_STORE_ID` | added automatically when the **wizzrepairs-docs** Blob store is connected to the project (Storage > Create > Blob > **Private**, region **Sydney**, then Connect to Project with the read-write token box ticked). Tradie documents live there. Each upload link is signed for one path, one content type and a 10 MB cap, so the browser can't write anywhere else or exceed the limit. |
-| `ABR_GUID`, `NSW_API_KEY`, `NSW_API_SECRET` | ABN and licence checks. Without them, every application is marked "needs review" |
+| `ABR_GUID`, `NSW_API_KEY`, `NSW_API_SECRET` | ABN and licence checks. **These now decide whether a tradie can go live without you** (5 Nov): the profile activates itself the moment both come back clear. Without them every application falls to manual review, exactly as before, and nothing is guessed |
 | `ADMIN_TOKEN`, `CRON_SECRET` | ID check screen and the daily ID purge (unchanged) |
 
 Then deploy (`git push` triggers it).
 
 ## 7. Ops sheet sync (10 minutes)
 
-1. Open **WizzRepairs Ops** > Extensions > Apps Script. Replace everything in `Code.gs` with `ops/apps-script/Code.gs` from the repo. Save.
+1. Open **InaSec Ops** > Extensions > Apps Script. Replace everything in `Code.gs` with `ops/apps-script/Code.gs` from the repo. Save.
 2. Project settings > Script properties: make sure `OPS_SHARED_SECRET` matches Vercel exactly.
-3. Back in the sheet: WizzRepairs menu > **1. Set up or repair the sheet**. This adds the new columns (postcodes, payouts_enabled, quote_total, ops_action...) and the **Quotes**, **Payments** and **Payouts** tabs. Nothing you've typed is lost.
-4. Config tab: set `app_api_url` to `https://wizzrepairs.com/api/v1`.
-5. WizzRepairs menu > **3. Install automations** (adds the 1-minute sync and the edit trigger). Approve the permissions prompt.
-6. WizzRepairs menu > **Sync from the app now**. The Log tab shows any error.
+3. Back in the sheet: InaSec menu > **1. Set up or repair the sheet**. This adds the new columns (postcodes, payouts_enabled, quote_total, ops_action...) and the **Quotes**, **Payments** and **Payouts** tabs. Nothing you've typed is lost.
+4. Config tab: set `app_api_url` to `https://inasec.com.au/api/v1`.
+5. InaSec menu > **3. Install automations** (adds the 1-minute sync and the edit trigger). Approve the permissions prompt.
+6. InaSec menu > **Sync from the app now**. The Log tab shows any error.
 
 How you work from the sheet:
 
@@ -165,7 +165,7 @@ Ops gets an email (to ops@) for: new applications, documents uploaded, a job wit
 
 1. **Payout auto-release: 48 hours** after "Job complete" if the customer doesn't confirm or report a problem (was 20 business days in the old drafts). Shorter keeps tradies happy; the customer can still complain after that and you can refund from the sheet.
 2. **Share of quoted repair work: 30%**, same as call-outs (`fees.quoteShare`). Repairs are now quoted and paid in the app, which keeps money on-platform. The terms drafts were updated to match and flagged for the lawyer.
-3. **Late arrival:** the customer still pays the call-out and the tradie's share is forfeited (WizzRepairs keeps it). Consider refunding the customer instead.
+3. **Late arrival:** the customer still pays the call-out and the tradie's share is forfeited (InaSec keeps it). Consider refunding the customer instead.
 4. **Phone numbers:** once booked, the customer sees the tradie's mobile and the tradie sees the customer's, so they can call. There's no number masking yet.
 5. **Prices live in `config.js`** (one place for the apps, the server and the tests). The Config tab in the sheet is now for the sheet's own formulas and emails.
 
@@ -185,7 +185,7 @@ Ops gets an email (to ops@) for: new applications, documents uploaded, a job wit
 ## 31 October 2026 additions (fix list)
 
 ### Fee cards
-Each tradie's call-out prices (one per arrival band: under 30 min / 30 min to 1 hr / 1 to 3 hrs / later today) and WizzRepairs' share live in the
+Each tradie's call-out prices (one per arrival band: under 30 min / 30 min to 1 hr / 1 to 3 hrs / later today) and InaSec' share live in the
 `fee_cards` table, managed from the Ops sheet's **Fee cards** tab (paste the new `ops/apps-script/Code.gs`, then run
 **1. Set up or repair the sheet** to create the tab). Blank `tradie_id` = everyone, blank `trade` = every repair type,
 most specific card wins, no card = the defaults in `config.js`. The price and share are copied onto each offer, so a
@@ -199,8 +199,8 @@ card change only affects new offers. The customer never sees the share.
 | `VOICE_USER`, `VOICE_KEY`, `VOICE_NUMBER` | Twilio account SID, auth token and the voice-capable number. Until set, the Call buttons say "message instead". The same Twilio number can be `SMS_RELAY_NUMBER` too. |
 
 Point the provider at:
-- inbound SMS: `https://wizzrepairs.com/api/v1/sms/inbound?key=<RELAY_WEBHOOK_KEY>` (POST)
-- inbound voice (Twilio "A call comes in"): `https://wizzrepairs.com/api/v1/voice/inbound?key=<RELAY_WEBHOOK_KEY>` (POST)
+- inbound SMS: `https://inasec.com.au/api/v1/sms/inbound?key=<RELAY_WEBHOOK_KEY>` (POST)
+- inbound voice (Twilio "A call comes in"): `https://inasec.com.au/api/v1/voice/inbound?key=<RELAY_WEBHOOK_KEY>` (POST)
 
 ### Can't get in
 First tap needs a GPS fix within 200 m of the address and a door photo (stored privately at `jobs/<job>/no-access.*`,
@@ -215,3 +215,61 @@ and texted to those who are offline, once. Tradies reply STOP to stop the texts.
 ### Address autofill
 Photon (photon.komoot.io, OpenStreetMap, no key) in `assets/js/address.js`. Fair-use public service; if volume grows,
 swap `PROVIDER` for Google Places or a paid Photon/Geoapify plan.
+
+
+## 5 November 2026 additions
+
+### Verified and declared, with auto-activation (`api/_lib/credentials.js`)
+Each licence, certificate and check is its own row in `tradie_credentials`, with `how` saying what kind of promise it
+is: **verified** (we checked it against a register, or Stripe checked their identity) or **declared** (their word, with
+the document on file). The two never share a word in front of a customer.
+
+A profile goes live the moment the verified set passes - status `active`, `activated_by = 'auto'`, free-SaaS clock
+started, a push to say so. Nobody approves anything. Set `vetting.autoActivate` to false in `config.js` to put the old
+queue back, or `vetting.callRequired` to true to make the onboarding call a gate in front of activation again.
+
+**The onboarding call still happens, after they go live rather than before** (Jared, 6 Nov). It is where the rep sets
+the tradie's fee card, so a tradie who never has it stays on the default prices. The activation alert says so, the Pro
+app keeps asking until it's done, and `vetting.callChaseDays` (3) later ops get one email naming anyone still live
+without a call. Record it by putting a date in **Tradies > onboarding_call_at** in the sheet; the reply tells you
+whether that tradie has a fee card yet.
+
+**A licence is required for every trade**, not only the ones NSW licenses (Jared, 6 Nov): we hold one for everyone and
+check it against the register, so an expired licence stops all of a tradie's work rather than some of it. Missing `ABR_GUID`/`NSW_API_KEY`, or a licence from a state we hold no key for (QBCC, VBA), still falls to
+manual review: ops mark it checked from the sheet's new **Credentials** tab, which re-runs activation on the spot.
+ARCtick has no API anywhere, so it is a register credential checked by hand, and it only gates split-system work.
+
+### Expiry pauses job types, not accounts
+Each credential covers certain trades (`config.js credentials[].covers`). When one lapses, those trades leave dispatch
+(`tradies.paused_trades`, read by `eligibleTradies`) and everything else keeps running: a sparky whose ARCtick ran out
+still takes switchboard work. The account stays `active`, the tradie renews it in their own app at 9pm without finding
+anyone at our end, and `vetting.warnDays` (30, 14, 7) pushes and texts beforehand, saying what stops rather than that a
+document is expiring. Public liability covers every trade, so an expired certificate does take them offline - and the
+refusal names the document.
+
+### Badges (`api/_lib/badges.js`)
+Every badge in `config.js badges[]` is earned from a credential or from their record, and every one is on the customer's
+offer card. The Pro app's profile shows what each missing one is worth, which turns accreditation from our admin job
+into work the tradie can see themselves losing.
+
+### Arrival code
+Four digits minted at booking, on the customer's screen from the moment the tradie sets off, typed in by the tradie at
+the door. It gates the **release** of the call-out payout, never its capture: a proven arrival runs on the usual
+`rules.autoReleaseHours` clock, an unproven one has no clock at all and waits for the customer to confirm or for ops
+(`Jobs > ops_action = confirm_arrival`). The can't-get-in evidence counts as proof in its own right. `Jobs >
+arrival_proof` in the sheet says which it was; `unconfirmed` is the row worth looking at.
+
+### Invoices (`api/_lib/invoice.js`, `api/_lib/pdf.js`)
+A customer tax invoice and a tradie job statement per job, plus a period statement for the BAS, generated on demand with
+a dependency-free PDF writer (no build step, no new package). **Fill in `config.js company` before `customerLive`**: with
+no ABN a document can't call itself a tax invoice, and it comes out headed "Receipt" saying so. GST is broken out only
+where we know the supplier is registered - the tradie's from the ABR lookup (`tradies.gst_registered`), ours from
+`company.gstRegistered`. Repair work is named on both documents and charged on neither, because we don't collect it.
+
+### Deploy order for this change
+1. `DATABASE_URL=... node db/migrate.js` (new `tradie_credentials` and `housekeeping` tables, new columns)
+2. Deploy
+3. Re-paste `ops/apps-script/Code.gs`, run **1. Set up or repair the sheet** (adds the **Credentials** tab, the
+   `paused_trades`/`activated_by`/`gst_registered` columns on Tradies and `arrival_proof` on Jobs)
+4. Existing tradies: run `credential_check`/`tradie_recheck` from the sheet, or let the daily tick pick them up. Their
+   licence and insurance rows are created from the columns already on `tradies` the first time they're assessed.

@@ -1,4 +1,4 @@
--- WizzRepairs production schema (Postgres 16+, hosted on Neon).
+-- InaSec production schema (Postgres 16+, hosted on Neon).
 -- Run once in the Neon SQL editor, or: node db/migrate.js (reads DATABASE_URL).
 -- Safe to re-run: every statement is "if not exists".
 --
@@ -65,7 +65,7 @@ create table if not exists tradies (
   stripe_account_id  text unique,
   payouts_enabled    boolean not null default false,
   approved_at        timestamptz,
-  saas_free_until    date,                          -- 12 months free from approval
+  saas_free_until    date,                          -- fees.tradieFreeMonths (6) free from approval
   google_rating      numeric(2,1),
   google_count       int,
   rating             numeric(3,2),
@@ -339,7 +339,7 @@ alter table jobs    add column if not exists arrived_lng double precision;
 alter table jobs    add column if not exists arrived_accuracy_m int;
 
 -- ---------------------------------------------------------------- fee cards (31 Oct 2026)
--- What each tradie charges for a call-out and what share WizzRepairs keeps. Managed from the Ops sheet's
+-- What each tradie charges for a call-out and what share InaSec keeps. Managed from the Ops sheet's
 -- "Fee cards" tab. Scope: tradie_id null = everyone, trade null = every repair type. See api/_lib/fees.js.
 create table if not exists fee_cards (
   id            text primary key,                 -- FC-XXXXX
@@ -348,7 +348,7 @@ create table if not exists fee_cards (
   fast          numeric(10,2) not null,           -- there within 30 min
   hour          numeric(10,2) not null,           -- 30 min to an hour
   later         numeric(10,2) not null,           -- later today, or a scheduled window
-  platform_pct  numeric(6,4) not null,            -- 0.3000 = WizzRepairs keeps 30% of the call-out
+  platform_pct  numeric(6,4) not null,            -- 0.3000 = InaSec keeps 30% of the call-out
   active        boolean not null default true,
   note          text,
   updated_by    text,
@@ -367,32 +367,6 @@ alter table fee_cards alter column hrs3 set not null;
 alter table jobs   add column if not exists platform_pct numeric(6,4);   -- copied from the chosen offer
 alter table jobs   add column if not exists window_start timestamptz;    -- "Pick a time": the arrival window the customer chose
 alter table jobs   add column if not exists window_end   timestamptz;
-
--- ---------------------------------------------------------------- dispatch: online windows, waves, escalation
--- `online` stays the explicit flag the tradie set; `online_until` is when it lapses by itself. Both have to
--- hold for a tradie to be reachable, so nothing but a deliberate action can put someone back on.
-alter table tradies add column if not exists online_until    timestamptz;
-alter table tradies add column if not exists overnight       boolean not null default false;
-alter table tradies add column if not exists went_offline_at timestamptz;   -- explicit off, and it stays off
-alter table tradies add column if not exists snooze_until    timestamptz;
-alter table tradies add column if not exists offer_misses    int not null default 0;
-alter table tradies add column if not exists ring_for_urgent boolean not null default false;
-alter table tradies add column if not exists timezone        text not null default 'Australia/Sydney';
-
--- Which wave reached this tradie, and which channels have already been spent on them. Recorded so a
--- re-run of the tick can never double-text or double-ring anyone.
-alter table dispatches add column if not exists wave         int not null default 1;
-alter table dispatches add column if not exists sms_at       timestamptz;
-alter table dispatches add column if not exists voice_at     timestamptz;
-alter table dispatches add column if not exists accepted_via text;          -- push | link | sms | voice
-create index if not exists dispatches_open_idx on dispatches (job_id) where response is null;
--- 'missed' = the window ran out with no answer on any channel, which is what feeds the miss counter.
-alter table dispatches drop constraint if exists dispatches_response_check;
-alter table dispatches add  constraint dispatches_response_check check (response in ('offered','passed','missed'));
-
--- How far the job has widened, and when that wave opened.
-alter table jobs add column if not exists wave    int not null default 0;
-alter table jobs add column if not exists wave_at timestamptz;
 
 -- ---------------------------------------------------------------- messages between customer and tradie
 -- Neither side ever sees the other's number. Messages sent in the app are also texted to the other person
@@ -432,7 +406,7 @@ alter table jobs add column if not exists no_access_texted_at  timestamptz;
 -- when we told the customer their tradie was late, and how the job actually ended.
 alter table jobs add column if not exists no_offers_cause text;     -- none_online | all_busy
 alter table jobs add column if not exists late_told_at    timestamptz;
--- Repair work is agreed and paid directly between customer and tradie (31 Oct decision), so WizzRepairs never
+-- Repair work is agreed and paid directly between customer and tradie (31 Oct decision), so InaSec never
 -- charges it. We still record what was agreed: without it there is nothing to point at when someone disputes.
 alter table jobs add column if not exists repair_agreed      numeric(10,2);
 alter table jobs add column if not exists repair_note        text;
@@ -480,3 +454,75 @@ begin
   end if;
 end $$;
 create index if not exists fee_cards_updated_idx on fee_cards (updated_at);
+
+-- ---------------------------------------------------------------- credentials (5 Nov 2026)
+/*
+  Every licence, certificate and check we hold for a tradie, one row per credential.
+
+  Replaces the single licence/insurance/workers-comp columns on `tradies`, which could only ever hold one of
+  each: a tradie with both an electrical and a plumbing licence, or a licence in two states, had nowhere to put
+  the second. Those columns are still written for the Ops sheet and older code, from the rows here.
+
+  `how` is the promise we can make about it: register | stripe = we checked it (verified), declared = the
+  tradie's word with the document on file. `covers` comes from assets/js/config.js: expiry pauses the trades
+  that credential covers and nothing else, so an expired certificate never shuts an account.
+*/
+create table if not exists tradie_credentials (
+  id                 uuid primary key default gen_random_uuid(),
+  tradie_id          text not null references tradies(id) on delete cascade,
+  kind               text not null,                 -- config.credentials[].kind
+  state              text,                          -- NSW | QLD | VIC, for licences
+  number             text,                          -- licence or policy number
+  issuer             text,                          -- insurer, or the licensing body
+  detail             text,                          -- cover amount, licence class, warranty months
+  expiry             date,
+  issued_on          date,                          -- police checks: when it was issued
+  status             text not null default 'declared'
+                     check (status in ('declared','verified','failed','expired','removed')),
+  verify_status      text,                          -- what the register said, in its own words
+  verified_at        timestamptz,
+  doc_on_file        boolean not null default false,
+  declared_at        timestamptz not null default now(),
+  warned_days        int[] not null default '{}',   -- expiry warnings already sent, so each goes once
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+  unique (tradie_id, kind, state, number)
+);
+create index if not exists tradie_credentials_tradie_idx on tradie_credentials (tradie_id);
+create index if not exists tradie_credentials_expiry_idx on tradie_credentials (expiry) where status in ('declared','verified');
+
+-- Trades this tradie can't be sent right now because a credential covering them has lapsed. Maintained by
+-- api/_lib/credentials.js; read by dispatch. The account itself stays 'active'.
+alter table tradies add column if not exists paused_trades text[] not null default '{}';
+alter table tradies add column if not exists paused_reason text;
+alter table tradies add column if not exists activated_by  text;      -- 'auto' when the verified set passed on its own
+alter table tradies add column if not exists gst_registered boolean;  -- from the ABR lookup, for their invoices
+alter table tradies add column if not exists warranty_months int;
+alter table tradies add column if not exists police_check_on date;
+
+-- Arrival code: proof the tradie was at the door. Gates the RELEASE of the call-out payout, never its capture.
+alter table jobs add column if not exists arrival_code        text;
+alter table jobs add column if not exists arrival_verified_at timestamptz;
+alter table jobs add column if not exists arrival_proof       text;   -- code | no_access_evidence | ops
+alter table jobs add column if not exists arrival_tries       int not null default 0;
+
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'tradie_credentials_touch') then
+    create trigger tradie_credentials_touch before update on tradie_credentials for each row execute function touch_updated_at();
+  end if;
+end $$;
+create index if not exists tradie_credentials_updated_idx on tradie_credentials (updated_at);
+
+-- When a once-a-day job last ran. Serverless functions have no memory between calls, so the clock lives here.
+create table if not exists housekeeping (
+  id   text primary key,
+  at   timestamptz not null default now(),
+  note text
+);
+
+-- The onboarding call (6 Nov 2026). Still part of joining -- it is where the rep sets the tradie's fee card --
+-- but not a gate in front of going live: tradies activate on their register checks and the call is chased after.
+alter table tradies add column if not exists onboarding_booked_at timestamptz;
+alter table tradies add column if not exists onboarding_call_at   timestamptz;
+alter table tradies add column if not exists call_chased_at       timestamptz;

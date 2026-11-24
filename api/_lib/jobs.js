@@ -75,7 +75,7 @@ async function customerView(jobId) {
     cancel: R.cancelTerms(cancelShape(job), Date.now()), cancel_fee: num(job.cancel_fee), cancel_reason: job.cancel_reason,
     no_offers_cause: job.no_offers_cause || null,
     late: !!job.late, late_told_at: ms(job.late_told_at),
-    // What the tradie recorded as agreed for the repair itself. A record, not a charge: WizzRepairs never
+    // What the tradie recorded as agreed for the repair itself. A record, not a charge: InaSec never
     // takes this money. Shown to the customer so there is something to agree or dispute.
     repair: job.repair_at ? { agreed: num(job.repair_agreed), note: job.repair_note || null, at: ms(job.repair_at),
       disputed_at: ms(job.repair_disputed_at), dispute: job.repair_dispute || null } : null,
@@ -431,10 +431,10 @@ async function nudgeLostTracking() {
     const n = j.track_nudges + 1;
     await db.q("update jobs set track_nudges = $2, tracking_lost_at = coalesce(tracking_lost_at, now()) where id = $1", [j.id, n]);
     await push.notifyTradies(j.tradie_id, { title: "We can't see where you are",
-      body: "Open WizzRepairs and keep it in front while you drive, so your customer can see you coming.",
+      body: "Open InaSec and keep it in front while you drive, so your customer can see you coming.",
       url: "/app/pro.html#job", tag: "track-" + j.id });
     if (n >= 2 && j.phone && sms.configured()) {
-      try { await sms.raw(j.phone, `WizzRepairs: we've lost your location on the ${String(j.issue).toLowerCase()} job. Open the app and keep it on screen so your customer can see you coming.`); } catch (_) {}
+      try { await sms.raw(j.phone, `InaSec: we've lost your location on the ${String(j.issue).toLowerCase()} job. Open the app and keep it on screen so your customer can see you coming.`); } catch (_) {}
     }
     // One line for ops, the first time only: a job where tracking never started is worth a look.
     if (n === 1) await event(db, j.id, "tracking_lost", "system", { minutes: gap, last_fix: j.last_fix ? new Date(j.last_fix).toISOString() : null }, { tradie_id: j.tradie_id, alert: !j.last_fix });
