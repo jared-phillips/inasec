@@ -1,0 +1,26 @@
+/* Cold-outbound demo (app/demo.html). Builds on app.css; only what the demo adds. */
+.ex-banner { display: grid; gap: 2px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: var(--navy); color: #fff; font-size: .82rem; line-height: 1.35; }
+.ex-banner b { font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: #9db6ff; }
+.ex-banner + .screen .bar { padding-top: 10px; }
+.tabbar.tabs4 { grid-template-columns: repeat(4, 1fr); }
+.apply-bar { display: grid; gap: 1px; padding: 12px 20px; background: var(--action); color: var(--on-action, #fff); text-align: center; text-decoration: none; border-top: 1px solid rgba(255,255,255,.2); }
+.apply-bar b { font-size: 1rem; }
+.apply-bar small { font-size: .8rem; opacity: .9; }
+.offer-row .top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.offer-row .t { font-variant-numeric: tabular-nums; font-weight: 700; }
+.offer-row small { color: var(--muted); }
+.gold, .rev-card .gold { color: #e5a000; letter-spacing: 1px; font-size: 1.05rem; line-height: 1; }
+.gold svg { width: 15px; height: 15px; fill: currentColor; vertical-align: -2px; }
+.bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; height: 150px; padding-top: 8px; }
+.bars div { display: grid; gap: 6px; align-content: end; justify-items: center; height: 100%; font-size: .72rem; color: var(--muted); }
+.bars i { display: block; width: 100%; max-width: 34px; border-radius: 6px 6px 2px 2px; background: var(--action); min-height: 3px; }
+.bars i.off { background: var(--line); }
+.bars b { font-size: .72rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.rev-sum { display: flex; align-items: center; gap: 14px; }
+.rev-sum > b { font-size: 2.6rem; letter-spacing: -0.03em; }
+.rev-list { display: grid; gap: 12px; }
+.rev-card { border: 1.5px solid var(--line); border-radius: var(--r); padding: 14px 16px; display: grid; gap: 8px; }
+.rev-card small { color: var(--muted); }
+.sent-ic { width: 64px; height: 64px; border-radius: 50%; background: var(--go-soft); color: var(--go); display: grid; place-items: center; }
+.sent-ic svg { width: 32px; height: 32px; }
+.gone { text-align: center; gap: 14px; justify-content: center; }

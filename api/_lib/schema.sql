@@ -415,3 +415,45 @@ begin
   end if;
 end $$;
 create index if not exists fee_cards_updated_idx on fee_cards (updated_at);
+
+-- ---------------------------------------------------------------- cold outbound: leads (29 Nov 2026)
+-- One row per tradie we might email. De-duplicated on ABN and on email, so the same tradie is never mailed twice
+-- and Dan only ever sees each one once. Nothing here is a tradie account: a lead becomes a tradie only by applying.
+create table if not exists leads (
+  id            uuid primary key default gen_random_uuid(),
+  business_name text not null,
+  contact_name  text,                                   -- first name, used in the email and the demo greeting
+  trade         text not null,                          -- a trade id from config.js trades
+  suburb        text,
+  postcode      text,
+  email         text,                                   -- a business address that is published, never a personal one
+  phone         text,
+  abn           text,
+  source        text not null default 'manual',         -- nsw_register | hipages | own_list | manual
+  status        text not null default 'new' check (status in ('new','emailed','opened','hot','applied','suppressed')),
+  emailed_at    timestamptz,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create unique index if not exists leads_abn_idx on leads (abn) where abn is not null;
+create unique index if not exists leads_email_idx on leads (lower(email)) where email is not null;
+create index if not exists leads_status_idx on leads (status, updated_at);
+
+-- What a lead did on their demo page. sid is a random id the page makes per visit, so two visits can be told apart.
+create table if not exists lead_events (
+  id         bigserial primary key,
+  lead_id    uuid not null references leads(id) on delete cascade,
+  sid        text not null,
+  kind       text not null check (kind in ('open','screen','beat','apply','offer')),
+  screen     text,
+  secs       int,
+  created_at timestamptz not null default now()
+);
+create index if not exists lead_events_lead_idx on lead_events (lead_id, created_at);
+
+-- Anyone who unsubscribed or asked not to be contacted. Checked before every send; an address here is never mailed again.
+create table if not exists lead_suppressions (
+  email      text primary key,                          -- lower case
+  reason     text not null default 'unsubscribed',
+  created_at timestamptz not null default now()
+);

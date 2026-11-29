@@ -12,6 +12,7 @@
   Contact:   GET|POST /jobs/:id/messages, POST /jobs/:id/call, and the same under /tradie/jobs/:id (numbers never shared)
   Webhooks:  POST /sms/inbound, /voice/bridge, /voice/inbound   (?key=RELAY_WEBHOOK_KEY; from ClickSend or Twilio)
   Anyone:    GET /public-config, POST /waitlist, POST /push/subscribe (signed in)
+  Cold outbound: GET /demo/:token (the personalised demo's details), POST /demo/:token/event (what the lead did on it)
   Ops sheet: GET /ops/export?since=, POST /ops/tick, POST /ops/action   (Authorization: Bearer OPS_SHARED_SECRET)
 */
 const { send, readJson, fail, HttpError, timingSafeEqual } = require("./_lib/http");
@@ -22,6 +23,7 @@ const tradie = require("./_lib/tradie");
 const ops = require("./_lib/ops");
 const db = require("./_lib/db");
 const relay = require("./_lib/relay");
+const leads = require("./_lib/leads");
 
 const JOB = "(WR-[A-Z0-9]{5})", ID = "([0-9a-f-]{36})";
 
@@ -60,6 +62,8 @@ const routes = [
   ["POST", "auth/start", async (req, b) => startSignIn(req, b)],
   ["POST", "auth/verify", async (req, b) => verifySignIn(req, b)],
   ["POST", "waitlist", async (req, b) => customer.waitlist(b)],
+  ["GET", "demo/([A-Za-z0-9._-]{20,1200})", async (req, b, m) => leads.open(m[1])],
+  ["POST", "demo/([A-Za-z0-9._-]{20,1200})/event", async (req, b, m) => leads.event(m[1], b)],
   ["POST", "push/subscribe", async (req, b) => {
     const u = await currentUser(req);
     const s = b.subscription || {};

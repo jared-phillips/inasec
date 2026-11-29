@@ -60,8 +60,17 @@ async function migrate() {
     const sql = fs.readFileSync(file, "utf8"), at = sql.indexOf(MARK_31OCT);
     if (at > -1) await pool.query(sql.slice(at));
   }
+  // 29 Nov 2026: cold outbound leads. Same idea: a database that predates it gets that block once.
+  const hasLeads = await pool.query("select to_regclass('public.leads') as t");
+  if (!(hasLeads.rows[0] && hasLeads.rows[0].t)) {
+    const fs = require("fs"), path = require("path");
+    const file = [path.join(__dirname, "schema.sql"), path.join(process.cwd(), "api/_lib/schema.sql")].find((f) => fs.existsSync(f));
+    const sql = fs.readFileSync(file, "utf8"), at = sql.indexOf(MARK_29NOV);
+    if (at > -1) await pool.query(sql.slice(at));
+  }
 }
 const MARK_31OCT = "-- ---------------------------------------------------------------- fee cards (31 Oct 2026)";
+const MARK_29NOV = "-- ---------------------------------------------------------------- cold outbound: leads (29 Nov 2026)";
 
 // First use on a fresh database: create the tables from api/_lib/schema.sql (every statement is "if not exists").
 let ready = null;
