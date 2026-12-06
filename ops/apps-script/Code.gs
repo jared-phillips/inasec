@@ -13,7 +13,7 @@
  *
  * Production (22 Oct 2026): the apps run on Vercel + Neon Postgres. Put the API URL in Config > app_api_url and
  * the shared secret in Script properties > OPS_SHARED_SECRET, then re-run "3. Install automations". From then on:
- *  - every minute, syncFromApp() copies every change (tradies, jobs, offers, fee cards, messages, payments, payouts) into the tabs
+ *  - every 15 minutes, syncFromApp() copies every change (tradies, jobs, offers, fee cards, messages, payments, payouts) into the tabs
  *    and emails ops about anything that needs a person (new applications, no offers, problems, failed payouts);
  *  - edits ops make here go back to the app: Tradies.status (approve/suspend), notes, Google rating,
  *    the Jobs.ops_action dropdown (hold_payout, release_payout, cancel_and_refund), and the Fee cards tab
@@ -184,7 +184,7 @@ const CONFIG_DEFAULTS = [
   ['storm_keywords', 'Severe Thunderstorm,Flood,Damaging Winds,Heavy Rain,Severe Weather', 'The app also pushes and texts these warnings to tradies itself (config.js weatherAlerts).'],
   ['site_url', 'https://inasec.com.au', ''],
   ['admin_url', 'https://inasec.com.au/admin/', 'ID check screen on Vercel. Used by the check_id_link column.'],
-  ['app_api_url', '', 'Production API, e.g. https://inasec.com.au/api/v1. When set: this sheet mirrors the app every minute, ops edits go back to the app, and the old web endpoints are off.'],
+  ['app_api_url', '', 'Production API, e.g. https://inasec.com.au/api/v1. When set: this sheet mirrors the app every 15 minutes, ops edits go back to the app, and the old web endpoints are off.'],
   ['intake_paused', false, 'TRUE = the web endpoint turns away new job requests (use in an outage)'],
   ['require_job_token', false, 'TRUE once the customer app sends job_token with status and confirm events'],
   ['complaint_form_url', '', 'Filled by Create the forms'],
@@ -435,7 +435,7 @@ function buildReadme_(sh) {
     ['Offers: one row per tradie offer on a job.', ''],
     ['Fee cards: what each tradie charges for a call-out (arrives in 30 min, within 1 hour, later today) and the share InaSec keeps (wizz_pct, e.g. 30). Edit a row and it saves to the app. Blank tradie_id = everyone; blank trade = every repair type. The most specific card wins. Tick switched_off to stop using a card. Changes apply to new offers only.', ''],
     ['Messages: every message between customers and tradies. Neither side sees the other\'s number.', ''],
-    ['Payments, Payouts: card payments and tradie payouts, copied from the app every minute. (Quotes is no longer used: repair work is agreed between the customer and the tradie.)', ''],
+    ['Payments, Payouts: card payments and tradie payouts, copied from the app every 15 minutes. (Quotes is no longer used: repair work is agreed between the customer and the tradie.)', ''],
     ['Working from this sheet: change Tradies > status to approve (active) or pause (suspended) a tradie. Use Jobs > ops_action to hold or release a payout, or cancel and refund a job. Notes save back to the app.', ''],
     ['Waitlist: people outside the launch zone.', ''],
     ['Requests: complaints, cancellation-fee disputes and privacy requests. The public forms write here.', ''],
@@ -454,7 +454,7 @@ function buildReadme_(sh) {
     ['', ''], ['Menu: InaSec (top of the sheet)', 'b'],
     ['Set up or repair the sheet: builds or fixes tabs, columns, dropdowns and formulas. Safe to run again; it never deletes data rows.', ''],
     ['Create the forms: makes the complaint, privacy request and incident forms in Drive > InaSec > 05 Forms. Run once.', ''],
-    ['Install automations: switches on the scheduled jobs (every 5 and 15 minutes, hourly, daily at 7am). Safe to run again.', ''],
+    ['Install automations: switches on the scheduled jobs (every 5 and 15 minutes, hourly, daily at 7am; the app sync runs every 15 minutes). Safe to run again.', ''],
     ['Run self-test: pushes a pretend tradie and job through the whole flow, checks the sums, then deletes the test rows.', '']
   ];
   lines.forEach((l, i) => {
@@ -1345,7 +1345,8 @@ function installTriggers() {
   ScriptApp.newTrigger('syncOnboardingBookings').timeBased().everyMinutes(15).create();
   ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
   ScriptApp.newTrigger('dailyJobs').timeBased().everyDays(1).atHour(7).inTimezone(TZ).create();
-  ScriptApp.newTrigger('syncFromApp').timeBased().everyMinutes(1).create();
+  // 15 min, not 1: a pull every minute keeps the Neon database awake 24/7 and burns the 100 compute-hour free allowance.
+  ScriptApp.newTrigger('syncFromApp').timeBased().everyMinutes(15).create();
   ScriptApp.newTrigger('onOpsEdit').forSpreadsheet(SpreadsheetApp.getActive()).onEdit().create();
   log_('info', 'installTriggers', 'Scheduled jobs installed');
   toast_('Automations on. Next: InaSec > 4. Run self-test.');

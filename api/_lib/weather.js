@@ -77,7 +77,7 @@ async function notify(w) {
   return tradies.length;
 }
 
-// Called every minute; does real work at most every everyMin minutes. Returns what it did, for the tick log.
+// Called on every ops/tick; does real work at most every everyMin minutes. Returns what it did, for the tick log.
 async function maybeCheck(now = Date.now()) {
   const c = cfg();
   if (!c.feedUrl) return null;

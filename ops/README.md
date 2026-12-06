@@ -2,7 +2,7 @@
 
 **22 Oct 2026: production mode.** The apps now run on Vercel + Neon Postgres (`api/v1.js`, `db/schema.sql`). Once Config > `app_api_url` is set, this sheet becomes a live mirror and the ops console:
 
-- `syncFromApp()` runs every minute: `GET {app_api_url}/ops/export?since=<cursor>` with `Authorization: Bearer OPS_SHARED_SECRET`. It upserts Tradies, Jobs, Offers, Quotes, Payments, Payouts and Waitlist by key (input columns only; formulas and sheet-only columns like `id_check` are kept) and emails ops the alerts.
+- `syncFromApp()` runs every 15 minutes (not every minute, so the Neon database can sleep between pulls): `GET {app_api_url}/ops/export?since=<cursor>` with `Authorization: Bearer OPS_SHARED_SECRET`. It upserts Tradies, Jobs, Offers, Quotes, Payments, Payouts and Waitlist by key (input columns only; formulas and sheet-only columns like `id_check` are kept) and emails ops the alerts.
 - `onOpsEdit()` (installable onEdit) sends your edits back with `POST {app_api_url}/ops/action`: Tradies `status`, `notes`, `google_rating`/`google_count`; Jobs `notes` and the `ops_action` dropdown (`hold_payout`, `release_payout`, `cancel_and_refund`).
 - The old web endpoints (jobRequest, offer, jobStatus, jobConfirm, tradieApply, tradieOnline, the GET job read) answer `use_app`. `serverAction` (ID check screen, ID purge) still works.
 - Setup: `docs/production-setup.md`, step 7. Tests: `tests/sheet-sync.test.js`.

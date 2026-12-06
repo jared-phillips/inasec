@@ -178,7 +178,7 @@ async function closeRequest(job, status, reason) {
   return updated;
 }
 
-// Time-based rules for one waiting job. Called when anyone looks at the job and every minute by the sheet sync.
+// Time-based rules for one waiting job. Called when anyone looks at the job and by ops/tick.
 async function sweepJob(job) {
   if (!job || job.status !== "offers") return job;
   const C = R.C();

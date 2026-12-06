@@ -13,7 +13,7 @@ Marketing pages                ─┘         │   │   │
                                           │   │   └─> Stripe (card holds, quote payments, payouts to tradies)
                                           │   └─────> Google Identity Platform (SMS sign-in)
                                           └─────────> Web push (job alerts)
-Ops Google Sheet  <── every minute ── /api/v1/ops/export   (rows + alerts emailed to ops@)
+Ops Google Sheet  <── every 15 min ── /api/v1/ops/export   (rows + alerts emailed to ops@)
                   ── your edits ────> /api/v1/ops/action   (approve/suspend tradies, hold/release payouts, refunds, notes)
 ```
 
@@ -138,7 +138,7 @@ How you work from the sheet:
 | Cancel a job and refund the customer in full | Jobs > `ops_action` > **cancel_and_refund** (asks you to confirm) |
 | Leave a note | `notes` on Tradies or Jobs |
 
-Everything else in those tabs is overwritten by the app every minute, so change it in the app rather than the sheet. If an edit can't reach the app, the cell goes back to what it was and gets a note saying why.
+Everything else in those tabs is overwritten by the app every 15 minutes, so change it in the app rather than the sheet. If an edit can't reach the app, the cell goes back to what it was and gets a note saying why.
 
 Ops gets an email (to ops@) for: new applications, documents uploaded, a job with **no tradie online** (call the customer), no offers, a hand-back, a tradie who can't get in, a customer problem, a failed payout and a bank dispute.
 
@@ -208,7 +208,7 @@ deleted after `contact.evidenceDays`, 90 by default). The customer is texted. Th
 after the wait **and** at least one call or message to the customer through the app.
 
 ### Severe weather alerts (`api/_lib/weather.js`)
-Reads the Bureau of Meteorology NSW warnings feed from `ops/tick` (every minute via the sheet, but at most every 15
+Reads the Bureau of Meteorology NSW warnings feed from `ops/tick` (at most every 15
 minutes). A warning naming storms, flooding, heavy rain or damaging winds for Sydney is pushed to every approved tradie
 and texted to those who are offline, once. Tradies reply STOP to stop the texts. Settings: `config.js weatherAlerts`.
 

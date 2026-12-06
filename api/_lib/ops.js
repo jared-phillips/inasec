@@ -1,6 +1,6 @@
 /*
   The Ops Google Sheet's side door. Called by Apps Script (ops/apps-script/Code.gs) with OPS_SHARED_SECRET:
-   - tick():   time-based housekeeping (closes stale requests, releases due payouts). Runs every minute.
+   - tick():   time-based housekeeping (closes stale requests, releases due payouts).
    - exportSince(): every row changed since the last sync, already shaped to the sheet's column names.
    - action(): changes ops make in the sheet (approve a tradie, hold a payout, refund a job, notes).
 */
