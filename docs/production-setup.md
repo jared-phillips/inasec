@@ -13,7 +13,8 @@ Marketing pages                ─┘         │   │   │
                                           │   │   └─> Stripe (card holds, quote payments, payouts to tradies)
                                           │   └─────> Google Identity Platform (SMS sign-in)
                                           └─────────> Web push (job alerts)
-Ops Google Sheet  <── every 15 min ── /api/v1/ops/export   (rows + alerts emailed to ops@)
+Ops Google Sheet  ── every 15 min ──> /api/v1/ops/tick    (closes stale requests, releases due payouts, storm check)
+                  <── then ───────── /api/v1/ops/export   (rows + alerts emailed to ops@)
                   ── your edits ────> /api/v1/ops/action   (approve/suspend tradies, hold/release payouts, refunds, notes)
 ```
 
@@ -208,7 +209,7 @@ deleted after `contact.evidenceDays`, 90 by default). The customer is texted. Th
 after the wait **and** at least one call or message to the customer through the app.
 
 ### Severe weather alerts (`api/_lib/weather.js`)
-Reads the Bureau of Meteorology NSW warnings feed from `ops/tick` (at most every 15
+Reads the Bureau of Meteorology NSW warnings feed from `ops/tick` (called by the sheet sync, at most every 15
 minutes). A warning naming storms, flooding, heavy rain or damaging winds for Sydney is pushed to every approved tradie
 and texted to those who are offline, once. Tradies reply STOP to stop the texts. Settings: `config.js weatherAlerts`.
 

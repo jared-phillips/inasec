@@ -13,7 +13,7 @@
  *
  * Production (22 Oct 2026): the apps run on Vercel + Neon Postgres. Put the API URL in Config > app_api_url and
  * the shared secret in Script properties > OPS_SHARED_SECRET, then re-run "3. Install automations". From then on:
- *  - every 15 minutes, syncFromApp() copies every change (tradies, jobs, offers, fee cards, messages, payments, payouts) into the tabs
+ *  - every 15 minutes, syncFromApp() runs the app's housekeeping (ops/tick), then copies every change (tradies, jobs, offers, fee cards, messages, payments, payouts) into the tabs
  *    and emails ops about anything that needs a person (new applications, no offers, problems, failed payouts);
  *  - edits ops make here go back to the app: Tradies.status (approve/suspend), notes, Google rating,
  *    the Jobs.ops_action dropdown (hold_payout, release_payout, cancel_and_refund), and the Fee cards tab
@@ -1187,6 +1187,7 @@ function syncFromApp() {
   const props = PropertiesService.getScriptProperties();
   try {
     HDR_CACHE = {}; CFG = null;
+    opsTick_(props);
     let since = props.getProperty('APP_SYNC_CURSOR') || '';
     for (let page = 0; page < 5; page++) {
       const out = appCall_('get', 'ops/export?since=' + encodeURIComponent(since));
@@ -1207,6 +1208,23 @@ function syncFromApp() {
   } finally {
     SpreadsheetApp.flush();
     lock.releaseLock();
+  }
+}
+
+// The app's time-based housekeeping: closes requests nobody offered on (and releases the card hold), pays tradies
+// whose jobs passed the confirmation window, marks idle tradies offline, checks storm warnings. Nothing else calls it,
+// so it runs at the start of every sync and its changes come back in the same export. A failed tick never stops the sync.
+function opsTick_(props) {
+  try {
+    const r = appCall_('post', 'ops/tick', {});
+    props.deleteProperty('APP_TICK_FAILS');
+    if (r && (r.closed || r.released || r.went_offline)) log_('info', 'opsTick', JSON.stringify(r));
+  } catch (e) {
+    const fails = Number(props.getProperty('APP_TICK_FAILS') || 0) + 1;
+    props.setProperty('APP_TICK_FAILS', String(fails));
+    log_('error', 'opsTick', e.message);
+    if (fails === 4) ops_("The app's housekeeping isn't running", ['ops/tick has failed 4 times in a row (about an hour): ' + e.message,
+      'Until it works, requests with no offers only close when someone opens them, and due tradie payouts are not sent.']);
   }
 }
 

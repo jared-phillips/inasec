@@ -71,8 +71,11 @@ test("sync writes app rows into the tabs and updates them in place", () => {
     Payouts: [{ payout_id: "p1", amount: 133, status: "pending" }],
   }, [{ at: "2026-10-22T00:00:00.000Z", kind: "tradie_applied", job_id: "", tradie_id: "WR-T-AAAAA", detail: { business: "Sam Plumbing" } }]);
   api.syncFromApp();
-  assert.ok(fetched[0].url.startsWith("https://wizzrepairs.test/api/v1/ops/export?since="), fetched[0].url);
-  assert.strictEqual(fetched[0].o.headers.Authorization, "Bearer " + "s".repeat(40));
+  assert.strictEqual(fetched[0].url, "https://wizzrepairs.test/api/v1/ops/tick", "housekeeping runs first");
+  assert.strictEqual(fetched[0].o.method, "post");
+  const exports = () => fetched.filter((f) => f.url.includes("/ops/export"));
+  assert.ok(exports()[0].url.startsWith("https://wizzrepairs.test/api/v1/ops/export?since="), exports()[0].url);
+  assert.strictEqual(exports()[0].o.headers.Authorization, "Bearer " + "s".repeat(40));
   const h = api.headers_("Tradies");
   assert.strictEqual(T.rows[1][h.tradie_id - 1], "WR-T-AAAAA");
   assert.strictEqual(T.rows[1][h.mobile - 1], "+61400000010");
@@ -92,7 +95,22 @@ test("sync writes app rows into the tabs and updates them in place", () => {
   assert.strictEqual(T.rows[1][h.payouts_enabled - 1], true);
   assert.strictEqual(T.rows[1][h.onboarding_rep - 1], "Priya", "sheet-only column kept");
   assert.strictEqual(T.rows[1][h.jobs_done - 1], "=FORMULA", "formula column untouched");
-  assert.ok(fetched[1].url.includes(encodeURIComponent("2026-10-22T01:00:00.000Z")), "uses the saved cursor");
+  assert.ok(exports()[1].url.includes(encodeURIComponent("2026-10-22T01:00:00.000Z")), "uses the saved cursor");
+});
+
+test("a failed ops/tick still syncs, and ops hear about it after an hour of failures", () => {
+  const { ctx, api, sheets, props, mails } = load();
+  ctx.__respond = (url) => url.endsWith("/ops/tick")
+    ? { getResponseCode: () => 500, getContentText: () => '{"error":"boom","message":"boom"}' }
+    : exportOnce({ Tradies: [{ tradie_id: "WR-T-CCCCC", status: "verifying" }] });
+  for (let i = 0; i < 4; i++) api.syncFromApp();
+  assert.strictEqual(sheets.Tradies.rows[1][api.headers_("Tradies").tradie_id - 1], "WR-T-CCCCC", "export still ran");
+  assert.strictEqual(props.APP_TICK_FAILS, "4");
+  assert.ok(!props.APP_SYNC_FAILS, "the sync itself is not counted as failing");
+  assert.ok(mails.some((m) => /housekeeping/.test(m)), "ops emailed");
+  ctx.__respond = (url) => url.endsWith("/ops/tick") ? { getResponseCode: () => 200, getContentText: () => '{"closed":0}' } : exportOnce({});
+  api.syncFromApp();
+  assert.ok(!props.APP_TICK_FAILS, "counter resets once it works");
 });
 
 test("ops edits in the sheet go back to the app", () => {
