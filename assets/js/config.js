@@ -5,7 +5,7 @@
 window.TT_CONFIG = {
   brand: "InaSec",
   domain: "inasec.com.au",
-  supportPhone: "1300 000 000",      // placeholder
+  supportPhone: "+61 451 123 606",   // answered during opening hours
   launchZone: "Eastern Suburbs",     // start in one zone, branch out later
   zonePostcodes: ["2021", "2022", "2024", "2025", "2026", "2027", "2028", "2029", "2031", "2032", "2033", "2034", "2035", "2036"],
   hours: { open: 7, close: 22, label: "7am to 10pm, every day" },
