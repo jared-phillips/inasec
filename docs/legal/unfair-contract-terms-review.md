@@ -38,7 +38,7 @@ Draft, 13 October 2026. Prepared to brief a lawyer, not legal advice.
 4. **Photo ID handling.** We propose deleting ID within 30 days of verification. Confirm this suits any record-keeping duty.
 5. **Spam Act.** The tradie outreach email sequence needs consent or an inferred-consent basis, plus an unsubscribe link.
 6. **Insurance.** Public liability, professional indemnity and cyber cover for Tradetap. Align the liability cap with them.
-7. **Entity details.** ACN, ABN, address and contact emails are placeholders throughout.
+7. **Entity details.** ACN (704 570 730) and ABN (39 704 570 730) are now filled in. Registered address is Sydney NSW 2000.
 
 ## Before publishing
 
