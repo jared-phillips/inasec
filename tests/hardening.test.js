@@ -211,8 +211,8 @@ test("S4: Stripe return links come from APP_URL only", async () => {
   expectOk(await api("POST", "tradie/apply", { first_name: "Ben", last_name: "Lee", email: "ben@example.com", business_name: "Ben Plumbing",
     abn: "51824753556", licence_number: "412447C", trades: ["plumber"], postcodes: [], vehicle: "Ute", terms: true, code_of_conduct: true, on_platform: true }, TRADIE2));
   const links = [];
-  const real = S.accountLinks.create;
-  S.accountLinks.create = async (o) => { links.push(o); return { url: "https://connect.stripe.test/onboard" }; };
+  const real = S.v2.core.accountLinks.create;
+  S.v2.core.accountLinks.create = async (o) => { links.push(o.use_case.account_onboarding); return { url: "https://connect.stripe.test/onboard" }; };
   const saved = process.env.APP_URL;
   try {
     process.env.APP_URL = "https://inasec.com.au";
@@ -228,7 +228,7 @@ test("S4: Stripe return links come from APP_URL only", async () => {
     assert.strictEqual(links.length, 1, "no Stripe link was created for the bad settings");
     process.env.APP_URL = "http://localhost:3000";
     expectOk(await api("POST", "tradie/payouts/setup", {}, TRADIE2), "localhost is fine for development");
-  } finally { process.env.APP_URL = saved; S.accountLinks.create = real; }
+  } finally { process.env.APP_URL = saved; S.v2.core.accountLinks.create = real; }
 });
 
 // ---------------------------------------------------------------- S5

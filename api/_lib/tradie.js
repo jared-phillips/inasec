@@ -168,18 +168,37 @@ async function stripeOnboard(user, origin) {
   const t = await mine(user);
   let acct = t.stripe_account_id;
   if (!acct) {
-    const a = await stripe().accounts.create({
-      type: "express", country: "AU", email: t.email,
-      capabilities: { transfers: { requested: true } },
-      business_profile: { name: t.business_name, mcc: "1711", product_description: "Emergency trade call-outs booked through InaSec" },
-      metadata: { tradie_id: t.id },
-    }, { idempotencyKey: "acct-" + t.id });
+    // Accounts v2: Stripe no longer lets new Connect platforms create accounts with POST /v1/accounts.
+    // Equivalent of the old Express account: Express Dashboard, InaSec pays Stripe fees and covers losses,
+    // and the "recipient" configuration so InaSec can transfer the tradie's share (separate charges and transfers).
+    // v2 accounts still work with the v1 calls used elsewhere (accounts.retrieve, transfers, login links, account.updated).
+    const name = [t.first_name, t.last_name].filter(Boolean).join(" ");
+    const a = await stripe().v2.core.accounts.create({
+      display_name: t.business_name || name || undefined,
+      contact_email: t.email,
+      identity: { country: "AU" },
+      dashboard: "express",
+      defaults: {
+        responsibilities: { fees_collector: "application", losses_collector: "application" },
+        profile: { product_description: "Emergency trade call-outs booked through InaSec" },
+      },
+      configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
+      metadata: { tradie_id: String(t.id) },
+    }, { idempotencyKey: "acct-v2-" + t.id });
     acct = a.id;
     await db.q("update tradies set stripe_account_id = $2 where id = $1", [t.id, acct]);
   }
   const base = (origin || process.env.APP_URL || "").replace(/\/$/, "");
-  const link = await stripe().accountLinks.create({ account: acct, type: "account_onboarding",
-    refresh_url: base + "/app/pro.html#payouts-retry", return_url: base + "/app/pro.html#payouts-done" });
+  const link = await stripe().v2.core.accountLinks.create({
+    account: acct,
+    use_case: {
+      type: "account_onboarding",
+      account_onboarding: {
+        refresh_url: base + "/app/pro.html#payouts-retry",
+        return_url: base + "/app/pro.html#payouts-done",
+      },
+    },
+  });
   return { url: link.url };
 }
 

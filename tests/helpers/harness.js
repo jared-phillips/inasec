@@ -63,6 +63,11 @@ function fakeStripe() {
   S.accounts = { create: async (o) => { const a = { id: id("acct"), payouts_enabled: false, ...o }; S.accounts[a.id] = a; return a; },
     retrieve: async (aid) => ({ ...S.accounts[aid] }), createLoginLink: async () => ({ url: "https://connect.stripe.test/login" }) };
   S.accountLinks = { create: async () => ({ url: "https://connect.stripe.test/onboard" }) };
+  // Accounts v2 (new connected accounts and their onboarding links). v1 retrieve/login links still read them.
+  S.v2 = { core: {
+    accounts: { create: async (o) => { const a = { id: id("acct"), payouts_enabled: false, ...o }; S.accounts[a.id] = a; return a; } },
+    accountLinks: { create: async () => ({ url: "https://connect.stripe.test/onboard" }) },
+  } };
   return S;
 }
 
