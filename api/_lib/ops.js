@@ -210,7 +210,8 @@ async function action(b, by) {
         where id = $1 returning *`, [b.tradie_id, b.status, R.C().fees.tradieFreeMonths]);
       if (!t) fail(404, "not_found");
       await event(db, null, "tradie_status", "ops", { tradie_id: t.id, status: b.status, by: who }, { tradie_id: t.id });
-      if (b.status === "active") await push.notify(t.user_id, { title: "You're approved", body: "Set up payouts, then go online to get jobs.", url: "/app/pro.html" });
+      if (b.status === "active") await push.notify(t.user_id, { title: "You're approved",
+        body: t.payouts_enabled ? "Go online to start getting jobs." : "Set up payouts, then go online to get jobs.", url: "/app/pro.html" });
       return { ok: true, tradie_id: t.id, status: t.status };
     }
     case "tradie_notes":

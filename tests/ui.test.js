@@ -206,3 +206,44 @@ test("a tradie can stop part way through applying and get the form back", { time
   assert.deepStrictEqual(errs, [], "no script errors");
   T.close(); await pool.end();
 });
+
+test("a tradie can skip setup, use their account, and finish payouts before approval", { timeout: 60000 }, async () => {
+  const pool = await makeDb();
+  const db = require("../api/_lib/db"); db.setPool(pool);
+  const texts = [];
+  require("../api/_lib/sms").setSender(async (to, body) => { texts.push({ to, body }); });
+  const S = fakeStripe();
+  require("../api/_lib/pay").setStripe(S);
+  const api = client(require("../api/v1"));
+  const TOKEN = await phoneSignIn(api, texts)("+61400000030");
+  const r = await api("POST", "tradie/apply", { first_name: "Sam", last_name: "Ng", email: "sam@example.com", business_name: "Ng Plumbing",
+    abn: "51824753556", licence_number: "412447C", trades: ["plumber"], postcodes: [], vehicle: "Ute", terms: true, code_of_conduct: true, on_platform: true }, TOKEN);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+
+  const T = await openApp("app/pro.html", { api, S, phone: "+61400000030", token: TOKEN });
+  await T.until(() => T.screen() === "welcome", "welcome");
+  T.click("#signin");
+  await T.until(() => T.screen() === "pending", "setup checklist first");
+  assert.match(T.$("#pd-list").textContent, /Approved by our team/);
+  assert.doesNotMatch(T.$("#pd-list").textContent, /Onboarding call/, "the call is no longer a step");
+  assert.ok(T.$("#pd-skip"), "setup can be skipped");
+
+  T.click("#pd-skip");
+  await T.until(() => T.screen() === "home", "skipping opens their account");
+  assert.ok(!T.$("#setup-nudge").hidden, "approval still to come is shown");
+  assert.ok(!T.$("#payouts-nudge").hidden, "and payouts can be set up now");
+  assert.ok(T.$("#online").disabled, "but they can't go online yet");
+
+  // Payouts finish before approval: the account knows, but still waits for us.
+  T.click("#payouts-nudge");
+  await T.until(() => Object.keys(S.accounts).some((k) => k.startsWith("acct_")), "stripe account");
+  const t = await db.one("select * from tradies");
+  S.accounts[t.stripe_account_id].payouts_enabled = true;
+  await T.until(() => T.screen() === "home" && T.$("#payouts-nudge").hidden, "payouts noticed without a tap");
+  assert.ok(T.$("#online").disabled, "still waiting on approval");
+
+  // We approve: the switch frees up by itself.
+  await api("POST", "ops/action", { action: "tradie_status", tradie_id: t.id, status: "active" }, OPS);
+  await T.until(() => !T.$("#online").disabled && T.$("#setup-nudge").hidden, "approval opens going online");
+  T.close();
+});

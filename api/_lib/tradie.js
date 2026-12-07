@@ -202,9 +202,25 @@ async function stripeOnboard(user, origin) {
   return { url: link.url };
 }
 
-async function syncStripeAccount(accountId) {
+// Can InaSec pay this tradie? For v2 accounts that means the recipient configuration's
+// stripe_transfers capability is active (the v1 view's payouts_enabled doesn't track it).
+// Accounts made before the v2 switch have no recipient configuration: fall back to v1.
+async function stripeReady(accountId) {
+  try {
+    const a = await stripe().v2.core.accounts.retrieve(accountId, { include: ["configuration.recipient"] });
+    const tr = a && a.configuration && a.configuration.recipient && a.configuration.recipient.capabilities &&
+      a.configuration.recipient.capabilities.stripe_balance && a.configuration.recipient.capabilities.stripe_balance.stripe_transfers;
+    if (tr && tr.status) return tr.status === "active";
+  } catch (e) {
+    console.error("stripe v2 account retrieve", accountId, e.message);
+  }
   const a = await stripe().accounts.retrieve(accountId);
-  const t = await db.one("update tradies set payouts_enabled = $2 where stripe_account_id = $1 returning id, payouts_enabled", [accountId, !!a.payouts_enabled]);
+  return !!a.payouts_enabled;
+}
+
+async function syncStripeAccount(accountId) {
+  const ready = await stripeReady(accountId);
+  const t = await db.one("update tradies set payouts_enabled = $2 where stripe_account_id = $1 returning id, payouts_enabled", [accountId, ready]);
   return t;
 }
 

@@ -42,13 +42,19 @@
     return L.http("GET", "tradie/me").then(function (me) { st.me = me; route(); }).catch(oops);
   }
 
+  // Ready to take jobs: approved by our team and Stripe can pay them.
+  function ready(t) { return t.status === "active" && t.payouts_enabled; }
+  function blocked(t) { return ["rejected", "suspended", "left"].indexOf(t.status) > -1; }
+  // Setup is skippable: once a tradie says "go to my account" they land on Jobs and finish setup from there.
+  function skipped(t) { return t.status === "active" || st.skipSetup || store("pro.setupSkipped." + t.id) === "1"; }
+
   function route() {
     var t = st.me && st.me.tradie;
     if (!t) return startApply();
-    if (t.status !== "active") return showPending();
+    if (blocked(t) || !skipped(t)) { showPending(); if (!blocked(t)) watchSetup(); return; }
     drawMe();
-    // No point hunting for offers they can't accept yet; watch for payouts finishing instead.
-    if (t.payouts_enabled) startPolling(); else watchPayouts();
+    // No point hunting for offers they can't accept yet; watch for approval and payouts instead.
+    if (ready(t)) startPolling(); else watchSetup();
     var h = location.hash.slice(1);
     if (h === "earnings") return openEarnings();
     if (h === "profile") return openProfile();
@@ -159,24 +165,30 @@
     var item = function (done, h, s, warn) { return '<li class="' + (done ? "done" : warn ? "warn" : "") + '"><i></i><span>' + h + (s ? "<small>" + s + "</small>" : "") + "</span></li>"; };
     var items = [
       item(true, "Application received", "We've got your details."),
-      item(t.verified, "ABN and licence checked", t.verified ? "Both current." : t.abn_status || t.licence_status ? "We'll check this on your call." : "Checking now, or on your call."),
+      item(t.verified, "ABN and licence checked", t.verified ? "Both current." : "Our team checks these. Nothing for you to do."),
       item(docs.indexOf("licence") > -1 && docs.indexOf("insurance") > -1 && docs.indexOf("id") > -1, "Documents uploaded", "Licence, certificate of currency and photo ID."),
-      item(t.status === "active", "Onboarding call and approval", t.status === "active" ? "You're approved." : "15 minutes with our team. Book below."),
+      item(t.status === "active", "Approved by our team", t.status === "active" ? "You're approved." : "We review your application, usually within one business day."),
       item(t.payouts_enabled, "Payouts set up", t.payouts_enabled ? "We can pay you." : "Takes about 5 minutes with Stripe, our payments partner.")
     ];
     $("#pd-list").innerHTML = items.join("");
     var acts = [];
+    $("#pd-h").textContent = t.status === "active" ? "Finish setting up" : "Thanks, you're nearly there";
+    $("#pd-sub").textContent = "Finish these steps and you can start taking jobs. You can skip for now and come back any time.";
     if (t.status === "rejected") { $("#pd-h").textContent = "We can't approve your application right now"; $("#pd-sub").textContent = "We've emailed you the reasons. Reply to that email if anything has changed."; }
     else if (t.status === "suspended") { $("#pd-h").textContent = "Your account is paused"; $("#pd-sub").textContent = "Contact us to sort it out."; }
-    if (t.status !== "active" && t.status !== "rejected" && C.bookingPageUrl) acts.push('<a class="btn btn-primary" href="' + esc(C.bookingPageUrl) + '" target="_blank" rel="noopener">Book your onboarding call</a>');
-    if (!t.payouts_enabled && t.status !== "rejected") acts.push('<button class="btn btn-secondary" id="pd-payouts" data-payouts>' + (t.has_stripe ? "Finish setting up payouts" : "Set up payouts") + "</button>");
+    if (!t.payouts_enabled && !blocked(t)) acts.push('<button class="btn btn-primary" id="pd-payouts" data-payouts>' + (t.has_stripe ? "Finish setting up payouts" : "Set up payouts") + "</button>");
     var missing = ["licence", "insurance", "id"].filter(function (k) { return docs.indexOf(k) < 0; });
     if (missing.length && t.status !== "rejected") {
       st.docsRef = t.docs_ref;
       acts.push(missing.map(function (k) { return '<div class="upload-row" data-kind="' + k + '"><span><b>' + { licence: "Copy of licence", insurance: "Certificate of currency", id: "Photo ID" }[k] + "</b><small>Photo or PDF</small></span><label class=\"btn btn-secondary btn-sm\">Upload<input type=\"file\" accept=\"image/*,.pdf\" hidden></label></div>"; }).join(""));
     }
+    // The onboarding call is optional: offered, never required.
+    if (t.status !== "active" && !blocked(t) && C.bookingPageUrl) acts.push('<a class="btn btn-secondary" href="' + esc(C.bookingPageUrl) + '" target="_blank" rel="noopener">Book a quick call (optional)</a>' +
+      '<p class="small muted" style="margin:-2px 0 0;text-align:center">Questions? 15 minutes with our team. You don\'t need a call to be approved.</p>');
+    if (!blocked(t)) acts.push('<button class="btn btn-primary" id="pd-skip">' + (ready(t) ? "Go to my account" : "Skip for now, go to my account") + "</button>");
     acts.push('<button class="btn btn-secondary" id="pd-refresh">Check again</button>');
     $("#pd-actions").innerHTML = acts.join("");
+    st.pdKey = t.status + "|" + t.payouts_enabled + "|" + t.verified + "|" + docs.join(",");
     go("pending");
   }
   document.addEventListener("click", function (e) {
@@ -185,36 +197,54 @@
       busy(payouts, true, "Opening Stripe");
       L.http("POST", "tradie/payouts/setup").then(function (r) { location.href = r.url; }).catch(function (err) { busy(payouts, false); oops(err); });
     }
+    if (e.target.id === "pd-skip") { var t = st.me.tradie; st.skipSetup = true; store("pro.setupSkipped." + t.id, "1"); stopPolling(); location.hash = ""; route(); }
+    if (e.target.closest && e.target.closest("#setup-nudge")) { stopPolling(); showPending(); watchSetup(); }
     if (e.target.id === "pd-refresh") { busy(e.target, true, "Checking"); L.http("GET", "tradie/payouts/status").then(function (me) { st.me = me; route(); }).catch(oops); }
   });
 
   // ---------------------------------------------------------------- home + polling
+  // Banners keep their icon; busy() can flatten a button to plain text, so rebuild the whole thing.
+  var ICONS = {};
+  ["#payouts-nudge", "#setup-nudge"].forEach(function (id) { var i = $(id + " svg"); ICONS[id] = i ? i.outerHTML : ""; });
+  function banner(id, h, body) { var b = $(id); b.disabled = false; b._t = null; b.innerHTML = ICONS[id] + "<span><b>" + esc(h) + "</b>" + esc(body) + "</span>"; }
   function drawMe() {
-    var t = st.me.tradie, s = st.me.stats || {}, needPayouts = !t.payouts_enabled;
+    var t = st.me.tradie, s = st.me.stats || {}, needPayouts = !t.payouts_enabled, approved = t.status === "active";
     $("#me-init").textContent = (t.first_name[0] || "") + (t.last_name[0] || "");
     $("#st-today").textContent = whole(s.today); $("#st-pending").textContent = whole(s.pending); $("#st-ontime").textContent = (s.on_time || 100) + "%";
     // One thing to do at a time: until they can be paid, that's the only ask on this screen.
     $("#payouts-nudge").hidden = !needPayouts;
+    banner("#payouts-nudge", t.has_stripe ? "Finish setting up payouts" : "Set up payouts",
+      approved ? "You're approved. Add your bank details and you can start taking jobs." : "Takes about 5 minutes with Stripe, our payments partner.");
+    $("#setup-nudge").hidden = approved;
+    banner("#setup-nudge", "Waiting on approval", "We're reviewing your application and will let you know when you're approved. See your checklist.");
     // iPhones only allow web push once the app is on the home screen, so say how instead of hiding the ask.
     var iosTab = /iP(hone|ad|od)/.test(navigator.userAgent) && !(window.navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
     $("#push-nudge").hidden = needPayouts || L.pushState() === "granted" || (L.pushState() === "unsupported" && !iosTab);
     if (iosTab && L.pushState() === "unsupported") $("#push-nudge span").innerHTML = "<b>Get job alerts on your iPhone</b>Tap Share, then \"Add to Home Screen\". Open InaSec Pro from there and turn alerts on.";
-    $("#online").disabled = needPayouts;
-    if (needPayouts) { $("#on-h").textContent = "Almost there"; $("#on-s").textContent = "Set up payouts to start taking jobs"; }
+    $("#online").disabled = !ready(t);
+    if (!approved) { $("#on-h").textContent = "Not approved yet"; $("#on-s").textContent = needPayouts ? "Set up payouts while we review your application" : "You can go online once we've approved you"; }
+    else if (needPayouts) { $("#on-h").textContent = "Almost there"; $("#on-s").textContent = "Set up payouts to start taking jobs"; }
   }
   $("#push-nudge").addEventListener("click", function () { if (L.pushState() === "unsupported") return; L.enablePush().then(function (r) { if (r === "on") { toast("Job alerts on", "We'll ping you when a job comes in."); } else if (r === "denied") toast("Alerts are blocked", "Turn on notifications for this site in your phone settings."); drawMe(); }); });
 
   function startPolling() { if (st.stopPoll) return; st.stopPoll = L.every(5000, poll); if (!st.ticker) st.ticker = setInterval(tick, 1000); }
   // Stripe onboarding finishes in a browser tab we don't control, and a tradie may well come back
   // to this screen rather than through the return link. Watch for it so the portal unlocks itself.
-  function watchPayouts() {
+  // Same for approval, which our team does from the ops sheet.
+  function watchSetup() {
     if (st.stopPoll) return;
     st.stopPoll = L.every(8000, function () {
-      if (cur() !== "home") return null;
+      var on = cur();
+      if (on !== "home" && on !== "pending") return null;
       return L.http("GET", "tradie/payouts/status").then(function (me) {
-        var was = st.me.tradie && st.me.tradie.payouts_enabled;
+        var wasReady = st.me.tradie && ready(st.me.tradie);
         st.me = me;
-        if (me.tradie && me.tradie.payouts_enabled && !was) { stopPolling(); route(); } else drawMe();
+        var t = me.tradie;
+        if (!t) return;
+        if (ready(t) && !wasReady) { stopPolling(); toast("You're all set", "Go online to start getting jobs."); if (cur() === "pending") { st.skipSetup = true; } route(); return; }
+        if (cur() === "home") drawMe();
+        // Only redraw the checklist when something changed, so a file picker in use isn't wiped.
+        else if (cur() === "pending" && st.pdKey !== t.status + "|" + t.payouts_enabled + "|" + t.verified + "|" + (t.docs_received || []).join(",")) showPending();
       }).catch(function (e) { if (e.code === "sign_in") { stopPolling(); go("welcome"); } });
     });
   }
@@ -658,8 +688,18 @@
     if (h === "job" || h === "offers" || h === "chat") { go("home"); poll().then(function () { if (h === "job") openJob(); if (h === "chat") { openJob(); openChat(); } }); }
     if (h === "earnings") openEarnings();
   });
-  if (/^#payouts-(done|retry)/.test(location.hash)) {
+  if (/^#payouts-retry/.test(location.hash)) {
+    // Stripe sends people here when their link expired or was already opened: make a fresh one and carry on.
     try { history.replaceState(null, "", location.pathname); } catch (_) {}
-    L.init().then(function (u) { if (!u) return go("welcome"); return L.http("GET", "tradie/payouts/status").then(function (me) { st.me = me; toast(me.tradie.payouts_enabled ? "Payouts are set up" : "Payouts not finished", me.tradie.payouts_enabled ? "You can go online now." : "Stripe needs a few more details."); route(); }); }).catch(oops);
+    go("loading");
+    L.init().then(function (u) { if (!u) return go("welcome"); return L.http("POST", "tradie/payouts/setup").then(function (r) { location.href = r.url; }); }).catch(function (e) { oops(e); boot(); });
+  } else if (/^#payouts-done/.test(location.hash)) {
+    try { history.replaceState(null, "", location.pathname); } catch (_) {}
+    L.init().then(function (u) { if (!u) return go("welcome"); return L.http("GET", "tradie/payouts/status").then(function (me) {
+      st.me = me;
+      var on = me.tradie && me.tradie.payouts_enabled;
+      toast(on ? "Payouts are set up" : "Payouts not finished yet", on ? (me.tradie.status === "active" ? "You can go online now." : "Next, we'll finish reviewing your application.") : "If you finished, Stripe may still be checking. This updates by itself.");
+      route();
+    }); }).catch(oops);
   } else boot();
 })();

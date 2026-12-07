@@ -65,7 +65,12 @@ function fakeStripe() {
   S.accountLinks = { create: async () => ({ url: "https://connect.stripe.test/onboard" }) };
   // Accounts v2 (new connected accounts and their onboarding links). v1 retrieve/login links still read them.
   S.v2 = { core: {
-    accounts: { create: async (o) => { const a = { id: id("acct"), payouts_enabled: false, ...o }; S.accounts[a.id] = a; return a; } },
+    accounts: {
+      create: async (o) => { const a = { id: id("acct"), payouts_enabled: false, ...o }; S.accounts[a.id] = a; return a; },
+      // Tests flip payouts_enabled on the stored account; report it the way v2 does (recipient transfers capability).
+      retrieve: async (aid) => { const a = await S.accounts.retrieve(aid);
+        return { id: aid, configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: a.payouts_enabled ? "active" : "pending" } } } } } }; },
+    },
     accountLinks: { create: async () => ({ url: "https://connect.stripe.test/onboard" }) },
   } };
   return S;
