@@ -13,7 +13,7 @@ Plain HTML/CSS/JS, no build step. The marketing pages go into Webflow, and `app/
 - **Tracking:** a status timeline (accepted, on their way, close by, arrived, completed) with in-app alerts. No GPS map and no SMS in the MVP.
 - **Completion:** the customer confirms the job is done, which releases the payout (1 to 3 business days). If they don't confirm within 20 business days, the account may be closed.
 - **Hand-back:** if a tradie can't make it, the customer chooses another offer or cancels.
-- **Tradie onboarding:** a 4-step application (business, trades and area, licence and insurance, agreements). ABN and NSW licence are checked automatically on submit, then the tradie books a 15-minute call with your sales rep on an embedded Calendly calendar. No police check. Free for 12 months, then $99/month.
+- **Tradie onboarding:** a 4-step application (business, trades and area, licence and insurance, agreements). ABN and NSW licence are checked automatically on submit, then our team reviews and approves the tradie from the ops sheet. A 15-minute call is optional (Google Calendar booking page), and tradies can skip setup and set up payouts while they wait. No police check. Free for 12 months, then $99/month.
 - **Storms:** tradies get alerted when the Bureau of Meteorology (BOM) issues storm warnings, and can set the days they usually work.
 
 ## Status (22 Oct 2026)

@@ -176,7 +176,7 @@ const CONFIG_DEFAULTS = [
   ['from_name', 'InaSec', ''],
   ['reply_to', 'support@inasec.com.au', ''],
   ['tradies_email', 'tradies@inasec.com.au', ''],
-  ['booking_page_url', '', 'Google Calendar booking page for the onboarding call (replaces Calendly)'],
+  ['booking_page_url', '', 'Google Calendar booking page for the optional onboarding call (replaces Calendly)'],
   ['booking_calendar_id', 'primary', "Calendar that holds the booking page. 'primary' = the script owner's calendar."],
   ['onboarding_event_keyword', 'Intro Call', 'Booked events whose title contains this are treated as onboarding calls'],
   ['verify_api_url', '', 'Full URL of /api/verify-tradie once the site is on Vercel. Blank = mark needs_review.'],
@@ -723,8 +723,8 @@ function handleTradieApply_(p) {
   mail_(rec.email, 'Thanks for applying to InaSec', [
     'Hi ' + (rec.first_name || 'there') + ',',
     'Thanks for applying. Your reference is ' + id + '.',
-    book ? 'Next step: book your 15-minute onboarding call here: ' + book : 'Next step: we\'ll be in touch to book a 15-minute onboarding call.',
-    'On the call we go through your licence, insurance and how jobs work. Please have your licence handy.',
+    'Next step: set up payouts in the InaSec Pro app while we review your application. We\'ll let you know when you\'re approved, usually within one business day.',
+    book ? 'Want to talk it through? You can book an optional 15-minute call with our team: ' + book : 'Questions? Just reply to this email.',
     'The InaSec team'
   ], { replyTo: cfg_('tradies_email') });
   return { tradie_id: id, verified: !!rec.verified, needs_review: !!rec.needs_review };
@@ -1037,18 +1037,14 @@ function dailyJobs() {
 
 function daysSince_(d) { return d ? (Date.now() - new Date(d).getTime()) / 86400000 : Infinity; }
 
+// The onboarding call is optional, so tradies aren't chased to book one. Ops is told about any
+// application still waiting on approval after 2 days, so nobody sits in the queue.
 function chaseOnboarding_() {
-  const book = cfg_('booking_page_url');
-  rows_('Tradies').filter(t => (t.status === 'applied' || t.status === 'verifying') && !t.onboarding_call).forEach(t => {
+  rows_('Tradies').filter(t => t.status === 'applied' || t.status === 'verifying').forEach(t => {
     const age = daysSince_(t.applied_at);
-    if (age >= 2 && age < 7 && daysSince_(t.last_chased_at) >= 3 && book) {
-      mail_(t.email, 'Book your InaSec onboarding call', ['Hi ' + (t.first_name || 'there') + ',',
-        'You applied to InaSec but haven\'t booked your 15-minute onboarding call yet. It\'s the last step before you can take jobs.',
-        'Book a time here: ' + book, 'The InaSec team'], { replyTo: cfg_('tradies_email') });
-      patch_('Tradies', t._row, { last_chased_at: new Date() });
-    } else if (age >= 7 && age < 8) {
-      ops_('Call ' + (t.business_name || t.first_name) + ': no onboarding call booked after 7 days',
-        [table_([['Tradie', t.tradie_id], ['Mobile', t.mobile], ['Applied', fmtDate_(t.applied_at)]])]);
+    if (age >= 2 && age < 3) {
+      ops_('Review ' + (t.business_name || t.first_name) + ': applied 2 days ago, not approved yet',
+        [table_([['Tradie', t.tradie_id], ['Mobile', t.mobile], ['Applied', fmtDate_(t.applied_at)], ['Call booked', t.onboarding_call ? fmtDate_(t.onboarding_call) : 'No (optional)']])]);
     }
   });
 }

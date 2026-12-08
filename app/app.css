@@ -27,7 +27,7 @@ p { margin: 0; }
 .icon-btn svg { width: 22px; height: 22px; }
 .logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1.2rem; letter-spacing: -0.03em; color: var(--ink); text-decoration: none; }
 .logo img { height: 26px; width: auto; }
-.logo .mark { height: 24px; }
+.logo .mark { height: 21px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 999px; background: var(--ground); font-size: .88rem; font-weight: 500; }
 .pill svg { width: 16px; height: 16px; }
 .stepcount { font-size: .88rem; color: var(--muted); min-width: 44px; text-align: right; }
