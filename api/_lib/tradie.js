@@ -169,7 +169,17 @@ function payoutsOpen() {
   if (!payConfigured()) fail(503, "payouts_not_open", "Payouts aren't switched on yet. You're approved and on the list \u2014 we'll text you the moment they open.");
 }
 
-async function stripeOnboard(user, origin) {
+// returnTo: a page on another InaSec front end (the Base44 portal) to come back to. Only origins listed in
+// CORS_ORIGINS are accepted, so Stripe can't be made to send a tradie anywhere else.
+function allowedReturn(returnTo) {
+  try {
+    const u = new URL(String(returnTo || ""));
+    const ok = String(process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean).includes(u.origin);
+    return ok && u.protocol === "https:" ? u.origin + u.pathname : null;
+  } catch (_) { return null; }
+}
+
+async function stripeOnboard(user, origin, returnTo) {
   payoutsOpen();
   const t = await mine(user);
   let acct = t.stripe_account_id;
@@ -200,8 +210,8 @@ async function stripeOnboard(user, origin) {
     use_case: {
       type: "account_onboarding",
       account_onboarding: {
-        refresh_url: base + "/app/pro.html#payouts-retry",
-        return_url: base + "/app/pro.html#payouts-done",
+        refresh_url: allowedReturn(returnTo) ? allowedReturn(returnTo) + "?bank=retry" : base + "/app/pro.html#payouts-retry",
+        return_url: allowedReturn(returnTo) ? allowedReturn(returnTo) + "?bank=done" : base + "/app/pro.html#payouts-done",
       },
     },
   });

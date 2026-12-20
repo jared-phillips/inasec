@@ -30,6 +30,7 @@ const ops = require("./_lib/ops");
 const db = require("./_lib/db");
 const relay = require("./_lib/relay");
 const growth = require("./_lib/growth");
+const dev = require("./_lib/devtools");
 const R = require("./_lib/rules");
 
 const JOB = "(WR-[A-Z0-9]{5})", ID = "([0-9a-f-]{36})";
@@ -61,6 +62,7 @@ function origin() {
 
 const routes = [
   ["GET", "public-config", async () => ({
+    dev_console: dev.enabled(),
     stripe_pk: process.env.STRIPE_PUBLISHABLE_KEY || null,
     sign_in: (process.env.AUTH_SECRET || "").length >= 32,
     vapid_public_key: process.env.VAPID_PUBLIC_KEY || null,
@@ -139,7 +141,7 @@ const routes = [
     return { territories: list, monthly: list.filter((z) => z.status === "active").reduce((a, z) => a + z.monthly_fee, 0),
       exclusive: !!R.C().territories.exclusive, fee_per_month: R.C().territories.feePerMonth };
   }],
-  ["POST", "tradie/payouts/setup", async (req) => tradie.stripeOnboard(await currentUser(req), origin())],
+  ["POST", "tradie/payouts/setup", async (req, b) => tradie.stripeOnboard(await currentUser(req), origin(), b.return_to)],
   ["GET", "tradie/payouts/status", async (req) => tradie.stripeStatus(await currentUser(req))],
   ["POST", "tradie/payouts/dashboard", async (req) => tradie.stripeDashboard(await currentUser(req))],
 
@@ -153,6 +155,13 @@ const routes = [
   ["GET", "ops/export", async (req) => { opsOnly(req); const t = await ops.tick(); return Object.assign(await ops.exportSince(qs(req).get("since")), { tick: t }); }],
   ["POST", "ops/tick", async (req) => { opsOnly(req); return ops.tick(); }],
   ["POST", "ops/action", async (req, b) => { const who = await opsPerson(req); return ops.action(b, who === "ops-sheet" ? b.by : who); }],
+
+  // test console (/console/ on a preview deployment). 404 unless DEV_CONSOLE=1, and never in production.
+  ["POST", "dev/sign-in", async (req, b) => dev.signIn(b)],
+  ["POST", "dev/seed-tradie", async (req, b) => dev.seedTradie(b)],
+  ["POST", "dev/time-travel", async (req, b) => dev.timeTravel(b)],
+  ["GET", `dev/events/${JOB}`, async (req, b, m) => dev.events(m[1])],
+  ["POST", "dev/tick", async () => { if (!dev.enabled()) fail(404, "not_found", "No such endpoint."); return ops.tick(); }],
 
   // ops console (signed-in ops people)
   ["GET", "ops/overview", async (req) => { await opsPerson(req); return growth.overview(); }],
