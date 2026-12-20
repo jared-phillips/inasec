@@ -6,6 +6,8 @@ const assert = require("node:assert");
 const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness");
 
 process.env.WR_IGNORE_HOURS = "1";
+process.env.WR_OPEN_TERRITORIES = "1";
+process.env.WR_BAND = "standard"; // prices fixed at the day rate: plumber $180, tradie gets $126 on the default 30% card
 process.env.WR_FORCE_LIVE = "1";
 process.env.OPS_SHARED_SECRET = "y".repeat(40);
 process.env.APP_URL = "https://inasec.com.au";
@@ -60,28 +62,28 @@ test("fee cards: per tradie and per repair type, set from the sheet, priced on t
   // Default card first
   let j = await job();
   let feed = ok(await api("GET", "tradie/feed", null, TRADIE));
-  const prices = feed.offers.find((o) => o.id === j.id).prices;
-  assert.deepStrictEqual(prices.map((p) => [p.key, p.price, p.you_get]), [["fast", 190, 133], ["hour", 150, 105], ["later", 120, 84]]);
+  const price = feed.offers.find((o) => o.id === j.id).price;
+  assert.deepStrictEqual([price.band, price.price, price.you_get], ["standard", 180, 126], "plumber day rate, 30% on the default card");
   await api("POST", `jobs/${j.id}/cancel`, {}, CUST);
 
   // A card for this tradie on plumbing jobs, and one for everyone on electrical
-  const bad = await api("POST", "ops/action", { action: "fee_card_save", tradie_id: tid, trade: "plumber", fast_30min: 5, within_1hr: 160, later_today: 130, wizz_pct: 25 }, OPS);
+  const bad = await api("POST", "ops/action", { action: "fee_card_save", tradie_id: tid, trade: "plumber", callout: 5, wizz_pct: 25 }, OPS);
   assert.strictEqual(bad.status, 400, "silly prices refused");
-  const card = ok(await api("POST", "ops/action", { action: "fee_card_save", tradie_id: tid, trade: "plumber", fast_30min: 210, within_1hr: 160, later_today: 130, wizz_pct: 25, by: "jared" }, OPS)).fee_card;
+  const card = ok(await api("POST", "ops/action", { action: "fee_card_save", tradie_id: tid, trade: "plumber", callout: 210, wizz_pct: 25, by: "jared" }, OPS)).fee_card;
   assert.match(card.id, /^FC-/); assert.strictEqual(card.platform_pct, 0.25);
-  ok(await api("POST", "ops/action", { action: "fee_card_save", trade: "electrician", fast_30min: 230, within_1hr: 180, later_today: 140, wizz_pct: "35%" }, OPS));
+  ok(await api("POST", "ops/action", { action: "fee_card_save", trade: "electrician", callout: 230, wizz_pct: "35%" }, OPS));
 
   j = await job();
   const offer = await book(j, 20);
   assert.strictEqual(offer.call_out, 210, "this tradie's plumbing price");
   assert.strictEqual(offer.total, 216.99, "total includes the booking fee");
-  assert.strictEqual(offer.tier, "Under 30 min");
+  assert.strictEqual(offer.tier, "Arrives in about 20 min");
   assert.strictEqual(offer.platform_pct, undefined, "the customer never sees our share");
   feed = ok(await api("GET", "tradie/feed", null, TRADIE));
   assert.strictEqual(feed.job.you_get, 157.5, "210 less 25%");
 
   // Changing the card doesn't reprice a booking already made
-  ok(await api("POST", "ops/action", { action: "fee_card_save", fee_card_id: card.id, tradie_id: tid, trade: "plumber", fast_30min: 250, within_1hr: 160, later_today: 130, wizz_pct: 40 }, OPS));
+  ok(await api("POST", "ops/action", { action: "fee_card_save", fee_card_id: card.id, tradie_id: tid, trade: "plumber", callout: 250, wizz_pct: 40 }, OPS));
   ok(await api("POST", `tradie/jobs/${j.id}/status`, { status: "on_way" }, TRADIE));
   ok(await api("POST", `tradie/jobs/${j.id}/status`, { status: "arrived" }, TRADIE));
   ok(await api("POST", `tradie/jobs/${j.id}/status`, { status: "completed" }, TRADIE));
@@ -92,7 +94,7 @@ test("fee cards: per tradie and per repair type, set from the sheet, priced on t
   // Electrical jobs use the everyone-electrical card
   j = await job({ trade: "electrician", issue: "Power out" });
   feed = ok(await api("GET", "tradie/feed", null, TRADIE));
-  assert.deepStrictEqual(feed.offers.find((o) => o.id === j.id).prices.map((x) => x.price), [230, 180, 140]);
+  assert.strictEqual(feed.offers.find((o) => o.id === j.id).price.price, 230, "everyone-electrical card, day rate");
   await api("POST", `jobs/${j.id}/cancel`, {}, CUST);
 
   // Only one active card per scope, and the sheet sees every card
@@ -100,20 +102,20 @@ test("fee cards: per tradie and per repair type, set from the sheet, priced on t
   assert.strictEqual(n.n, 1);
   const ex = ok(await api("GET", "ops/export", null, OPS));
   const rows = ex.tables["Fee cards"];
-  assert.ok(rows.some((r) => r.fee_card_id === card.id && r.fast_30min === 250 && r.wizz_pct === 40 && r.business_name === "Ava Plumbing"));
+  assert.ok(rows.some((r) => r.fee_card_id === card.id && r.callout === 250 && r.wizz_pct === 40 && r.business_name === "Ava Plumbing"));
   assert.ok(rows.some((r) => r.trade === "electrician" && r.business_name === "Everyone" && r.wizz_pct === 35));
-  assert.ok(ex.tables.Offers.some((o) => o.tier === "fast" && o.wizz_pct === 25));
+  assert.ok(ex.tables.Offers.some((o) => o.tier === "standard" && o.wizz_pct === 25));
 });
 
-test("later today: an ETA beyond an hour gets the later-today price", async () => {
+test("later today: a long ETA is the same price; arrival time no longer sets the price", async () => {
   const j = await job({ when: "today" });
   const offer = await book(j, 180);
-  assert.strictEqual(offer.tier, "Later today");
-  assert.strictEqual(offer.call_out, 130);
+  assert.strictEqual(offer.tier, "Arrives in about 180 min");
+  assert.strictEqual(offer.call_out, 250, "this tradie's plumbing card, day rate");
   await finishCancel(j);
 });
 
-test("pick a time: a window in open hours, priced at the later rate and due by the end of the window", async () => {
+test("pick a time: a window, priced for the band it starts in and due by the end of the window", async () => {
   const bad = await api("POST", "jobs", { trade: "plumber", issue: "Leaking tap", address: "12 Arden St, Coogee NSW 2034", when: "schedule", window_start: Date.now() + 10 * 60000 }, CUST);
   assert.strictEqual(bad.status, 400, "too soon");
   const start = Date.now() + 26 * 3600000;
@@ -121,7 +123,7 @@ test("pick a time: a window in open hours, priced at the later rate and due by t
   assert.strictEqual(j.window.start, start);
   const offer = await book(j);
   assert.strictEqual(offer.tier, "In your window");
-  assert.strictEqual(offer.call_out, 130, "later-today rate from the card");
+  assert.strictEqual(offer.call_out, 250, "the card's call-out in the window's band (pinned to standard in tests)");
   const row = await db.one("select arrive_by, window_end from jobs where id = $1", [j.id]);
   assert.strictEqual(new Date(row.arrive_by).getTime(), new Date(row.window_end).getTime(), "late is measured from the end of the window");
   await finishCancel(j);

@@ -329,10 +329,8 @@
   // that would land after closing time is left out.
   var ETAS = [20, 30, 45, 60, 90, 120, 180, 240];
   function windowText(w) { return w ? dateShort(w.start) + ", " + time(w.start) + " to " + time(w.end) : ""; }
-  function priceFor(o, eta) {
-    var t = window.TT_tierFor(eta); if (!t) return null;
-    return (o.prices || []).find(function (p) { return p.key === t.key; }) || null;
-  }
+  // Since Dec 2026 the price is the job's (trade x time-of-day band, from this tradie's card), whatever the arrival time.
+  function priceFor(o) { return o.price || null; }
   function openOffer(id) {
     var o = (st.feed.offers || []).find(function (x) { return x.id === id; }); if (!o) return;
     st.offer = o;
@@ -341,7 +339,7 @@
     $("#of-where").textContent = o.suburb + (o.window ? ". Wants you between " + windowText(o.window) + "." : o.when === "today" ? ". Later today." : ". Wants someone now.");
     $("#of-desc").textContent = o.description || "";
     if (o.window) {
-      var later = (o.prices || []).find(function (p) { return p.key === "later"; }) || {};
+      var later = o.price || {};
       $("#eta-pick").innerHTML = '<label style="grid-column:1/-1"><input type="radio" name="eta" value="window" checked><b>In their window</b><span>' + esc(windowText(o.window)) + " · you get " + money(later.you_get).replace(".00", "") + "</span></label>";
     } else {
       var open = ETAS.filter(function (m) { return o.closes_in_min == null || m <= o.closes_in_min; });
@@ -356,9 +354,9 @@
   function drawEarn() {
     var o = st.offer || {}, v = ($('input[name="eta"]:checked') || {}).value;
     st.eta = v === "window" ? null : (+v || 30);
-    var pr = v === "window" ? (o.prices || []).find(function (p) { return p.key === "later"; }) : priceFor(o, st.eta);
+    var pr = priceFor(o);
     if (!pr) { $("#earn").innerHTML = ""; return; }
-    $("#earn").innerHTML = '<div class="line"><span>Customer pays for the call-out<small>' + (v === "window" ? "Their chosen window" : pr.label) + '</small></span><span class="amt">' + money(pr.price) + "</span></div>" +
+    $("#earn").innerHTML = '<div class="line"><span>Customer pays for the call-out<small>' + (v === "window" ? "Their chosen window, " : "") + pr.label + " rate" + '</small></span><span class="amt">' + money(pr.price) + "</span></div>" +
       '<div class="line total"><span>You get</span><span class="amt">' + money(pr.you_get) + "</span></div>";
   }
   $("#eta-pick").addEventListener("change", drawEarn);

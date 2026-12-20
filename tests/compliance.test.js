@@ -18,22 +18,40 @@ const W = ctx.window, C = W.TT_CONFIG;
 const money = (n) => "$" + n.toFixed(2);
 
 // ---------- Consumer law: total price ----------
-test("total = call-out + booking fee for every tier", () => {
-  for (const t of C.callOutTiers) assert.strictEqual(W.TT_total(t.price), Math.round((t.price + C.fees.booking) * 100) / 100);
+// Every price a customer can be charged: each trade in each time-of-day band (default card).
+const PRICES = () => C.trades.flatMap((t) => C.timeBands.map((b) => ({ trade: t, band: b, price: W.TT_priceFor(t.id, b.key).price })));
+
+test("total = call-out + booking fee for every trade and time of day", () => {
+  for (const p of PRICES()) assert.strictEqual(W.TT_total(p.price), Math.round((p.price + C.fees.booking) * 100) / 100);
 });
 
-test("homepage shows each tier's total, and the components underneath", () => {
+test("evening and overnight call-outs are the day rate times the band multiplier", () => {
+  for (const p of PRICES()) assert.strictEqual(p.price, Math.round(p.trade.callout * p.band.multiplier));
+});
+
+test("homepage shows every trade's total for every time of day, with the components", () => {
   const html = read("index.html");
-  for (const t of C.callOutTiers) {
-    assert.ok(html.includes(money(W.TT_total(t.price))), `index.html missing total ${money(W.TT_total(t.price))}`);
-    assert.ok(html.includes(`$${t.price} call-out + ${money(C.fees.booking)} booking fee`), `index.html missing breakdown for $${t.price}`);
+  for (const p of PRICES()) {
+    assert.ok(html.includes(`<b>${money(W.TT_total(p.price))}</b>`), `index.html missing ${p.trade.id} ${p.band.key} total ${money(W.TT_total(p.price))}`);
+    assert.ok(html.includes(`$${p.price} + ${money(C.fees.booking)}`), `index.html missing breakdown for ${p.trade.id} ${p.band.key}`);
   }
+  assert.ok(!/\$190 call-out/.test(html), "old arrival-time prices are still on the homepage");
 });
 
 test("customer terms price table matches config", () => {
   const html = read("terms.html");
-  for (const t of C.callOutTiers) assert.ok(html.includes(`<b>${money(W.TT_total(t.price))}</b>`), `terms.html missing ${money(W.TT_total(t.price))}`);
+  for (const p of PRICES()) assert.ok(html.includes(`<b>${money(W.TT_total(p.price))}</b>`), `terms.html missing ${money(W.TT_total(p.price))}`);
   assert.ok(html.includes(`$${C.fees.booking.toFixed(2)} booking fee`) || html.includes(`$${C.fees.booking} booking fee`));
+  for (const b of C.timeBands) assert.ok(html.includes(b.hours.replace(" to ", " to ")), `terms.html doesn't explain the ${b.key} hours`);
+});
+
+test("the time of day decides the band, in Sydney time", () => {
+  const at = (h) => Date.parse(`2026-12-21T${String(h).padStart(2, "0")}:30:00+11:00`);
+  assert.strictEqual(W.TT_bandAt(at(9)).key, "standard");
+  assert.strictEqual(W.TT_bandAt(at(18)).key, "evening");
+  assert.strictEqual(W.TT_bandAt(at(22)).key, "overnight");
+  assert.strictEqual(W.TT_bandAt(at(3)).key, "overnight");
+  assert.strictEqual(W.TT_bandAt(at(8)).key, "standard");
 });
 
 test("app leads every price with the total (offer card, pay screen, book button)", () => {
@@ -44,8 +62,9 @@ test("app leads every price with the total (offer card, pay screen, book button)
   assert.ok(!/money\(o\.call_out\) \+ '<\/b>/.test(js), "offer card must not lead with the call-out alone");
 });
 
-test("site renders tier totals from config", () => {
-  assert.match(read("assets/js/site.js"), /window\.TT_total\(t\.price\)/);
+test("customer app quotes the price before offers from the server, total first", () => {
+  // The price table is static (checked above); the live price comes from GET /quote and the job's quote.
+  assert.ok(!/callOutTiers/.test(read("assets/js/site.js")), "site.js still redraws the old arrival-time tiers");
 });
 
 // ---------- Consumer law: cancellation ----------
@@ -66,7 +85,7 @@ for (const [name, j, want] of cases) {
 }
 
 test("cancellation fee is below every total and tradie share is below the fee", () => {
-  for (const t of C.callOutTiers) assert.ok(C.cancellation.fee < W.TT_total(t.price));
+  for (const p of PRICES()) assert.ok(C.cancellation.fee < W.TT_total(p.price));
   assert.ok(C.cancellation.tradieGets < C.cancellation.fee);
 });
 

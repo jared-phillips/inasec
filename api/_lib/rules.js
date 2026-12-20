@@ -21,8 +21,11 @@ function load() {
 const C = () => load().TT_CONFIG;
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const cents = (n) => Math.round(Number(n) * 100);
-const tierFor = (eta, card) => load().TT_tierFor(eta, card);
-const laterTier = (card) => load().TT_laterTier(card);
+// Pricing: a call-out per trade x time-of-day band (config.js). The band is fixed on the job when it's requested.
+// WR_BAND pins the band (tests only, so prices don't depend on the time of day the suite runs).
+const bandAt = (ms) => (process.env.WR_BAND ? C().timeBands.find((b) => b.key === process.env.WR_BAND) : null) || load().TT_bandAt(ms);
+const priceFor = (trade, band, card) => load().TT_priceFor(trade, band, card);
+const quote = (trade, ms, card) => priceFor(trade, bandAt(ms).key, card);
 const total = (callOut) => load().TT_total(Number(callOut));
 const cancelTerms = (job, now) => load().TT_cancelTerms(job, now);
 // What InaSec keeps and what the tradie receives from a call-out. `pct` comes from the tradie's fee card
@@ -40,7 +43,7 @@ function sideLive(side) { return process.env.WR_FORCE_LIVE === "1" || !!C()[side
 
 // Minutes from now until closing time today (Sydney). Infinity when hours are being ignored (tests, previews).
 function minutesToClose(now = Date.now()) {
-  if (process.env.WR_IGNORE_HOURS === "1") return Infinity;
+  if (process.env.WR_IGNORE_HOURS === "1" || allDay()) return Infinity;
   const parts = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(now));
   const h = Number(parts.find((p) => p.type === "hour").value), m = Number(parts.find((p) => p.type === "minute").value);
   return C().hours.close * 60 - (h * 60 + m);
@@ -50,10 +53,12 @@ function minutesToClose(now = Date.now()) {
 function sydneyHour(now = Date.now()) {
   return Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", hourCycle: "h23" }).format(new Date(now)));
 }
+// Open around the clock when hours are 0 to 24.
+function allDay() { const { open, close } = C().hours; return open <= 0 && close >= 24; }
 function isOpen(now = Date.now()) {
-  if (process.env.WR_IGNORE_HOURS === "1") return true;
+  if (process.env.WR_IGNORE_HOURS === "1" || allDay()) return true;
   const h = sydneyHour(now), { open, close } = C().hours;
   return h >= open && h < close;
 }
 
-module.exports = { C, load, round2, cents, tierFor, laterTier, total, cancelTerms, split, isOpen, sydneyHour, minutesToClose, sideLive };
+module.exports = { C, load, round2, cents, bandAt, priceFor, quote, allDay, total, cancelTerms, split, isOpen, sydneyHour, minutesToClose, sideLive };

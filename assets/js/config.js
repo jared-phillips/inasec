@@ -8,7 +8,7 @@ window.TT_CONFIG = {
   supportPhone: "+61 451 123 606",   // answered during opening hours
   launchZone: "Eastern Suburbs",     // start in one zone, branch out later
   zonePostcodes: ["2021", "2022", "2024", "2025", "2026", "2027", "2028", "2029", "2031", "2032", "2033", "2034", "2035", "2036"],
-  hours: { open: 7, close: 22, label: "7am to 10pm, every day" },
+  hours: { open: 0, close: 24, label: "24 hours, every day" },   // 24/7 from Dec 2026 (was 7am to 10pm); priced by timeBands
   // Suburbs in the launch zone, for the map on the home page. Centre points are approximate.
   zoneAreas: [
     { pc: "2021", name: "Paddington",      lat: -33.8846, lng: 151.2290 },
@@ -27,15 +27,22 @@ window.TT_CONFIG = {
     { pc: "2036", name: "Matraville, Malabar", lat: -33.9620, lng: 151.2330 }
   ],
 
-  // Call-out is tiered by how fast the tradie can arrive. Faster costs more because they drop other work.
-  // The tradie picks their arrival time when they send an offer; the tier sets the price.
-  // These are the DEFAULT fee card. Each tradie (and each repair type) can have its own card, set by ops in the
-  // Ops sheet's "Fee cards" tab (table fee_cards). The server always prices an offer from the tradie's card.
-  callOutTiers: [
-    { key: "fast",  maxMin: 30,  price: 190, label: "Under 30 min" },
-    { key: "hour",  maxMin: 60,  price: 150, label: "Under 1 hour" },
-    { key: "later", maxMin: 600, price: 120, label: "Later today" }   // any time later, as long as it's before closing
+  // Call-out pricing (adopted from the Base44 build, Dec 2026): one call-out per trade (trades[].callout),
+  // multiplied by the time-of-day band the job is requested in (or, for "Pick a time", the band its window starts in).
+  // The band is fixed on the job when it's requested, so every offer on one job is priced the same way.
+  // A tradie's fee card can replace the trade's base call-out (fee_cards.callout); the band multiplier still applies.
+  timeBands: [
+    { key: "standard",  label: "Standard",  hours: "8am to 6pm",  from: 8,  to: 18, multiplier: 1 },
+    { key: "evening",   label: "Evening",   hours: "6pm to 10pm", from: 18, to: 22, multiplier: 1.5 },
+    { key: "overnight", label: "Overnight", hours: "10pm to 8am", from: 22, to: 8,  multiplier: 2 }
   ],
+  // Territories (adopted from Base44, Dec 2026). A tradie holds a postcode for a trade, as primary or backup, for a
+  // monthly fee. exclusive: only active holders get that postcode's jobs (still broadcast together, 2-minute window).
+  territories: { exclusive: true, feePerMonth: 199, maxPerPostcode: 3 },   // 1 primary + up to 2 backups
+  // Promo codes and referrals (adopted from Base44, Dec 2026).
+  promo: { defaultDays: 30, maxDays: 90 },
+  referrals: { perReward: 3, rewardDays: 30 },   // every 3 referred tradies who get APPROVED = 30 more free days
+
   fees: {
     booking: 6.99,           // paid by the customer, kept by InaSec
     platformShare: 0.30,     // DEFAULT card: InaSec keeps this share of the call-out. Negotiated per tradie on their fee card.
@@ -152,12 +159,12 @@ window.TT_CONFIG = {
 
   // MVP trades (journey board): plumbing, electrical, locksmith, glazier, roofer, flood and water extraction
   trades: [
-    { id: "plumber",     who: "a plumber",        label: "Plumber",       issues: ["Burst or leaking pipe", "Blocked toilet", "Blocked drain", "No hot water", "Leaking tap"] },
-    { id: "electrician", who: "an electrician",   label: "Electrician",   issues: ["Power out in part of the house", "Safety switch keeps tripping", "Sparking power point or switch", "Burning smell from switchboard"] },
-    { id: "locksmith",   who: "a locksmith",      label: "Locksmith",     issues: ["Locked out", "Key snapped in lock", "Broken lock after break-in", "Lost keys, need a rekey"] },
-    { id: "glazier",     who: "a glazier",        label: "Glazier",       issues: ["Smashed window", "Cracked glass door", "Board-up after break-in"] },
-    { id: "roofer",      who: "a roofer",         label: "Roofer",        issues: ["Water coming through the ceiling", "Storm damage, missing tiles", "Gutter overflowing into the house"] },
-    { id: "flood",       who: "a water extraction team", label: "Flood and water", issues: ["Flooded room", "Wet carpet after a leak", "Water under the floor", "Sewage backup"] }
+    { id: "plumber",     who: "a plumber",        label: "Plumber", callout: 180,       issues: ["Burst or leaking pipe", "Blocked toilet", "Blocked drain", "No hot water", "Leaking tap"] },
+    { id: "electrician", who: "an electrician",   label: "Electrician", callout: 200,   issues: ["Power out in part of the house", "Safety switch keeps tripping", "Sparking power point or switch", "Burning smell from switchboard"] },
+    { id: "locksmith",   who: "a locksmith",      label: "Locksmith", callout: 190,     issues: ["Locked out", "Key snapped in lock", "Broken lock after break-in", "Lost keys, need a rekey"] },
+    { id: "glazier",     who: "a glazier",        label: "Glazier", callout: 220,       issues: ["Smashed window", "Cracked glass door", "Board-up after break-in"] },
+    { id: "roofer",      who: "a roofer",         label: "Roofer", callout: 230,        issues: ["Water coming through the ceiling", "Storm damage, missing tiles", "Gutter overflowing into the house"] },
+    { id: "flood",       who: "a water extraction team", label: "Flood and water", callout: 250, issues: ["Flooded room", "Wet carpet after a leak", "Water under the floor", "Sewage backup"] }
   ]
 };
 
@@ -180,18 +187,33 @@ window.TT_send = function (url, payload) {
     .then(function (j) { if (j && j.ok === false) throw new Error(j.why || j.error || "it was rejected"); return j; });
 };
 
-// Which call-out tier an arrival time falls in, priced from a fee card ({ fast, hour, later } in dollars).
-// No card = the default prices above. Returns { key, maxMin, price, label } or null (too far: offer not allowed).
-window.TT_tierFor = function (etaMin, card) {
-  var t = window.TT_CONFIG.callOutTiers;
-  for (var i = 0; i < t.length; i++) if (etaMin <= t[i].maxMin) {
-    var price = card && card[t[i].key] != null ? Number(card[t[i].key]) : t[i].price;
-    return { key: t[i].key, maxMin: t[i].maxMin, price: price, label: t[i].label };
-  }
-  return null;
+// Sydney local hour for a moment (ms). Pricing bands are always read in Sydney time.
+window.TT_sydneyHour = function (ms) {
+  var d = new Date(ms == null ? Date.now() : ms);
+  return Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", hourCycle: "h23" }).format(d)) % 24;
 };
-// The tier for a booking the customer scheduled ("Pick a time"): always the later-today rate.
-window.TT_laterTier = function (card) { var t = window.TT_CONFIG.callOutTiers; return window.TT_tierFor(t[t.length - 1].maxMin, card); };
+// The time-of-day band a moment falls in: { key, label, hours, multiplier }.
+window.TT_bandAt = function (ms) {
+  var h = window.TT_sydneyHour(ms), bands = window.TT_CONFIG.timeBands;
+  for (var i = 0; i < bands.length; i++) {
+    var b = bands[i];
+    if (b.from < b.to ? (h >= b.from && h < b.to) : (h >= b.from || h < b.to)) return b;
+  }
+  return bands[0];
+};
+// Call-out for a trade in a band, from a fee card ({ callout } in dollars; null/absent = the trade's base call-out).
+// Returns { band, label, base, multiplier, price } or null for an unknown trade.
+window.TT_priceFor = function (tradeId, bandKey, card) {
+  var C = window.TT_CONFIG, t = null, b = null, i;
+  for (i = 0; i < C.trades.length; i++) if (C.trades[i].id === tradeId) t = C.trades[i];
+  for (i = 0; i < C.timeBands.length; i++) if (C.timeBands[i].key === bandKey) b = C.timeBands[i];
+  if (!t) return null;
+  b = b || C.timeBands[0];
+  var base = card && card.callout != null && card.callout !== "" ? Number(card.callout) : Number(t.callout);
+  return { band: b.key, label: b.label, base: base, multiplier: b.multiplier, price: Math.round(base * b.multiplier) };
+};
+// Price for a trade at a moment (ms), default card. What a customer sees before offers arrive.
+window.TT_quote = function (tradeId, ms, card) { return window.TT_priceFor(tradeId, window.TT_bandAt(ms).key, card); };
 
 // All-in price the customer pays for a call-out. Show this figure first, everywhere a price appears.
 window.TT_total = function (callOut) { return Math.round((callOut + window.TT_CONFIG.fees.booking) * 100) / 100; };

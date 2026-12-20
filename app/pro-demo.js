@@ -30,15 +30,15 @@
   $("#online").addEventListener("click", function () { setOnline(!st.online); });
   $("#storm-yes").addEventListener("click", function () { this.textContent = "Added to your plan"; this.disabled = true; toast("Added", "We'll remind you at 5:45pm."); });
 
-  // Offer: pick an arrival time, which sets the call-out tier
+  // Offer: pick an arrival time. The price is the job's (plumber, priced for the time of day it was asked for).
   var ETAS = [20, 30, 45, 60, 90, 120];
+  var DEMO_PRICE = window.TT_quote("plumber", Date.now());
   $("#eta-pick").innerHTML = ETAS.map(function (m) {
-    var t = window.TT_tierFor(m);
-    return '<label><input type="radio" name="eta" value="' + m + '"' + (m === 30 ? " checked" : "") + '><b>' + (m < 60 ? m + " min" : (m / 60) + (m === 60 ? " hr" : " hrs")) + "</b><span>" + money(t.price).replace(".00", "") + " call-out</span></label>";
+    return '<label><input type="radio" name="eta" value="' + m + '"' + (m === 30 ? " checked" : "") + '><b>' + (m < 60 ? m + " min" : (m / 60) + (m === 60 ? " hr" : " hrs")) + "</b><span>" + money(DEMO_PRICE.price).replace(".00", "") + " call-out</span></label>";
   }).join("");
   function drawEarn() {
     st.eta = +(document.querySelector('input[name="eta"]:checked') || {}).value || 30;
-    var t = window.TT_tierFor(st.eta), share = t.price * F.platformShare;
+    var t = { price: DEMO_PRICE.price, label: DEMO_PRICE.label + " rate" }, share = t.price * F.platformShare;
     st.callOut = t.price;
     $("#earn").innerHTML =
       '<div class="line"><span>Customer pays call-out<small>' + t.label + "</small></span><span class=\"amt\">" + money(t.price) + "</span></div>" +

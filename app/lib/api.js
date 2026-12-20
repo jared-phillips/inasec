@@ -41,10 +41,12 @@
     return offers.slice().sort(function (a, b) { return a.eta_min - b.eta_min || b.google - a.google || b.rating - a.rating; });
   }
   // Each example tradie has their own fee card, like the real thing (Ops sheet > Fee cards).
-  var CARDS = { t1: { fast: 190, hour: 150, later: 120 }, t2: { fast: 185, hour: 145, later: 115 }, t3: { fast: 199, hour: 155, later: 125 } };
+  // t2 has their own base call-out agreed on their card; the others use the trade's standard one.
+  var CARDS = { t1: null, t2: { callout: 170 }, t3: null };
   function makeOffer(t, job) {
-    var w = job && job.window, tier = w ? window.TT_laterTier(CARDS[t.id]) : window.TT_tierFor(t.eta, CARDS[t.id]);
-    return Object.assign({ offer_id: "o_" + t.id, eta_min: w ? Math.round((w.end - Date.now()) / 60000) : t.eta, call_out: tier.price, tier: w ? "In your window" : tier.label, received_at: Date.now() }, t, w ? { eta: Math.round((w.end - Date.now()) / 60000) } : {});
+    var w = job && job.window, trade = (job && job.trade) || "plumber";
+    var tier = window.TT_quote(trade, w ? w.start : (job && job.created_at) || Date.now(), CARDS[t.id]);
+    return Object.assign({ offer_id: "o_" + t.id, eta_min: w ? Math.round((w.end - Date.now()) / 60000) : t.eta, call_out: tier.price, tier: w ? "In your window" : "Arrives in about " + t.eta + " min", received_at: Date.now() }, t, w ? { eta: Math.round((w.end - Date.now()) / 60000) } : {});
   }
   var chats = {};
   /*

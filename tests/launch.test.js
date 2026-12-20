@@ -11,6 +11,8 @@ const fs = require("fs"), path = require("path");
 const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness");
 
 process.env.WR_IGNORE_HOURS = "1";
+process.env.WR_OPEN_TERRITORIES = "1";
+process.env.WR_BAND = "standard"; // prices fixed at the day rate: plumber $180, tradie gets $126 on the default 30% card
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
 process.env.APP_URL = "https://inasec.com.au";
 process.env.AUTH_SECRET = "test-secret-" + "a".repeat(32);

@@ -7,6 +7,8 @@ const assert = require("node:assert");
 const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness");
 
 process.env.WR_IGNORE_HOURS = "1";
+process.env.WR_OPEN_TERRITORIES = "1";
+process.env.WR_BAND = "standard"; // prices fixed at the day rate: plumber $180, tradie gets $126 on the default 30% card
 process.env.WR_FORCE_LIVE = "1"; // the launch flags in config.js are off; tests exercise the live code
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
 process.env.APP_URL = "https://inasec.com.au";
@@ -61,7 +63,7 @@ async function offerAndBook(job, tradieToken = TRADIE, eta = 25, custToken = CUS
   expectOk(await api("POST", `tradie/offers/${job.id}`, { eta_min: eta, call_out: 1 }, tradieToken), "offer");
   const seen = expectOk(await api("GET", `jobs/${job.id}`, null, custToken));
   const offer = seen.offers[0];
-  assert.strictEqual(offer.call_out, eta <= 30 ? 190 : 150, "priced on the server from the tier, not the app");
+  assert.strictEqual(offer.call_out, 180, "priced on the server from the trade and band, not the app or the arrival time");
   assert.strictEqual(offer.total, offer.call_out + 6.99, "customer sees the total incl. booking fee");
   const b = expectOk(await api("POST", `jobs/${job.id}/book`, { offer_id: offer.offer_id }, custToken), "book");
   assert.strictEqual(S.intents[b.payment_intent].amount, Math.round(offer.total * 100));
@@ -102,7 +104,7 @@ test("full job: apply, approve, online, offer, book, message, arrive, complete, 
   assert.strictEqual(chat.messages[2].body, "Thanks, see you soon"); assert.strictEqual(chat.messages[2].via, "sms");
   // Calling needs a voice provider; until then the app gets a clear answer, not an error.
   assert.strictEqual((await api("POST", `jobs/${job.id}/call`, {}, CUST)).body.error, "calls_off");
-  assert.strictEqual(feed.job.you_get, 133, "190 less 30%");
+  assert.strictEqual(feed.job.you_get, 126, "180 less 30%");
 
   // Can't skip ahead
   assert.strictEqual((await api("POST", `tradie/jobs/${job.id}/status`, { status: "completed" }, TRADIE)).status, 409);
@@ -112,15 +114,15 @@ test("full job: apply, approve, online, offer, book, message, arrive, complete, 
 
   expectOk(await api("POST", `tradie/jobs/${job.id}/status`, { status: "completed" }, TRADIE));
   let payouts = await db.q("select * from payouts where job_id = $1 order by kind", [job.id]);
-  assert.deepStrictEqual(payouts.map((p) => [p.kind, Number(p.amount), p.status]), [["call_out", 133, "pending"]]);
+  assert.deepStrictEqual(payouts.map((p) => [p.kind, Number(p.amount), p.status]), [["call_out", 126, "pending"]]);
 
   view = expectOk(await api("POST", `jobs/${job.id}/confirm`, { rating: 5, review: "Fast" }, CUST));
   assert.strictEqual(view.status, "confirmed");
   payouts = await db.q("select * from payouts where job_id = $1", [job.id]);
   assert.ok(payouts.every((p) => p.status === "released" && p.stripe_transfer_id), "payouts transferred");
-  assert.strictEqual(S.transfers.reduce((s, t) => s + t.amount, 0), 13300);
+  assert.strictEqual(S.transfers.reduce((s, t) => s + t.amount, 0), 12600);
   const earn = expectOk(await api("GET", "tradie/earnings", null, TRADIE));
-  assert.strictEqual(earn.totals.all_time, 133);
+  assert.strictEqual(earn.totals.all_time, 126);
   const me = expectOk(await api("GET", "tradie/me", null, TRADIE)).tradie;
   assert.strictEqual(me.rating, 5); assert.strictEqual(me.jobs_done, 1);
   assert.ok(pushes.some((p) => /chose you/.test(p.title)), "tradie told they were chosen");

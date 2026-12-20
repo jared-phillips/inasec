@@ -415,3 +415,66 @@ begin
   end if;
 end $$;
 create index if not exists fee_cards_updated_idx on fee_cards (updated_at);
+
+-- ---------------------------------------------------------------- Base44 alignment (Dec 2026)
+-- Pricing moved from arrival-time tiers to a call-out per trade x time-of-day band (config.js timeBands).
+-- The band is fixed when the job is requested, so every offer on one job is priced the same way.
+alter table jobs add column if not exists band text;                    -- standard | evening | overnight
+alter table jobs add column if not exists quoted_call_out numeric(10,2); -- default-card price shown before offers
+-- A fee card now holds one call-out (the tradie's base for that trade) instead of three tier prices.
+alter table fee_cards add column if not exists callout numeric(10,2);
+alter table fee_cards alter column fast drop not null;
+alter table fee_cards alter column hour drop not null;
+alter table fee_cards alter column later drop not null;
+
+-- Territories: a tradie holds a postcode for a trade, as primary or backup, for a monthly fee.
+-- When config.js territories.exclusive is true, only active holders get that postcode's jobs.
+create table if not exists territories (
+  id           text primary key,                    -- TR-XXXXX
+  postcode     text not null,
+  suburb       text,
+  trade        text not null,
+  tradie_id    text not null references tradies(id),
+  tier         text not null check (tier in ('primary','backup')),
+  monthly_fee  numeric(10,2) not null,
+  status       text not null default 'active' check (status in ('active','pending','paused','cancelled')),
+  started_at   timestamptz not null default now(),
+  notes        text,
+  updated_by   text,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create unique index if not exists territories_one_primary on territories (postcode, trade) where tier = 'primary' and status = 'active';
+create unique index if not exists territories_one_each on territories (postcode, trade, tradie_id) where status in ('active','pending','paused');
+create index if not exists territories_tradie_idx on territories (tradie_id);
+
+-- Promo codes: single use, each adds days to a tradie's free period.
+create table if not exists promo_codes (
+  code        text primary key,                     -- INASEC-XXXXXXXX
+  days_free   int not null check (days_free between 1 and 365),
+  status      text not null default 'unused' check (status in ('unused','used','void')),
+  tradie_id   text references tradies(id),
+  used_at     timestamptz,
+  note        text,
+  created_by  text,
+  created_at  timestamptz not null default now()
+);
+
+-- Referrals: each tradie has a code; every few referred tradies who get approved earns the referrer free time.
+alter table tradies add column if not exists referral_code      text unique;
+alter table tradies add column if not exists referred_by        text references tradies(id);
+alter table tradies add column if not exists referral_rewarded  boolean not null default false;  -- counted towards the referrer
+alter table tradies add column if not exists free_months_earned int not null default 0;
+alter table tradies add column if not exists promo_code         text;
+alter table tradies add column if not exists promo_days         int not null default 0;          -- added to the free period at approval
+
+-- Tradies can reply to a customer's review once.
+alter table jobs add column if not exists review_reply    text;
+alter table jobs add column if not exists review_reply_at timestamptz;
+
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'territories_touch') then
+    create trigger territories_touch before update on territories for each row execute function touch_updated_at();
+  end if;
+end $$;

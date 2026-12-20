@@ -46,10 +46,13 @@ async function createJob(user, b) {
 
   const name = text(b.name, 60);
   if (name && name !== user.first_name) await db.q("update users set first_name = $2 where id = $1", [user.id, name]);
+  // The time-of-day band is fixed now: from the window's start for "Pick a time", otherwise from now.
+  const q = R.quote(trade.id, winStart ? winStart.getTime() : Date.now());
   const job = await db.one(`insert into jobs (id, customer_id, trade, issue, description, when_wanted, address, postcode, access,
-      customer_name, customer_phone, booking_fee, window_start, window_end) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning *`,
+      customer_name, customer_phone, booking_fee, window_start, window_end, band, quoted_call_out)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning *`,
     [jobId(), user.id, trade.id, text(b.issue, 120) || "Something else", text(b.description, 1000),
-      when, address, postcode, text(b.access, 200), name || user.first_name, user.phone, C.fees.booking, winStart, winEnd]);
+      when, address, postcode, text(b.access, 200), name || user.first_name, user.phone, C.fees.booking, winStart, winEnd, q.band, q.price]);
   await event(db, job.id, "requested", "customer", { trade: trade.id, postcode });
   const n = await J.dispatch(job);
   if (!n) await event(db, job.id, "no_tradie_online", "system", { trade: trade.id, postcode }, { alert: true });
@@ -64,7 +67,7 @@ function scheduleWindow(startMs, now = Date.now()) {
   const end = start + C.rules.windowHours * 3600000;
   if (start < now + 55 * 60000 || start > now + C.rules.scheduleDays * 86400000) return null;
   const hStart = R.sydneyHour(start), hEnd = R.sydneyHour(end - 1);
-  if (process.env.WR_IGNORE_HOURS !== "1" && (hStart < C.hours.open || hEnd >= C.hours.close || R.sydneyHour(end - 1) < hStart)) return null;
+  if (process.env.WR_IGNORE_HOURS !== "1" && !R.allDay() && (hStart < C.hours.open || hEnd >= C.hours.close || R.sydneyHour(end - 1) < hStart)) return null;
   return { start: new Date(start), end: new Date(end) };
 }
 

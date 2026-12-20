@@ -13,6 +13,13 @@
   Webhooks:  POST /sms/inbound, /voice/bridge, /voice/inbound   (?key=RELAY_WEBHOOK_KEY; from ClickSend or Twilio)
   Anyone:    GET /public-config, POST /waitlist, POST /push/subscribe (signed in)
   Ops sheet: GET /ops/export?since=, POST /ops/tick, POST /ops/action   (Authorization: Bearer OPS_SHARED_SECRET)
+  Ops console (signed in with role 'ops', or the shared secret):
+             GET /ops/overview, /ops/tradies?status=, /ops/jobs?status=, /ops/payouts?status=, /ops/fee-cards, /ops/travel?days=,
+             GET|POST /ops/territories, POST /ops/territories/:id { status }, GET /ops/territories/gaps,
+             GET|POST /ops/promo-codes, POST /ops/promo-codes/:code/void, POST /ops/action (same actions as the sheet)
+  Growth:    GET /tradie/referrals, GET /tradie/reviews, POST /tradie/reviews/:jobId/reply, GET /tradie/territories
+  Pricing:   GET /quote?trade=&at=<ms>   (what a call-out costs before any offer arrives)
+  Front ends on another origin (the Base44 web app) are allowed by CORS_ORIGINS (comma separated). Bearer tokens only, no cookies.
 */
 const { send, readJson, fail, HttpError, timingSafeEqual } = require("./_lib/http");
 const { currentUser, startSignIn, verifySignIn } = require("./_lib/auth");
@@ -22,6 +29,8 @@ const tradie = require("./_lib/tradie");
 const ops = require("./_lib/ops");
 const db = require("./_lib/db");
 const relay = require("./_lib/relay");
+const growth = require("./_lib/growth");
+const R = require("./_lib/rules");
 
 const JOB = "(WR-[A-Z0-9]{5})", ID = "([0-9a-f-]{36})";
 
@@ -30,6 +39,17 @@ function opsOnly(req) {
   const secret = process.env.OPS_SHARED_SECRET || "";
   if (secret.length < 32 || !timingSafeEqual(got, secret)) fail(401, "not_allowed");
 }
+// The ops console: a person signed in with their mobile whose users.role is 'ops', or the sheet's shared secret.
+// Returns who is acting, for the audit trail.
+async function opsPerson(req) {
+  const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const secret = process.env.OPS_SHARED_SECRET || "";
+  if (secret.length >= 32 && timingSafeEqual(got, secret)) return "ops-sheet";
+  const u = await currentUser(req);
+  if (u.role !== "ops") fail(403, "not_ops", "This needs an InaSec ops account.");
+  return u.first_name ? `${u.first_name} (${u.phone})` : u.phone;
+}
+const trade = (v) => (v ? String(v).toLowerCase() : null);
 // Where Stripe sends people back to. Comes from configuration only, never from request headers.
 function origin() {
   let u;
@@ -56,6 +76,13 @@ const routes = [
       out.db = "ok"; out.tables = r.n;
     } catch (e) { out.db = "error: " + e.message.slice(0, 120); }
     return out;
+  }],
+  ["GET", "quote", async (req) => {
+    const q = qs(req), t = String(q.get("trade") || ""), at = Number(q.get("at")) || Date.now();
+    const p = R.quote(t, at);
+    if (!p) fail(400, "bad_trade", "Choose a trade.");
+    return { trade: t, band: p.band, band_label: p.label, multiplier: p.multiplier, call_out: p.price,
+      booking_fee: R.C().fees.booking, total: R.total(p.price), bands: R.C().timeBands };
   }],
   ["POST", "auth/start", async (req, b) => startSignIn(req, b)],
   ["POST", "auth/verify", async (req, b) => verifySignIn(req, b)],
@@ -103,6 +130,15 @@ const routes = [
   ["POST", `tradie/jobs/${JOB}/rate-customer`, async (req, b, m) => tradie.rateCustomer(await currentUser(req), m[1], b)],
   ["GET", "tradie/earnings", async (req) => tradie.earnings(await currentUser(req))],
   ["GET", "tradie/history", async (req) => tradie.history(await currentUser(req))],
+  ["GET", "tradie/referrals", async (req) => growth.myReferrals(await tradie.mine(await currentUser(req)))],
+  ["GET", "tradie/reviews", async (req) => growth.myReviews(await tradie.mine(await currentUser(req)))],
+  ["POST", `tradie/reviews/${JOB}/reply`, async (req, b, m) => growth.replyToReview(await tradie.mine(await currentUser(req)), m[1], b)],
+  ["GET", "tradie/territories", async (req) => {
+    const t = await tradie.mine(await currentUser(req));
+    const list = await growth.listTerritories({ tradie_id: t.id });
+    return { territories: list, monthly: list.filter((z) => z.status === "active").reduce((a, z) => a + z.monthly_fee, 0),
+      exclusive: !!R.C().territories.exclusive, fee_per_month: R.C().territories.feePerMonth };
+  }],
   ["POST", "tradie/payouts/setup", async (req) => tradie.stripeOnboard(await currentUser(req), origin())],
   ["GET", "tradie/payouts/status", async (req) => tradie.stripeStatus(await currentUser(req))],
   ["POST", "tradie/payouts/dashboard", async (req) => tradie.stripeDashboard(await currentUser(req))],
@@ -116,7 +152,23 @@ const routes = [
   // ops sheet
   ["GET", "ops/export", async (req) => { opsOnly(req); const t = await ops.tick(); return Object.assign(await ops.exportSince(qs(req).get("since")), { tick: t }); }],
   ["POST", "ops/tick", async (req) => { opsOnly(req); return ops.tick(); }],
-  ["POST", "ops/action", async (req, b) => { opsOnly(req); return ops.action(b, b.by); }],
+  ["POST", "ops/action", async (req, b) => { const who = await opsPerson(req); return ops.action(b, who === "ops-sheet" ? b.by : who); }],
+
+  // ops console (signed-in ops people)
+  ["GET", "ops/overview", async (req) => { await opsPerson(req); return growth.overview(); }],
+  ["GET", "ops/tradies", async (req) => { await opsPerson(req); return { tradies: await growth.tradies(qs(req).get("status")) }; }],
+  ["GET", "ops/jobs", async (req) => { await opsPerson(req); return { jobs: await growth.jobs(qs(req).get("status"), Number(qs(req).get("limit")) || 100) }; }],
+  ["GET", "ops/payouts", async (req) => { await opsPerson(req); return { payouts: await growth.payouts(qs(req).get("status")) }; }],
+  ["GET", "ops/fee-cards", async (req) => { await opsPerson(req); return { fee_cards: await growth.feeCards() }; }],
+  ["GET", "ops/travel", async (req) => { await opsPerson(req); return growth.travelStats(Math.min(365, Number(qs(req).get("days")) || 30)); }],
+  ["GET", "ops/territories", async (req) => { await opsPerson(req); const q = qs(req);
+    return { territories: await growth.listTerritories({ tradie_id: q.get("tradie_id"), postcode: q.get("postcode"), trade: trade(q.get("trade")) }) }; }],
+  ["GET", "ops/territories/gaps", async (req) => { await opsPerson(req); return { gaps: await growth.territoryGaps() }; }],
+  ["POST", "ops/territories", async (req, b) => growth.assignTerritory(b, await opsPerson(req))],
+  ["POST", "ops/territories/(TR-[A-Z0-9]{5})", async (req, b, m) => growth.setTerritoryStatus(m[1], b.status, await opsPerson(req))],
+  ["GET", "ops/promo-codes", async (req) => { await opsPerson(req); return { codes: await growth.listPromos() }; }],
+  ["POST", "ops/promo-codes", async (req, b) => growth.createPromo(b, await opsPerson(req))],
+  ["POST", "ops/promo-codes/([A-Z0-9-]{4,30})/void", async (req, b, m) => growth.voidPromo(m[1], await opsPerson(req))],
 ];
 
 function qs(req) { return new URL(req.url, "http://x").searchParams; }
@@ -128,7 +180,22 @@ function routeOf(req) {
   return p.replace(/^\/+/, "");
 }
 
+// Browsers on another origin (the Base44 web app, the test console). Only origins listed in CORS_ORIGINS.
+function cors(req, res) {
+  const origin = String(req.headers.origin || "");
+  const allowed = String(process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!origin || !allowed.includes(origin)) return false;
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
+  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS");
+  res.setHeader("Access-Control-Max-Age", "600");
+  return true;
+}
+
 module.exports = async (req, res) => {
+  const corsOk = cors(req, res);
+  if (req.method === "OPTIONS") { res.statusCode = corsOk ? 204 : 403; return res.end(); }
   try {
     const path = routeOf(req);
     for (const [method, pattern, fn] of routes) {

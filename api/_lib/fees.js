@@ -1,13 +1,12 @@
 /*
-  Fee cards: what each tradie charges for a call-out, and what share InaSec keeps.
+  Fee cards: what a tradie charges for a call-out, and what share InaSec keeps.
 
-  A card has three call-out prices, one per arrival tier (config.js callOutTiers):
-    fast   arrives within 30 minutes
-    hour   arrives within 1 hour
-    later  arrives later in the day (or in a window the customer scheduled)
-  and platform_pct, the share of the call-out InaSec keeps (e.g. 0.30). The tradie gets the rest.
+  Since Dec 2026 a call-out is priced per trade and multiplied by the time-of-day band the job was requested in
+  (config.js trades[].callout and timeBands). A card can replace the trade's base call-out with the tradie's own
+  (callout, in dollars, before the band multiplier) and sets platform_pct, the share of the call-out InaSec keeps
+  (e.g. 0.30). The tradie gets the rest. A card with no callout keeps the trade's base price and only sets the share.
 
-  Cards are set by ops in the Ops sheet ("Fee cards" tab) and can be scoped:
+  Cards are set by ops (Ops sheet "Fee cards" tab, or the ops console) and can be scoped:
     tradie + trade   this tradie, this repair type        (most specific, wins)
     tradie only      this tradie, any repair type
     trade only       everyone, this repair type
@@ -22,20 +21,16 @@ const db = require("./db");
 const R = require("./rules");
 
 const num = db.num;
-const KEYS = ["fast", "hour", "later"];
 
 function defaults() {
-  const C = R.C();
-  const card = { id: null, scope: "default", platform_pct: Number(C.fees.platformShare) };
-  for (const t of C.callOutTiers) card[t.key] = Number(t.price);
-  return card;
+  return { id: null, scope: "default", callout: null, platform_pct: Number(R.C().fees.platformShare) };
 }
 
 const shape = (r) => r && {
   id: r.id, tradie_id: r.tradie_id || null, trade: r.trade || null,
-  fast: num(r.fast), hour: num(r.hour), later: num(r.later), platform_pct: Number(r.platform_pct),
+  callout: r.callout === null || r.callout === undefined ? null : num(r.callout), platform_pct: Number(r.platform_pct),
   scope: r.tradie_id ? (r.trade ? "tradie_trade" : "tradie") : (r.trade ? "trade" : "everyone"),
-  note: r.note || null,
+  active: r.active !== false, note: r.note || null,
 };
 
 // The card that applies to this tradie for this kind of job.
@@ -46,27 +41,36 @@ async function cardFor(tradieId, trade, runner = db) {
   return r ? shape(r) : defaults();
 }
 
-// Every price a tradie could be offered for a job, in dollars, for the offer screen.
-function priceList(card) {
-  return R.C().callOutTiers.map((t) => {
-    const price = Number(card[t.key]);
-    return { key: t.key, label: t.label, max_min: t.maxMin, price, you_get: R.split(price, card.platform_pct).amount };
+// What this tradie would be paid for this job, for the offer screen. One price: the job's band is already fixed.
+function priceForJob(card, job) {
+  const p = R.priceFor(job.trade, job.band || R.bandAt(Date.now()).key, card);
+  if (!p) return null;
+  return { band: p.band, label: p.label, multiplier: p.multiplier, price: p.price, you_get: R.split(p.price, card.platform_pct).amount };
+}
+
+// Every band's price for one trade, for the tradie's own rates page.
+function priceList(card, trade) {
+  return R.C().timeBands.map((b) => {
+    const p = R.priceFor(trade, b.key, card);
+    return { band: b.key, label: b.label, hours: b.hours, price: p.price, you_get: R.split(p.price, card.platform_pct).amount };
   });
 }
 
 function validCard(b) {
   const out = {};
-  for (const k of KEYS) {
-    const v = Number(b[k]);
-    if (!Number.isFinite(v) || v < 20 || v > 2000) return { error: `${k} must be a dollar amount between 20 and 2000` };
-    out[k] = R.round2(v);
+  const raw = b.callout;
+  if (raw === undefined || raw === null || raw === "") out.callout = null;
+  else {
+    const v = Number(raw);
+    if (!Number.isFinite(v) || v < 20 || v > 2000) return { error: "callout must be a dollar amount between 20 and 2000" };
+    out.callout = R.round2(v);
   }
   // Accept 30, "30%", or 0.3.
   let p = Number(String(b.platform_pct ?? "").replace("%", ""));
   if (p > 1) p = p / 100;
-  if (!Number.isFinite(p) || p < 0 || p > 0.6) return { error: "platform_pct must be between 0% and 60%" };
+  if (String(b.platform_pct ?? "") === "" || !Number.isFinite(p) || p < 0 || p > 0.6) return { error: "platform_pct must be between 0% and 60%" };
   out.platform_pct = Math.round(p * 10000) / 10000;
   return out;
 }
 
-module.exports = { cardFor, priceList, defaults, validCard, shape, KEYS };
+module.exports = { cardFor, priceForJob, priceList, defaults, validCard, shape };
