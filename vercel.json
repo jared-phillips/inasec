@@ -64,5 +64,6 @@
   },
   "regions": [
     "syd1"
-  ]
+  ],
+  "buildCommand": "if [ \"$VERCEL_ENV\" = \"preview\" ] && [ \"$DEV_CONSOLE\" = \"1\" ]; then npm run db:migrate; else echo \"No migration in this build\"; fi"
 }

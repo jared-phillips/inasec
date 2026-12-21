@@ -27,7 +27,7 @@ The Base44 web app is being rewired to use this API as its only back end. Decisi
 - Kept from tradetap: the 2-minute broadcast, phone sign-in, Stripe Connect payouts, the $49 cancellation rules and live tracking.
 - Set `CORS_ORIGINS` to the Base44 app's origin(s). The Ops sheet's Apps Script needs redeploying for the new Fee cards columns.
 
-**Test console.** On a preview deployment with `DEV_CONSOLE=1` (never production: the endpoints 404 when `VERCEL_ENV=production`), open `/console/` to play customer, tradies and ops at once: sign in test mobiles without texts, make approved tradies with territories, request, offer, book with a Stripe test card, drive, move the clock to test lateness, finish and confirm, with the job's timeline from the API. The component gallery is `/dev` on the Base44 app.
+**Test console.** Previews must have their own Neon database branch (Neon integration: preview branching on), never production's. Preview builds with `DEV_CONSOLE=1` apply `schema.sql` to that branch automatically. On a preview deployment with `DEV_CONSOLE=1` (never production: the endpoints 404 when `VERCEL_ENV=production`), open `/console/` to play customer, tradies and ops at once: sign in test mobiles without texts, make approved tradies with territories, request, offer, book with a Stripe test card, drive, move the clock to test lateness, finish and confirm, with the job's timeline from the API. The component gallery is `/dev` on the Base44 app.
 
 The Arrival-time pricing described below is superseded.
 
