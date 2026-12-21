@@ -106,3 +106,46 @@ test("the console page drives a job: sign in, seed a tradie, request, offer", as
   w.close();
   assert.deepStrictEqual(errors, []);
 });
+
+test("one-click runs: normal, late and free cancellation all tick every step", async () => {
+  const fs = require("fs"), path = require("path");
+  const { JSDOM, VirtualConsole, ResourceLoader } = require("jsdom");
+  const root = path.join(__dirname, "..");
+  process.env.STRIPE_SECRET_KEY = "sk_test_" + "x".repeat(20);
+  // The fake Stripe authorises a hold the way the real one does with pm_card_visa.
+  S.paymentIntents.confirm = async (pid) => { S.authorise(pid); return { id: pid, status: S.intents[pid].status, amount: S.intents[pid].amount }; };
+  const errors = [];
+  const vc = new VirtualConsole(); vc.on("jsdomError", (e) => errors.push(e.message));
+  class Loader extends ResourceLoader { fetch(url) { return /config\.js/.test(url) ? Promise.resolve(fs.readFileSync(path.join(root, "assets/js/config.js"))) : Promise.resolve(Buffer.from("")); } }
+  const dom = new JSDOM(fs.readFileSync(path.join(root, "console/index.html"), "utf8"), {
+    url: "https://preview.example/console/", runScripts: "dangerously", resources: new Loader(), pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(win) {
+      win.fetch = async (url, o = {}) => {
+        const p = String(url).replace(/^\/api\/v1\//, "");
+        const tok = (o.headers && o.headers.Authorization || "").replace("Bearer ", "") || null;
+        const r = await api(o.method || "GET", p, o.body ? JSON.parse(o.body) : undefined, tok);
+        return { ok: r.status === 200, status: r.status, json: async () => r.body };
+      };
+    },
+  });
+  const w = dom.window, $ = (s) => w.document.querySelector(s);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await new Promise((r) => w.addEventListener("load", r));
+  for (const kind of ["normal", "late", "cancel"]) {
+    $(`[data-run="${kind}"]`).dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    for (let i = 0; i < 200 && !$("#verdict").textContent; i++) await wait(50);
+    const steps = [...w.document.querySelectorAll("#steps li")].map((li) => li.className + ": " + li.textContent);
+    assert.match($("#verdict").textContent, /Everything worked/, kind + "\n" + steps.join("\n"));
+    if (kind === "late") assert.ok(steps.some((s) => /Forfeited/.test(s)), steps.join("\n"));
+    if (kind === "normal") assert.ok(steps.some((s) => /\$126\.00 ready for Bea/.test(s)), steps.join("\n"));
+  }
+  w.close();
+  assert.deepStrictEqual(errors, []);
+});
+
+test("the console won't pay a hold with a live Stripe key", async () => {
+  process.env.STRIPE_SECRET_KEY = "sk_live_" + "x".repeat(20);
+  const r = await api("POST", "dev/pay-hold", { payment_intent: "pi_whatever" });
+  assert.strictEqual(r.status, 409);
+  process.env.STRIPE_SECRET_KEY = "sk_test_" + "x".repeat(20);
+});

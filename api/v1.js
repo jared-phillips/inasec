@@ -63,6 +63,7 @@ function origin() {
 const routes = [
   ["GET", "public-config", async () => ({
     dev_console: dev.enabled(),
+    stripe_test: dev.enabled() ? /^sk_test_/.test(process.env.STRIPE_SECRET_KEY || "") : undefined,
     stripe_pk: process.env.STRIPE_PUBLISHABLE_KEY || null,
     sign_in: (process.env.AUTH_SECRET || "").length >= 32,
     vapid_public_key: process.env.VAPID_PUBLIC_KEY || null,
@@ -161,6 +162,8 @@ const routes = [
   ["POST", "dev/seed-tradie", async (req, b) => dev.seedTradie(b)],
   ["POST", "dev/time-travel", async (req, b) => dev.timeTravel(b)],
   ["GET", `dev/events/${JOB}`, async (req, b, m) => dev.events(m[1])],
+  ["POST", "dev/reset-area", async (req, b) => dev.resetArea(b)],
+  ["POST", "dev/pay-hold", async (req, b) => dev.payHold(b)],
   ["POST", "dev/tick", async () => { if (!dev.enabled()) fail(404, "not_found", "No such endpoint."); return ops.tick(); }],
 
   // ops console (signed-in ops people)

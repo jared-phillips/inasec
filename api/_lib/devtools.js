@@ -100,4 +100,33 @@ async function events(jobId) {
   return { events: await db.q("select id, kind, actor, tradie_id, detail, created_at from job_events where job_id = $1 order by id", [jobId]) };
 }
 
-module.exports = { enabled, signIn, seedTradie, timeTravel, events, TEST_PHONE };
+/*
+  Start a test run with a clean slate in one postcode and trade: cancel earlier test-console territories there (so
+  the postcode doesn't fill up after a few runs) and close any test jobs still open. Real tradies' territories and
+  real jobs are never touched: only rows the console made (notes 'test console', test mobiles).
+*/
+async function resetArea(b) {
+  guard();
+  const postcode = String(b.postcode || "2034"), trade = String(b.trade || "plumber");
+  const z = await db.q(`update territories set status = 'cancelled', updated_by = 'test console'
+    where postcode = $1 and trade = $2 and notes = 'test console' and status <> 'cancelled' returning id`, [postcode, trade]);
+  const j = await db.q(`update jobs set status = 'cancelled', cancelled_at = now() where status in ('offers','booked','on_way','close_by','arrived')
+    and customer_phone ~ '^\\+6140000\\d{4}$' returning id`);
+  return { territories_cleared: z.length, jobs_closed: j.length };
+}
+
+/*
+  Authorise a booking's card hold with Stripe's test card (pm_card_visa), so a whole job can be run with one click.
+  Only with a Stripe TEST key (sk_test_): with a live key this refuses, whatever else is set.
+*/
+async function payHold(b) {
+  guard();
+  if (!/^sk_test_/.test(process.env.STRIPE_SECRET_KEY || "")) fail(409, "not_test_mode", "This deployment's Stripe key isn't a test key, so the console won't pay holds.");
+  const p = await db.one("select * from payments where stripe_payment_intent = $1 and kind = 'call_out'", [String(b.payment_intent || "")]);
+  if (!p) fail(404, "not_found", "No booking hold with that ID.");
+  const { stripe } = require("./pay");
+  const pi = await stripe().paymentIntents.confirm(p.stripe_payment_intent, { payment_method: "pm_card_visa", return_url: (process.env.APP_URL || "https://inasec.com.au") + "/console/" });
+  return { status: pi.status, amount: pi.amount / 100 };
+}
+
+module.exports = { enabled, signIn, seedTradie, timeTravel, events, resetArea, payHold, TEST_PHONE };
