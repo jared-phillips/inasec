@@ -327,7 +327,7 @@
       ["The customer asks for a plumber now and sees the price first", function () {
         var area = C.zoneAreas.find(function (a) { return a.pc === postcode; });
         return call("POST", "jobs", { trade: trade, issue: "Burst or leaking pipe", description: "One-click test", when: "now",
-          address: "1 Test St, " + area.name.split(",")[0] + " NSW " + postcode, postcode: postcode, access: "Front door", name: "Jane" }, X.c)
+          address: "40 Arden St, Coogee NSW " + postcode, postcode: postcode, access: "Front door", name: "Jane" }, X.c)
           .then(function (j) { X.job = j.id;
             if (j.status !== "offers" || !j.quote) throw new Error("The job didn't go out to tradies.");
             return "Job " + j.id + " sent. Price shown up front: " + money2(j.quote.total) + " (" + j.band + " rate, booking fee included)."; });
@@ -371,7 +371,9 @@
           .then(function () { return call("POST", "tradie/jobs/" + X.job + "/track", { lat: area.lat + 0.02, lng: area.lng, accuracy: 15, heading: 180 }, X.b); })
           .then(function () { return call("POST", "tradie/jobs/" + X.job + "/track", { lat: area.lat + 0.008, lng: area.lng, accuracy: 15, heading: 180 }, X.b); })
           .then(function () { return call("GET", "jobs/" + X.job, null, X.c); })
-          .then(function (j) { if (!j.tracking) throw new Error("The customer can't see her location."); return "Customer sees her " + (j.tracking.away_m / 1000).toFixed(1) + " km away."; });
+          .then(function (j) { if (!j.tracking) throw new Error("The customer can't see her location.");
+            return j.tracking.away_m == null ? "Customer sees her on the map. (No distance shown: the address couldn't be placed on the map.)"
+              : "Customer sees her " + (j.tracking.away_m / 1000).toFixed(1) + " km away" + (j.tracking.eta_min ? ", about " + j.tracking.eta_min + " min." : "."); });
       }]);
     if (kind === "late") {
       steps.push(["40 minutes pass (we wind the clock forward)", function () {
