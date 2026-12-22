@@ -43,4 +43,21 @@ function timingSafeEqual(a, b) {
   return x.length === y.length && x.length > 0 && require("crypto").timingSafeEqual(x, y);
 }
 
-module.exports = { HttpError, fail, send, readJson, readRaw, text, timingSafeEqual };
+/*
+  Cross-site calls from browsers on other addresses (the Base44 apps). Allowed: CORS_ORIGINS (comma-separated)
+  plus ALLOWED_ORIGIN (the main site). Answers true when the caller's origin is on the list.
+*/
+function cors(req, res, methods = "GET, POST, PUT, PATCH, OPTIONS") {
+  const origin = String(req.headers.origin || "");
+  const allowed = String(process.env.CORS_ORIGINS || "").split(",").concat(process.env.ALLOWED_ORIGIN || "")
+    .map((s) => s.trim()).filter(Boolean);
+  if (!origin || !allowed.includes(origin)) return false;
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
+  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  res.setHeader("Access-Control-Allow-Methods", methods);
+  res.setHeader("Access-Control-Max-Age", "600");
+  return true;
+}
+
+module.exports = { HttpError, fail, send, readJson, readRaw, text, timingSafeEqual, cors };
