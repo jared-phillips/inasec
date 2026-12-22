@@ -21,7 +21,7 @@
   Pricing:   GET /quote?trade=&at=<ms>   (what a call-out costs before any offer arrives)
   Front ends on another origin (the Base44 web app) are allowed by CORS_ORIGINS (comma separated). Bearer tokens only, no cookies.
 */
-const { send, readJson, fail, HttpError, timingSafeEqual } = require("./_lib/http");
+const { send, readJson, fail, HttpError, timingSafeEqual, cors } = require("./_lib/http");
 const { currentUser, startSignIn, verifySignIn } = require("./_lib/auth");
 const sms = require("./_lib/sms");
 const customer = require("./_lib/customer");
@@ -193,17 +193,6 @@ function routeOf(req) {
 }
 
 // Browsers on another origin (the Base44 web app, the test console). Only origins listed in CORS_ORIGINS.
-function cors(req, res) {
-  const origin = String(req.headers.origin || "");
-  const allowed = String(process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
-  if (!origin || !allowed.includes(origin)) return false;
-  res.setHeader("Access-Control-Allow-Origin", origin);
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS");
-  res.setHeader("Access-Control-Max-Age", "600");
-  return true;
-}
 
 module.exports = async (req, res) => {
   const corsOk = cors(req, res);

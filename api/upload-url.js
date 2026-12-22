@@ -14,7 +14,7 @@
 */
 const db = require("./_lib/db");
 const { currentUser } = require("./_lib/auth");
-const { HttpError } = require("./_lib/http");
+const { HttpError, cors } = require("./_lib/http");
 const { KINDS, TYPES, list, remove, signedWrite } = require("./_lib/docs");
 
 const MAX = 10 * 1024 * 1024;
@@ -30,10 +30,9 @@ async function folderFor(userId) {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", process.env.ALLOWED_ORIGIN || "*");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  const corsOk = cors(req, res, "POST, OPTIONS");
   res.setHeader("Cache-Control", "no-store");
-  if (req.method === "OPTIONS") return res.status(204).end();
+  if (req.method === "OPTIONS") return res.status(corsOk ? 204 : 403).end();
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
 
   try {

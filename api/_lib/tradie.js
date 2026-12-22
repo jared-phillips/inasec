@@ -32,9 +32,15 @@ function parseDate(v) {
   if (!v) return null;
   const s = String(v).trim();
   let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
-  m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return m ? s : null;
+  const iso = m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : (s.match(/^(\d{4})-(\d{2})-(\d{2})$/) ? s : null);
+  return iso && saneYear(iso) ? iso : null;
+}
+
+// Typos like 0034 or 20300 would otherwise save. An expiry within 2 years past to 30 years ahead is believable.
+function saneYear(iso) {
+  const y = Number(iso.slice(0, 4)), now = new Date().getFullYear();
+  if (!(y >= now - 2 && y <= now + 30)) fail(400, "bad_date", "Check the year on that date.");
+  return true;
 }
 
 function profileFields(b) {
@@ -605,5 +611,5 @@ async function history(user) {
   return { jobs: await Promise.all(rows.map((j) => J.tradieJobView(j, t.id))) };
 }
 
-module.exports = { mine, apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
+module.exports = { _parseDate: parseDate, mine, apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
   setStatus, track, stopTracking, noAccess, noAccessPhotoUrl, handBack, rateCustomer, messages, sendMessage, call, earnings, history, saveDraft };
