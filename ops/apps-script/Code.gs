@@ -1302,6 +1302,9 @@ function onOpsEdit(e) {
     if (!id) return;
     if (name === 'status') body = { action: 'tradie_status', tradie_id: id, status: String(e.value || '') };
     if (name === 'notes') body = { action: 'tradie_notes', tradie_id: id, notes: String(r.getValue() || '') };
+    // ID check result: saved in the app (which deletes the photo ID), otherwise the next sync would blank it.
+    if (name === 'id_check' && ['Passed', 'Failed'].indexOf(String(e.value || '')) !== -1)
+      body = { action: 'id_check', tradie_id: id, result: String(e.value), note: String(cell('id_check_note') || '') };
     if (name === 'google_rating' || name === 'google_count') body = { action: 'tradie_google', tradie_id: id, google_rating: cell('google_rating'), google_count: cell('google_count') };
   } else {
     const id = cell('job_id');

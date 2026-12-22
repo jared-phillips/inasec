@@ -216,6 +216,24 @@ async function action(b, by) {
         body: t.payouts_enabled ? "Go online to start getting jobs." : "Set up payouts, then go online to get jobs.", url: "/app/pro.html" });
       return { ok: true, tradie_id: t.id, status: t.status };
     }
+    case "id_check": {
+      // Passed/Failed picked in the Ops sheet: the same as the ID check screen. Save the result and the access
+      // log, then delete the photo ID (licence and insurance stay as evidence). Without this the sheet's next
+      // sync put the app's blank value back over what was typed.
+      if (!["Passed", "Failed"].includes(b.result)) fail(400, "bad_result", "Pick Passed or Failed.");
+      const D = require("./docs");
+      const t = await D.getTradie(b.tradie_id);
+      if (!t) fail(404, "not_found");
+      await D.saveDecision({ tradie_id: t.id, result: b.result, checked_by: `${who} (Ops sheet)`, note: text(b.note, 500) });
+      let deleted = 0;
+      if (t.docs_ref) {
+        await D.audit({ actor: who, action: `decision:${b.result}`, docs_ref: t.docs_ref, detail: "from the Ops sheet" });
+        const ids = (await D.list(t.docs_ref)).filter((o) => o.id && o.name.startsWith("id.")).map((o) => `${t.docs_ref}/${o.name}`);
+        try { await D.remove(ids); deleted = ids.length; await D.stampPurged(t.docs_ref); }
+        catch (e) { console.error("id delete failed", t.docs_ref, e.message); }   // the daily purge is the backstop
+      }
+      return { ok: true, tradie_id: t.id, id_check: b.result, id_deleted: deleted };
+    }
     case "tradie_notes":
       await db.q("update tradies set ops_notes = $2 where id = $1", [b.tradie_id, text(b.notes, 2000)]);
       return { ok: true };
