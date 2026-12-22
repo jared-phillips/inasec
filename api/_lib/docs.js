@@ -129,8 +129,20 @@ function reviewer(req) {
   return null;
 }
 
+// The ops console: someone signed in with their mobile whose users.role is 'ops' (as well as ADMIN_TOKEN holders).
+async function reviewerOrOps(req) {
+  const named = reviewer(req);
+  if (named) return named;
+  try {
+    const { currentUser } = require("./auth");
+    const u = await currentUser(req, false);
+    if (u && u.role === "ops") return u.first_name ? `${u.first_name} (${u.phone})` : u.phone;
+  } catch (_) { /* not signed in, or expired */ }
+  return null;
+}
+
 module.exports = {
   KINDS, TYPES, REF,
   list, remove, signedRead, signedWrite, audit, getTradie, saveDecision, stampPurged,
-  reviewer, setStorage,
+  reviewer, reviewerOrOps, setStorage,
 };

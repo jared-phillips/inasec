@@ -49,7 +49,7 @@ const LISTS = {
   payout_status: ['waiting_confirmation', 'scheduled', 'paid', 'forfeited', 'held', 'failed'],
   offer_status: ['sent', 'chosen', 'not_chosen', 'withdrawn', 'expired', 'handed_back'],
   ops_action: ['hold_payout', 'release_payout', 'cancel_and_refund'],
-  tier: ['fast', 'hour', 'later'],
+  tier: ['standard', 'evening', 'overnight'],   // time-of-day band the offer was priced in (Dec 2026)
   quote_status: ['sent', 'approved', 'declined', 'paid', 'failed', 'withdrawn'],
   payment_status: ['pending', 'held', 'captured', 'cancelled', 'failed', 'refunded'],
   payout_state: ['pending', 'held', 'released', 'forfeited', 'failed', 'reversed'],
@@ -102,8 +102,8 @@ const SCHEMA = {
   // Leave tradie_id blank for everyone, trade blank for every repair type. A new row gets its fee_card_id from the app.
   'Fee cards': {
     key: 'fee_card_id',
-    cols: [['fee_card_id', 't'], ['tradie_id', 't'], ['business_name', 't'], ['trade', 't', 'trades'], ['fast_30min', 'cur'],
-      ['within_1hr', 'cur'], ['later_today', 'cur'], ['wizz_pct', 'n'], ['switched_off', 'b'], ['note', 't'], ['updated_by', 't'], ['updated_at', 'dt']],
+    cols: [['fee_card_id', 't'], ['tradie_id', 't'], ['business_name', 't'], ['trade', 't', 'trades'], ['callout', 'cur'],
+      ['wizz_pct', 'n'], ['switched_off', 'b'], ['note', 't'], ['updated_by', 't'], ['updated_at', 'dt']],
     fx: []
   },
   Messages: {
@@ -433,7 +433,7 @@ function buildReadme_(sh) {
     ['Tradies: one row per application or tradie. Key: tradie_id.', ''],
     ['Jobs: one row per customer request. Key: job_id. tradie_id points at the Tradies tab.', ''],
     ['Offers: one row per tradie offer on a job.', ''],
-    ['Fee cards: what each tradie charges for a call-out (arrives in 30 min, within 1 hour, later today) and the share InaSec keeps (wizz_pct, e.g. 30). Edit a row and it saves to the app. Blank tradie_id = everyone; blank trade = every repair type. The most specific card wins. Tick switched_off to stop using a card. Changes apply to new offers only.', ''],
+    ['Fee cards: a tradie\'s own day-rate call-out (callout; blank = the trade\'s standard; evenings are 1.5x and overnight 2x) and the share InaSec keeps (wizz_pct, e.g. 30). Edit a row and it saves to the app. Blank tradie_id = everyone; blank trade = every repair type. The most specific card wins. Tick switched_off to stop using a card. Changes apply to new offers only.', ''],
     ['Messages: every message between customers and tradies. Neither side sees the other\'s number.', ''],
     ['Payments, Payouts: card payments and tradie payouts, copied from the app every minute. (Quotes is no longer used: repair work is agreed between the customer and the tradie.)', ''],
     ['Working from this sheet: change Tradies > status to approve (active) or pause (suspended) a tradie. Use Jobs > ops_action to hold or release a payout, or cancel and refund a job. Notes save back to the app.', ''],
@@ -794,6 +794,7 @@ function handleJobRequest_(p) {
   return { job_id: id, job_token: token, booking_fee: Number(cfg_('booking_fee')), eligible: eligible.length };
 }
 
+// LEGACY (pre-API sheet flow, superseded by api/v1). Arrival-time tiers are no longer how InaSec prices call-outs.
 function tierFor_(eta) {
   for (let i = 1; i <= 3; i++) if (Number(eta) <= Number(cfg_('tier' + i + '_max_min'))) return Number(cfg_('tier' + i + '_price'));
   return null;
@@ -1290,11 +1291,11 @@ function onOpsEdit(e) {
   let body = null;
   if (tab === 'Fee cards') {
     if (['fee_card_id', 'business_name', 'updated_by', 'updated_at'].indexOf(name) !== -1) return;
-    // Save once the three prices and the share are all filled in.
-    const need = ['fast_30min', 'within_1hr', 'later_today', 'wizz_pct'];
+    // Save once the share is filled in. callout is optional: blank keeps the trade's standard call-out.
+    const need = ['wizz_pct'];
     if (need.some(k => cell(k) === '')) { toast_('Fee card: fill in ' + need.join(', ') + ' and it will save.'); return; }
     body = { action: 'fee_card_save', fee_card_id: String(cell('fee_card_id') || ''), tradie_id: String(cell('tradie_id') || '').trim(),
-      trade: String(cell('trade') || '').trim(), fast_30min: cell('fast_30min'), within_1hr: cell('within_1hr'), later_today: cell('later_today'),
+      trade: String(cell('trade') || '').trim(), callout: cell('callout'),
       wizz_pct: cell('wizz_pct'), active: cell('switched_off') !== true, note: String(cell('note') || '') };
   } else if (tab === 'Tradies') {
     const id = cell('tradie_id');

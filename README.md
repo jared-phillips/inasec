@@ -16,6 +16,21 @@ Plain HTML/CSS/JS, no build step. The marketing pages go into Webflow, and `app/
 - **Tradie onboarding:** a 4-step application (business, trades and area, licence and insurance, agreements). ABN and NSW licence are checked automatically on submit, then our team reviews and approves the tradie from the ops sheet. A 15-minute call is optional (Google Calendar booking page), and tradies can skip setup and set up payouts while they wait. No police check. Free for 12 months, then $99/month.
 - **Storms:** tradies get alerted when the Bureau of Meteorology (BOM) issues storm warnings, and can set the days they usually work.
 
+## Base44 alignment (Dec 2026)
+
+The Base44 web app is being rewired to use this API as its only back end. Decisions adopted from it (20 Dec 2026):
+
+- **Pricing:** one call-out per trade (`config.js trades[].callout`) times the time-of-day band the job is requested in: standard 8am to 6pm, evening 6pm to 10pm (1.5x), overnight 10pm to 8am (2x). Open 24/7. A fee card can set a tradie's own base call-out. Arrival time no longer changes the price; it only ranks offers. `GET /api/v1/quote` shows the price before offers.
+- **Territories:** exclusive and paid. A tradie holds a postcode + trade as primary (one) or backup (up to two), $199/month each by default. Only active holders get that postcode's jobs, still as a 2-minute broadcast. The monthly fee is recorded, not yet billed automatically.
+- **Promo codes** (single use, extra free days at approval) and **referrals** (every 3 referred tradies who get approved = 30 free days for the referrer).
+- **Review replies**, **travel stats** (promised vs actual arrival) and an **ops console API** (`/api/v1/ops/*`, signed in with a mobile whose `users.role` is `ops`).
+- Kept from tradetap: the 2-minute broadcast, phone sign-in, Stripe Connect payouts, the $49 cancellation rules and live tracking.
+- Set `CORS_ORIGINS` to the Base44 app's origin(s). The Ops sheet's Apps Script needs redeploying for the new Fee cards columns.
+
+**Test console.** On a preview deployment with `DEV_CONSOLE=1` (never production: the endpoints 404 when `VERCEL_ENV=production`), open `/console/` to play customer, tradies and ops at once: sign in test mobiles without texts, make approved tradies with territories, request, offer, book with a Stripe test card, drive, move the clock to test lateness, finish and confirm, with the job's timeline from the API. The component gallery is `/dev` on the Base44 app.
+
+The Arrival-time pricing described below is superseded.
+
 ## Status (22 Oct 2026)
 
 Production build done: Vercel functions + Neon Postgres + Google phone sign-in + Stripe Connect, with the Ops Google Sheet as a live mirror and ops console. **Setup steps: `docs/production-setup.md`.** Keep `live: false` in `config.js` until those are done and tested in Stripe test mode. The Airtable/Make notes in `docs/go-live.md` are historical.

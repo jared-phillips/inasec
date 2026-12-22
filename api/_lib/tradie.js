@@ -1,5 +1,6 @@
 /* Tradie actions: application, profile, Stripe payouts, going online, offers, the job itself and earnings. */
 const db = require("./db");
+const growth = require("./growth");
 const R = require("./rules");
 const J = require("./jobs");
 const M = require("./money");
@@ -90,6 +91,9 @@ async function apply(user, b) {
   const v = await verify(t);
   const vk = Object.keys(v).filter((k) => v[k] !== undefined);
   if (vk.length) t = await db.one(`update tradies set ${vk.map((k, i) => `${k} = $${i + 2}`).join(", ")} where id = $1 returning *`, [t.id, ...vk.map((k) => v[k])]);
+  // A promo code or another tradie's referral code, typed on the application (Base44 alignment, Dec 2026).
+  if (b.code || b.promo_code) await growth.applyCode(t, b.code || b.promo_code);
+  await growth.ensureReferralCode(t);
   await event(db, null, "tradie_applied", "tradie", { tradie_id: t.id, business: t.business_name, trades: t.trades, verified: t.verified }, { alert: true, tradie_id: t.id });
   return me(user);
 }
@@ -151,7 +155,9 @@ async function me(user) {
       verified: t.verified, needs_review: t.needs_review, online: t.online, payouts_enabled: t.payouts_enabled, has_stripe: !!t.stripe_account_id,
       saas_free_until: t.saas_free_until, rating: num(t.rating), rating_count: t.rating_count, jobs_done: t.jobs_done,
       google_rating: num(t.google_rating), google_count: t.google_count,
+      referral_code: t.referral_code, promo_code: t.promo_code, free_months_earned: t.free_months_earned,
     },
+    territories: await growth.listTerritories({ tradie_id: t.id }),
     stats: { today: num(today.today), pending: num(today.pending), on_time: ontime.n ? Math.round((ontime.ok / ontime.n) * 100) : 100, jobs: t.jobs_done },
   };
 }
@@ -163,7 +169,17 @@ function payoutsOpen() {
   if (!payConfigured()) fail(503, "payouts_not_open", "Payouts aren't switched on yet. You're approved and on the list \u2014 we'll text you the moment they open.");
 }
 
-async function stripeOnboard(user, origin) {
+// returnTo: a page on another InaSec front end (the Base44 portal) to come back to. Only origins listed in
+// CORS_ORIGINS are accepted, so Stripe can't be made to send a tradie anywhere else.
+function allowedReturn(returnTo) {
+  try {
+    const u = new URL(String(returnTo || ""));
+    const ok = String(process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean).includes(u.origin);
+    return ok && u.protocol === "https:" ? u.origin + u.pathname : null;
+  } catch (_) { return null; }
+}
+
+async function stripeOnboard(user, origin, returnTo) {
   payoutsOpen();
   const t = await mine(user);
   let acct = t.stripe_account_id;
@@ -194,8 +210,8 @@ async function stripeOnboard(user, origin) {
     use_case: {
       type: "account_onboarding",
       account_onboarding: {
-        refresh_url: base + "/app/pro.html#payouts-retry",
-        return_url: base + "/app/pro.html#payouts-done",
+        refresh_url: allowedReturn(returnTo) ? allowedReturn(returnTo) + "?bank=retry" : base + "/app/pro.html#payouts-retry",
+        return_url: allowedReturn(returnTo) ? allowedReturn(returnTo) + "?bank=done" : base + "/app/pro.html#payouts-done",
       },
     },
   });
@@ -264,7 +280,7 @@ async function feed(user) {
   for (const j of offersOpen) await J.sweepJob(j);
   // Each open job carries this tradie's own prices for it (their fee card for that repair type).
   const view = async (j) => Object.assign(await J.tradieJobView(j, t.id), { expires_at: J.ms(j.expires_at),
-    prices: F.priceList(await F.cardFor(t.id, j.trade)), closes_in_min: Number.isFinite(R.minutesToClose()) ? R.minutesToClose() : null });
+    price: F.priceForJob(await F.cardFor(t.id, j.trade), j), closes_in_min: Number.isFinite(R.minutesToClose()) ? R.minutesToClose() : null });
   return {
     online: t.online, status: t.status,
     job: active ? await J.tradieJobView(active, t.id) : null,
@@ -343,14 +359,16 @@ async function sendOffer(user, jobId, b) {
   const pre = await db.one("select * from jobs where id = $1", [jobId]);
   if (!pre) fail(404, "not_found", "That job has gone.");
   const card = await F.cardFor(t.id, pre.trade);
-  let eta, tier;
+  // Priced from the band fixed on the job when it was requested, and this tradie's card.
+  const p = R.priceFor(pre.trade, pre.band || R.bandAt(new Date(pre.created_at || Date.now()).getTime()).key, card);
+  if (!p) fail(400, "bad_trade", "This job's trade isn't priced.");
+  const tier = { key: p.band, price: p.price };
+  let eta;
   if (pre.window_end) {
     eta = Math.max(1, Math.round((new Date(pre.window_end).getTime() - Date.now()) / 60000));
-    tier = R.laterTier(card);
   } else {
     eta = parseInt(b.eta_min, 10);
-    tier = R.tierFor(eta, card);
-    if (!eta || eta < 5 || !tier) fail(400, "bad_eta", "Choose an arrival time for today.");
+    if (!eta || eta < 5 || eta > 600) fail(400, "bad_eta", "Choose an arrival time.");
     if (eta > R.minutesToClose()) fail(400, "after_hours", `That's after we close (${C.hours.label.replace(", every day", "")}). Choose an earlier time.`);
   }
   const busy = await db.one("select 1 from jobs where tradie_id = $1 and status = any($2::text[])", [t.id, J.ACTIVE]);
@@ -587,5 +605,5 @@ async function history(user) {
   return { jobs: await Promise.all(rows.map((j) => J.tradieJobView(j, t.id))) };
 }
 
-module.exports = { apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
+module.exports = { mine, apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
   setStatus, track, stopTracking, noAccess, noAccessPhotoUrl, handBack, rateCustomer, messages, sendMessage, call, earnings, history, saveDraft };

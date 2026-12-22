@@ -9,11 +9,18 @@
           Licence and insurance files are kept while the tradie is active (evidence of the check)
           and removed by the retention review (docs/compliance/retention.md).
 */
-const { KINDS, REF, list, remove, signedRead, audit, getTradie, saveDecision, reviewer } = require("../_lib/docs");
+const { KINDS, REF, list, remove, signedRead, audit, getTradie, saveDecision, reviewerOrOps } = require("../_lib/docs");
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  const who = reviewer(req);
+  // The ops console on another origin (Base44): only origins in CORS_ORIGINS.
+  const origin = String(req.headers.origin || "");
+  if (origin && String(process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  }
+  if (req.method === "OPTIONS") return res.status(204).end();
+  const who = await reviewerOrOps(req);
   if (!who) return res.status(401).json({ error: "Not signed in" });
 
   if (req.method === "GET") {

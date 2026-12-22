@@ -60,8 +60,18 @@ async function migrate() {
     const sql = fs.readFileSync(file, "utf8"), at = sql.indexOf(MARK_31OCT);
     if (at > -1) await pool.query(sql.slice(at));
   }
+  // 20 Dec 2026: band pricing, territories, promo codes, referrals, review replies. Same pattern: the block from its
+  // marker to the end is all "if not exists", applied once to a database that doesn't have territories yet.
+  const has20 = await pool.query("select to_regclass('public.territories') as t");
+  if (!(has20.rows[0] && has20.rows[0].t)) {
+    const fs = require("fs"), path = require("path");
+    const file = [path.join(__dirname, "schema.sql"), path.join(process.cwd(), "api/_lib/schema.sql")].find((f) => fs.existsSync(f));
+    const sql = fs.readFileSync(file, "utf8"), at = sql.indexOf(MARK_20DEC);
+    if (at > -1) await pool.query(sql.slice(at));
+  }
 }
 const MARK_31OCT = "-- ---------------------------------------------------------------- fee cards (31 Oct 2026)";
+const MARK_20DEC = "-- ---------------------------------------------------------------- Base44 alignment (Dec 2026)";
 
 // First use on a fresh database: create the tables from api/_lib/schema.sql (every statement is "if not exists").
 let ready = null;
@@ -105,4 +115,4 @@ async function tx(fn) {
 
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 
-module.exports = { q, one, tx, num, setPool, getPool, ensureSchema, dbUrl };
+module.exports = { q, one, tx, num, setPool, getPool, ensureSchema, migrate, dbUrl };

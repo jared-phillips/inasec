@@ -9,6 +9,8 @@ const { makeDb, fakeStripe, client, phoneSignIn } = require("./helpers/harness")
 const { openApp } = require("./helpers/ui");
 
 process.env.WR_IGNORE_HOURS = "1";
+process.env.WR_OPEN_TERRITORIES = "1";
+process.env.WR_BAND = "standard"; // prices fixed at the day rate: plumber $180, tradie gets $126 on the default 30% card
 process.env.WR_FORCE_LIVE = "1"; // the launch flags in config.js are off; tests exercise the live code
 process.env.OPS_SHARED_SECRET = "x".repeat(40);
 process.env.APP_URL = "https://inasec.com.au";
@@ -96,16 +98,16 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   await T.until(() => T.$("#offers [data-offer]"), "job offer on tradie home");
   T.click(T.$("#offers [data-offer]"));
   await T.until(() => T.screen() === "offer", "offer screen");
-  assert.match(T.$("#earn").textContent, /You get\$133\.00/, "30 min is the top tier: $190 less 30% on the default card");
+  assert.match(T.$("#earn").textContent, /Standard rate\$180\.00You get\$126\.00/, "plumber day rate $180, less 30% on the default card");
   T.click(T.$('#eta-pick input[value="45"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
-  assert.match(T.$("#earn").textContent, /You get\$105\.00/, "45 min: $150 less 30%");
+  assert.match(T.$("#earn").textContent, /You get\$126\.00/, "arrival time no longer changes the price");
   T.click(T.$('#eta-pick input[value="20"]')); T.$("#eta-pick").dispatchEvent(new T.w.Event("change"));
   T.click("#send-offer");
   await T.until(() => T.screen() === "home" && !T.$("#sent-box").hidden, "offer sent");
 
   // ---------- customer chooses and pays
   await Cu.until(() => Cu.$("#offer-list [data-choose]"), "offer card");
-  assert.match(Cu.$("#offer-list").textContent, /\$196\.99/, "total incl. booking fee");
+  assert.match(Cu.$("#offer-list").textContent, /\$186\.99/, "total incl. booking fee ($180 day rate + $6.99)");
   Cu.click(Cu.$("#offer-list [data-choose]"));
   await Cu.until(() => Cu.screen() === "pay" && !Cu.$("#book").disabled, "pay screen ready");
   assert.match(Cu.$("#pay-element").textContent, /card form/);
@@ -144,11 +146,11 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   T.w.confirm = () => true;
   T.click("#primary");
   await T.until(() => T.screen() === "done", "done screen");
-  assert.match(T.$("#d-lines").textContent, /You get\$133\.00/, "190 less 30%");
+  assert.match(T.$("#d-lines").textContent, /You get\$126\.00/, "180 less 30%");
 
   // ---------- customer confirms
   await Cu.until(() => Cu.screen() === "confirm", "confirm screen");
-  assert.match(Cu.$("#receipt").textContent, /Charged by InaSec\$196\.99/, "the call-out total only");
+  assert.match(Cu.$("#receipt").textContent, /Charged by InaSec\$186\.99/, "the call-out total only");
   Cu.click(Cu.$('#stars [data-s="5"]'));
   Cu.click("#confirm");
   await Cu.until(() => Cu.screen() === "final", "final");
@@ -157,7 +159,7 @@ test("customer and tradie apps work together end to end", { timeout: 90000 }, as
   T.click("#d-back");
   T.click(T.$('[data-screen="home"] [data-tab="earnings"]'));
   await T.until(() => T.screen() === "earnings" && /Paid/.test(T.$("#e-list").textContent), "earnings list");
-  assert.strictEqual(S.transfers.reduce((s, t) => s + t.amount, 0), 13300);
+  assert.strictEqual(S.transfers.reduce((s, t) => s + t.amount, 0), 12600);
 
   const errs = T.errors.concat(Cu.errors).filter((e) => !/Could not load|navigation|not implemented/i.test(e));
   assert.deepStrictEqual(errs, [], "no script errors");

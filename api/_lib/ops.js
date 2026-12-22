@@ -13,6 +13,7 @@ const { fail, text } = require("./http");
 const { event } = require("./events");
 const { jobId, code } = require("./ids");
 const F = require("./fees");
+const growth = require("./growth");
 const weather = require("./weather");
 
 const num = db.num;
@@ -180,7 +181,7 @@ async function exportSince(sinceIso, limit = 500) {
         call_out: num(o.call_out), licence_number: o.licence_number || "", status: o.status, tier: o.tier || "",
         wizz_pct: pct(o.platform_pct), fee_card_id: o.fee_card_id || "default" })),
       "Fee cards": feeCards.map((f) => ({ fee_card_id: f.id, tradie_id: f.tradie_id || "", business_name: f.business_name || (f.tradie_id ? "" : "Everyone"),
-        trade: f.trade || "", fast_30min: num(f.fast), within_1hr: num(f.hour), later_today: num(f.later), wizz_pct: pct(f.platform_pct),
+        trade: f.trade || "", callout: f.callout === null ? "" : num(f.callout), wizz_pct: pct(f.platform_pct),
         switched_off: !f.active, note: f.note || "", updated_by: f.updated_by || "", updated_at: iso(f.updated_at) })),
       Messages: messages.map((m) => ({ message_id: String(m.id), sent_at: iso(m.created_at), job_id: m.job_id, from: m.sender, via: m.via,
         texted: m.texted, body: m.body })),
@@ -209,6 +210,7 @@ async function action(b, by) {
           online = case when $2 = 'active' then online else false end
         where id = $1 returning *`, [b.tradie_id, b.status, R.C().fees.tradieFreeMonths]);
       if (!t) fail(404, "not_found");
+      if (b.status === "active") await growth.onApproved(t.id);   // promo days and referral rewards
       await event(db, null, "tradie_status", "ops", { tradie_id: t.id, status: b.status, by: who }, { tradie_id: t.id });
       if (b.status === "active") await push.notify(t.user_id, { title: "You're approved",
         body: t.payouts_enabled ? "Go online to start getting jobs." : "Set up payouts, then go online to get jobs.", url: "/app/pro.html" });
@@ -257,7 +259,7 @@ async function action(b, by) {
       const trade = b.trade ? String(b.trade).trim().toLowerCase() : null;
       if (tradie && !(await db.one("select 1 from tradies where id = $1", [tradie]))) fail(404, "no_tradie", "No tradie with that ID.");
       if (trade && !R.C().trades.some((x) => x.id === trade)) fail(400, "bad_trade", "trade must be one of: " + R.C().trades.map((x) => x.id).join(", "));
-      const v = F.validCard({ fast: b.fast_30min ?? b.fast, hour: b.within_1hr ?? b.hour, later: b.later_today ?? b.later, platform_pct: b.wizz_pct ?? b.platform_pct });
+      const v = F.validCard({ callout: b.callout, platform_pct: b.wizz_pct ?? b.platform_pct });
       if (v.error) fail(400, "bad_card", v.error);
       const active = b.active === undefined || b.active === "" ? true : b.active === true || /^(true|yes|1)$/i.test(String(b.active));
       let id = b.fee_card_id ? String(b.fee_card_id).trim() : null;
@@ -268,13 +270,13 @@ async function action(b, by) {
             and coalesce(trade,'') = coalesce($2,'') and id <> coalesce($3,'')`, [tradie, trade, id, who]);
         }
         if (id) {
-          const r = await x.one(`update fee_cards set tradie_id = $2, trade = $3, fast = $4, hour = $5, later = $6, platform_pct = $7,
-            active = $8, note = $9, updated_by = $10 where id = $1 returning *`, [id, tradie, trade, v.fast, v.hour, v.later, v.platform_pct, active, text(b.note, 300), who]);
+          const r = await x.one(`update fee_cards set tradie_id = $2, trade = $3, callout = $4, platform_pct = $5,
+            active = $6, note = $7, updated_by = $8 where id = $1 returning *`, [id, tradie, trade, v.callout, v.platform_pct, active, text(b.note, 300), who]);
           if (r) return r;
         }
         id = id || "FC-" + code();
-        return x.one(`insert into fee_cards (id, tradie_id, trade, fast, hour, later, platform_pct, active, note, updated_by)
-          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`, [id, tradie, trade, v.fast, v.hour, v.later, v.platform_pct, active, text(b.note, 300), who]);
+        return x.one(`insert into fee_cards (id, tradie_id, trade, callout, platform_pct, active, note, updated_by)
+          values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`, [id, tradie, trade, v.callout, v.platform_pct, active, text(b.note, 300), who]);
       });
       await event(db, null, "fee_card_saved", "ops", { fee_card_id: row.id, tradie_id: tradie, trade, by: who, ...v, active }, { tradie_id: tradie });
       return { ok: true, fee_card: F.shape(row) };

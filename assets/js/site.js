@@ -4,22 +4,15 @@
   var f = C.fees || {};
 
   // Fees from config
-  var vals = { callOut: f.callOut, booking: f.booking, upfront: (f.callOut || 0) + (f.booking || 0), tradieSaas: f.tradieSaas, tradieFreeMonths: f.tradieFreeMonths };
+  var vals = { callOut: f.callOut, booking: f.booking, upfront: (f.callOut || 0) + (f.booking || 0), tradieSaas: f.tradieSaas, tradieFreeMonths: f.tradieFreeMonths, territory: (C.territories || {}).feePerMonth };
   document.querySelectorAll("[data-fee]").forEach(function (el) {
     var k = el.getAttribute("data-fee"), v = vals[k];
     if (v == null) return;
-    el.textContent = (k === "tradieFreeMonths" || k === "tradieSaas") ? String(v) : Number(v).toFixed(2);
+    el.textContent = (k === "tradieFreeMonths" || k === "tradieSaas" || k === "territory") ? String(v) : Number(v).toFixed(2);
   });
 
-  // Call-out tiers from config
-  var tiersBox = document.getElementById("tiers");
-  if (tiersBox && C.callOutTiers) {
-    // Lead with the all-in total (call-out + booking fee). Components sit underneath.
-    var rows = C.callOutTiers.map(function (t) { return '<div class="bill-row"><span>' + (t.key === "later" ? "Arrives later today" : "Arrives in " + t.label.toLowerCase()) + "<small>$" + t.price + " call-out + $" + f.booking.toFixed(2) + " booking fee</small></span><b>$" + window.TT_total(t.price).toFixed(2) + "</b></div>"; }).join("");
-    tiersBox.querySelectorAll(".bill-row").forEach(function (r) { r.remove(); });
-    var label = tiersBox.querySelector(".bill-label");
-    if (label) label.insertAdjacentHTML("afterend", rows); else tiersBox.insertAdjacentHTML("afterbegin", rows);
-  }
+  // The price table (trade x time of day) is written into index.html and terms.html from config.js, and
+  // tests/compliance.test.js checks every figure against config, so there's nothing to redraw here.
   document.querySelectorAll("[data-hours]").forEach(function (e) { e.textContent = C.hours.label; });
   document.querySelectorAll("[data-grace]").forEach(function (e) { e.textContent = (C.rules || {}).lateGraceMin; });
   document.querySelectorAll("[data-zone]").forEach(function (e) { e.textContent = C.launchZone; });

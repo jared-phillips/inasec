@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>InaSec test console</title>
+<!--
+  Test console, part 2: job simulator and API + Stripe panel. Served by the API's own deployment so calls are
+  same-origin. Works only where the API has DEV_CONSOLE=1 and isn't production (see api/_lib/devtools.js).
+  Part 1, the component gallery, is /dev on the Base44 app.
+-->
+<style>
+  :root { --ink:#15181d; --muted:#667085; --line:#e4e7ec; --bg:#f7f8fa; --blue:#174BFF; --green:#0f7b4a; --red:#c4291c; --amber:#a15c07; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:14px 20px; background:#fff; border-bottom:1px solid var(--line); }
+  h1 { font-size:17px; margin:0; } h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 10px; }
+  .pill { font-size:12px; font-weight:700; border-radius:99px; padding:4px 10px; background:#eef2ff; color:var(--blue); }
+  .pill.off { background:#fdecea; color:var(--red); }
+  nav button { border:0; background:none; font:inherit; font-weight:600; color:var(--muted); padding:6px 12px; border-radius:99px; cursor:pointer; }
+  nav button.on { background:var(--ink); color:#fff; }
+  main { padding:20px; max-width:1300px; margin:0 auto; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  button.act { border:1px solid var(--line); background:#fff; border-radius:99px; padding:7px 12px; font:inherit; font-weight:600; cursor:pointer; }
+  button.act.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+  button.act:disabled { opacity:.45; cursor:default; }
+  input, select, textarea { font:inherit; border:1px solid var(--line); border-radius:8px; padding:6px 8px; background:#fff; }
+  textarea { width:100%; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
+  pre { background:#0f1218; color:#d7e0ea; border-radius:10px; padding:12px; font-size:12px; overflow:auto; max-height:420px; margin:0; white-space:pre-wrap; }
+  .state { font-size:13px; } .state b { font-size:15px; }
+  .k { color:var(--muted); } .ok { color:var(--green); } .bad { color:var(--red); } .warn { color:var(--amber); }
+  #log div { border-bottom:1px solid var(--line); padding:5px 0; font-size:12px; }
+  #log .t { color:var(--muted); font-variant-numeric:tabular-nums; margin-right:6px; }
+  .hidden { display:none; }
+  #pay-el { margin:10px 0; }
+  .runner { margin-bottom:16px; }
+  .runner .lead { font-size:15px; margin:0 0 12px; }
+  .steps { list-style:none; padding:0; margin:12px 0 0; }
+  .steps li { display:flex; gap:10px; padding:9px 0; border-top:1px solid var(--line); font-size:14px; }
+  .steps .icon { width:22px; flex:none; text-align:center; font-weight:800; }
+  .steps .pass .icon { color:var(--green); } .steps .fail .icon { color:var(--red); } .steps .wait .icon { color:var(--muted); }
+  .steps .why { color:var(--muted); font-size:13px; }
+  .verdict { margin-top:12px; padding:12px 14px; border-radius:10px; font-weight:700; }
+  .verdict.ok { background:#e8f6ee; color:var(--green); } .verdict.bad { background:#fdecea; color:var(--red); }
+  details.advanced > summary { cursor:pointer; color:var(--muted); font-weight:600; margin:8px 0 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>InaSec test console</h1>
+  <nav><button data-tab="sim" class="on">Job simulator</button><button data-tab="api">API + Stripe</button></nav>
+  <span id="env" class="pill">checking…</span>
+</header>
+<main>
+  <div id="closed" class="card hidden">
+    <h2>Test console is off here</h2>
+    <p>This deployment doesn't allow the test console. It only works on a <b>preview</b> deployment with <code>DEV_CONSOLE=1</code> set, and never on production.
+    Stripe must be in test mode there (test keys). Set it up in Vercel: Project, Settings, Environment Variables, Preview.</p>
+  </div>
+
+  <!-- ---------------------------------------------------------------- one-click test -->
+  <section id="tab-run" class="card runner">
+    <h2>Does it work? One click</h2>
+    <p class="lead">Runs a whole job on this test copy, as a customer, two plumbers and the InaSec team, and ticks off each step. Nothing real is charged: it uses Stripe's test card.</p>
+    <div class="row">
+      <button class="act primary" data-run="normal">Run a normal job</button>
+      <button class="act" data-run="late">Run a job where the plumber is late</button>
+      <button class="act" data-run="cancel">Run a free cancellation</button>
+    </div>
+    <ul class="steps" id="steps"></ul>
+    <div id="verdict"></div>
+  </section>
+
+  <details class="advanced"><summary>Step through it by hand (advanced)</summary>
+  <!-- ---------------------------------------------------------------- job simulator -->
+  <section id="tab-sim">
+    <div class="grid">
+      <div class="card">
+        <h2>1. Cast</h2>
+        <div class="row"><span class="k">Customer</span><input id="c-phone" value="0400 000 101" size="12"><button class="act" data-do="custIn">Sign in</button></div>
+        <div class="row"><span class="k">Tradie A</span><input id="a-phone" value="0400 000 201" size="12"><button class="act" data-do="seedA">Make approved tradie</button></div>
+        <div class="row"><span class="k">Tradie B</span><input id="b-phone" value="0400 000 202" size="12"><button class="act" data-do="seedB">Make approved tradie</button></div>
+        <div class="row"><span class="k">Trade</span><select id="trade"></select><span class="k">Postcode</span><select id="postcode"></select></div>
+        <div class="row"><span class="k">Ops</span><input id="o-phone" value="0400 000 999" size="12"><button class="act" data-do="opsIn">Sign in as ops</button></div>
+        <p class="k" style="font-size:12px">Test mobiles only (0400 000 000 to 0400 009 999). Tradies get a territory for the postcode (primary, or backup if taken) and payouts marked ready without Stripe onboarding.</p>
+      </div>
+
+      <div class="card">
+        <h2>2. Customer</h2>
+        <div class="row"><button class="act primary" data-do="request">Request a job now</button><button class="act" data-do="requestLater">…for tomorrow 10am</button></div>
+        <div class="row"><button class="act" data-do="custView">Refresh view</button><button class="act" data-do="cancel">Cancel</button></div>
+        <div id="offers"></div>
+        <div id="pay" class="hidden">
+          <div id="pay-el"></div>
+          <div class="row"><button class="act primary" data-do="confirmPay">Hold card and book</button><span class="k">Test card 4242 4242 4242 4242, any future date, any CVC</span></div>
+        </div>
+        <div class="row"><select id="stars"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select>
+          <input id="review" placeholder="Review" size="18"><button class="act" data-do="confirmJob">Confirm and rate</button><button class="act" data-do="problem">Report problem</button></div>
+        <div class="state" id="c-state"></div>
+      </div>
+
+      <div class="card">
+        <h2>3. Tradies</h2>
+        <div class="row"><span class="k">Act as</span><select id="who"><option value="A">Tradie A</option><option value="B">Tradie B</option></select><button class="act" data-do="feed">Feed</button></div>
+        <div class="row"><span class="k">Arrive in</span><select id="eta"><option>15</option><option selected>25</option><option>45</option><option>90</option></select><span class="k">min</span>
+          <button class="act primary" data-do="offer">Send offer</button><button class="act" data-do="pass">Pass</button></div>
+        <div class="row"><button class="act" data-do="onWay">On my way</button><button class="act" data-do="drive">Drive closer</button><button class="act" data-do="arrive">Arrived</button>
+          <button class="act" data-do="complete">Job finished</button><button class="act" data-do="handBack">Hand back</button></div>
+        <div class="state" id="t-state"></div>
+      </div>
+
+      <div class="card">
+        <h2>4. Clock and housekeeping</h2>
+        <div class="row"><span class="k">Move this job</span><select id="mins"><option value="3">3 min</option><option value="11">11 min</option><option value="21">21 min</option><option value="40">40 min</option><option value="2880">2 days</option></select>
+          <span class="k">into the past</span><button class="act" data-do="travel">Go</button></div>
+        <div class="row"><button class="act" data-do="tick">Run housekeeping (closes stale requests, releases due payouts)</button></div>
+        <p class="k" style="font-size:12px">Try: send offers, wait out 2 min with "3 min", book, set off, then "40 min" and arrive to see a late arrival forfeit the payout.</p>
+        <div class="row"><button class="act" data-do="opsOverview">Ops overview</button><button class="act" data-do="opsTravel">Travel stats</button></div>
+      </div>
+    </div>
+
+    <div class="grid" style="margin-top:16px">
+      <div class="card"><h2>Job timeline (from the API)</h2><div id="log"></div></div>
+      <div class="card"><h2>Last response</h2><pre id="out">—</pre></div>
+    </div>
+  </section>
+
+  </details>
+
+  <!-- ---------------------------------------------------------------- API + Stripe -->
+  <section id="tab-api" class="hidden">
+    <div class="grid">
+      <div class="card">
+        <h2>Request</h2>
+        <div class="row"><select id="m"><option>GET</option><option>POST</option><option>PATCH</option><option>PUT</option></select>
+          <span class="k">/api/v1/</span><input id="p" value="health" size="28">
+          <select id="as"><option value="">no sign-in</option><option value="C">as customer</option><option value="A">as tradie A</option><option value="B">as tradie B</option><option value="O">as ops</option></select></div>
+        <textarea id="body" rows="8" placeholder='{ "trade": "plumber" }'></textarea>
+        <div class="row"><button class="act primary" data-do="send">Send</button>
+          <button class="act" data-preset="GET health">health</button><button class="act" data-preset="GET public-config">public-config</button>
+          <button class="act" data-preset="GET quote?trade=plumber">quote</button><button class="act" data-preset="GET tradie/me">tradie/me</button>
+          <button class="act" data-preset="GET tradie/earnings">earnings</button><button class="act" data-preset="GET ops/payouts">ops/payouts</button></div>
+      </div>
+      <div class="card">
+        <h2>Stripe</h2>
+        <p id="stripe-mode" class="state">—</p>
+        <p class="k" style="font-size:12px">Card holds and charges show in the Stripe dashboard (test mode) under Payments; tradie payouts under Connect. Useful cards: 4242 4242 4242 4242 succeeds; 4000 0025 0000 3155 asks for 3-D Secure; 4000 0000 0000 9995 is declined for insufficient funds.</p>
+        <div class="row"><button class="act" data-do="stripeOnboard">Start Stripe payouts onboarding for tradie A</button></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Response</h2><pre id="api-out">—</pre></div>
+  </section>
+</main>
+
+<script src="../assets/js/config.js"></script>
+<script>
+(function () {
+  "use strict";
+  var C = window.TT_CONFIG, base = "/api/v1/", $ = function (s) { return document.querySelector(s); };
+  var S = { tokens: {}, job: null, pk: null, stripe: null, elements: null, pending: null, drive: 0 };
+  try { S.tokens = JSON.parse(sessionStorage.getItem("tc_tokens") || "{}"); S.job = sessionStorage.getItem("tc_job"); } catch (_) {}
+  function save() { try { sessionStorage.setItem("tc_tokens", JSON.stringify(S.tokens)); if (S.job) sessionStorage.setItem("tc_job", S.job); } catch (_) {} }
+
+  C.trades.forEach(function (t) { $("#trade").insertAdjacentHTML("beforeend", '<option value="' + t.id + '">' + t.label + "</option>"); });
+  C.zoneAreas.forEach(function (a) { $("#postcode").insertAdjacentHTML("beforeend", '<option value="' + a.pc + '"' + (a.pc === "2034" ? " selected" : "") + ">" + a.pc + " " + a.name + "</option>"); });
+
+  function show(o) { $("#out").textContent = typeof o === "string" ? o : JSON.stringify(o, null, 2); }
+  function http(method, path, body, who) {
+    var h = { "Content-Type": "application/json" }, tok = who && S.tokens[who];
+    if (tok) h.Authorization = "Bearer " + tok;
+    return fetch(base + path, { method: method, headers: h, body: method === "GET" ? undefined : JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.message || r.status); e.data = j; e.status = r.status; throw e; } return j; }); });
+  }
+  function run(p) { return p.then(function (r) { show(r); refresh(); return r; }, function (e) { show({ error: e.status, body: e.data || e.message }); refresh(); throw e; }); }
+  function needJob() { if (!S.job) { show("Request a job first."); throw new Error("no job"); } return S.job; }
+  var who = function () { return $("#who").value; };
+
+  // ---------------------------------------------------------------- environment
+  http("GET", "public-config").then(function (c) {
+    S.pk = c.stripe_pk;
+    var on = !!c.dev_console;
+    $("#env").textContent = on ? "Preview: test console on" : "Test console off";
+    $("#env").className = "pill" + (on ? "" : " off");
+    if (!on) { $("#closed").classList.remove("hidden"); $("#tab-sim").classList.add("hidden"); $("#tab-run").classList.add("hidden"); }
+    else if (c.stripe_test === false) { $("#tab-run").insertAdjacentHTML("beforeend", '<div class="verdict bad">This test copy has no Stripe test key yet, so the booking step will stop. Add STRIPE_SECRET_KEY (sk_test_) for Preview in Vercel.</div>'); }
+    var test = c.stripe_pk && /^pk_test_/.test(c.stripe_pk);
+    $("#stripe-mode").innerHTML = !c.stripe_pk ? '<span class="warn">No Stripe key set: bookings can\'t take a card hold here.</span>'
+      : test ? '<span class="ok">Stripe test mode.</span> No real money moves.' : '<span class="bad">LIVE Stripe key. Do not take test bookings here.</span>';
+  }).catch(function () { $("#env").textContent = "API unreachable"; $("#env").className = "pill off"; });
+
+  // ---------------------------------------------------------------- views
+  function refresh() {
+    if (S.job && S.tokens.C) http("GET", "jobs/" + S.job, null, "C").then(drawCustomer, function () {});
+    if (S.tokens[who()]) http("GET", "tradie/feed", null, who()).then(drawTradie, function () {});
+    if (S.job) http("GET", "dev/events/" + S.job).then(function (r) {
+      $("#log").innerHTML = r.events.map(function (e) {
+        return '<div><span class="t">' + new Date(e.created_at).toLocaleTimeString() + "</span><b>" + e.kind + "</b> <span class=\"k\">" + e.actor + (e.tradie_id ? " " + e.tradie_id : "") + "</span> " + (e.detail ? esc(JSON.stringify(e.detail)) : "") + "</div>";
+      }).join("") || '<div class="k">Nothing yet.</div>';
+    }, function () {});
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function money(n) { return n == null ? "—" : "$" + Number(n).toFixed(2); }
+  function drawCustomer(j) {
+    $("#c-state").innerHTML = "<b>" + j.id + " · " + j.status + "</b><br>" + esc(j.issue) + " · band " + j.band + (j.quote ? " · quoted " + money(j.quote.total) : "") +
+      (j.tradie ? "<br>Booked: " + esc(j.tradie.full) + ", arrive by " + (j.arrive_by ? new Date(j.arrive_by).toLocaleTimeString() : "—") : "") +
+      (j.tracking ? "<br>Tracking: " + j.tracking.away_m + " m away" + (j.tracking.stale ? " (stale)" : "") : "") +
+      "<br>Cancel now: " + (j.cancel.fee === null ? "not in the app" : money(j.cancel.fee)) + " <span class=\"k\">" + esc(j.cancel.why) + "</span>";
+    $("#offers").innerHTML = (j.offers || []).map(function (o) {
+      return '<div class="row"><b>' + esc(o.full) + "</b> " + o.eta_min + " min · " + money(o.total) + ' <button class="act" data-book="' + o.offer_id + '">Choose</button></div>';
+    }).join("");
+  }
+  function drawTradie(f) {
+    var lines = [];
+    if (f.job) lines.push("<b>Live: " + f.job.id + " · " + f.job.status + "</b> · you get " + money(f.job.you_get) + (f.job.late ? ' <span class="bad">late</span>' : ""));
+    (f.offers || []).forEach(function (o) { lines.push("Open: " + o.id + " · " + esc(o.issue) + " · " + (o.price ? o.price.label + " " + money(o.price.price) + ", you get " + money(o.price.you_get) : "") + " · " + Math.max(0, Math.round((o.expires_at - Date.now()) / 1000)) + "s left"); });
+    (f.sent || []).forEach(function (s) { lines.push("Offer sent: " + s.job_id + " · " + s.eta_min + " min"); });
+    $("#t-state").innerHTML = "Tradie " + who() + (f.online ? " (online)" : " (offline)") + "<br>" + (lines.join("<br>") || '<span class="k">No jobs.</span>');
+  }
+
+  // ---------------------------------------------------------------- Stripe card hold
+  function mountCard(hold) {
+    if (!S.pk) { show("No Stripe key on this deployment."); return; }
+    var go = function () {
+      S.stripe = S.stripe || window.Stripe(S.pk);
+      S.elements = S.stripe.elements({ clientSecret: hold.client_secret });
+      $("#pay-el").innerHTML = ""; S.elements.create("payment").mount("#pay-el");
+      S.pending = hold; $("#pay").classList.remove("hidden");
+    };
+    if (window.Stripe) return go();
+    var s = document.createElement("script"); s.src = "https://js.stripe.com/v3/"; s.onload = go; document.head.appendChild(s);
+  }
+
+  // ---------------------------------------------------------------- actions
+  var A = {
+    custIn: function () { return run(http("POST", "dev/sign-in", { phone: $("#c-phone").value, role: "customer", name: "Jane" }).then(function (r) { S.tokens.C = r.token; save(); return r; })); },
+    opsIn: function () { return run(http("POST", "dev/sign-in", { phone: $("#o-phone").value, role: "ops", name: "Ops" }).then(function (r) { S.tokens.O = r.token; save(); return r; })); },
+    seedA: function () { return seed("A", "#a-phone", "Alex"); },
+    seedB: function () { return seed("B", "#b-phone", "Bea"); },
+    request: function () { return requestJob(null); },
+    requestLater: function () { var d = new Date(); d.setDate(d.getDate() + 1); d.setHours(10, 0, 0, 0); return requestJob(d.getTime()); },
+    custView: function () { return run(http("GET", "jobs/" + needJob(), null, "C")); },
+    cancel: function () { return run(http("POST", "jobs/" + needJob() + "/cancel", {}, "C")); },
+    confirmPay: function () {
+      $("#out").textContent = "Confirming card…";
+      return S.stripe.confirmPayment({ elements: S.elements, redirect: "if_required" }).then(function (r) {
+        if (r.error) { show({ stripe_error: r.error.message }); return; }
+        $("#pay").classList.add("hidden");
+        return run(http("POST", "jobs/" + S.job + "/booked", { payment_intent: S.pending.payment_intent }, "C"));
+      });
+    },
+    confirmJob: function () { return run(http("POST", "jobs/" + needJob() + "/confirm", { rating: +$("#stars").value, review: $("#review").value }, "C")); },
+    problem: function () { return run(http("POST", "jobs/" + needJob() + "/problem", { text: $("#review").value || "Test problem" }, "C")); },
+    feed: function () { return run(http("GET", "tradie/feed", null, who())); },
+    offer: function () { return run(http("POST", "tradie/offers/" + needJob(), { eta_min: +$("#eta").value }, who())); },
+    pass: function () { return run(http("POST", "tradie/offers/" + needJob() + "/pass", {}, who())); },
+    onWay: function () { S.drive = 0; return run(http("POST", "tradie/jobs/" + needJob() + "/status", { status: "on_way" }, who())); },
+    drive: function () {
+      // From ~4 km north of the job towards it, one step per click.
+      var area = C.zoneAreas.find(function (a) { return a.pc === $("#postcode").value; }) || C.zoneAreas[0];
+      S.drive = Math.min(S.drive + 1, 6);
+      var away = [4000, 2500, 1500, 800, 400, 100, 30][S.drive];
+      return run(http("POST", "tradie/jobs/" + needJob() + "/track", { lat: area.lat + away / 111000, lng: area.lng, accuracy: 15, heading: 180 }, who()));
+    },
+    arrive: function () { return run(http("POST", "tradie/jobs/" + needJob() + "/status", { status: "arrived" }, who())); },
+    complete: function () { return run(http("POST", "tradie/jobs/" + needJob() + "/status", { status: "completed" }, who())); },
+    handBack: function () { return run(http("POST", "tradie/jobs/" + needJob() + "/hand-back", {}, who())); },
+    travel: function () { return run(http("POST", "dev/time-travel", { job_id: needJob(), minutes: +$("#mins").value })); },
+    tick: function () { return run(http("POST", "dev/tick", {})); },
+    opsOverview: function () { return run(http("GET", "ops/overview", null, "O")); },
+    opsTravel: function () { return run(http("GET", "ops/travel?days=7", null, "O")); },
+    send: function () {
+      var b = $("#body").value.trim(), m = $("#m").value;
+      var body; try { body = b ? JSON.parse(b) : {}; } catch (e) { $("#api-out").textContent = "Body isn't valid JSON."; return; }
+      return http(m, $("#p").value.replace(/^\/+/, ""), body, $("#as").value).then(function (r) { $("#api-out").textContent = JSON.stringify(r, null, 2); },
+        function (e) { $("#api-out").textContent = JSON.stringify({ error: e.status, body: e.data || e.message }, null, 2); });
+    },
+    stripeOnboard: function () {
+      return http("POST", "tradie/payouts/setup", {}, "A").then(function (r) { $("#api-out").textContent = "Opening Stripe onboarding in a new tab…\n" + r.url; window.open(r.url, "_blank"); },
+        function (e) { $("#api-out").textContent = JSON.stringify(e.data || e.message, null, 2); });
+    },
+  };
+  function seed(k, input, name) {
+    return run(http("POST", "dev/seed-tradie", { phone: $(input).value, name: name, trade: $("#trade").value, postcode: $("#postcode").value })
+      .then(function (r) { S.tokens[k] = r.token; save(); return r; }));
+  }
+  function requestJob(at) {
+    if (!S.tokens.C) return A.custIn().then(function () { return requestJob(at); });
+    var area = C.zoneAreas.find(function (a) { return a.pc === $("#postcode").value; }) || C.zoneAreas[0];
+    var trade = C.trades.find(function (t) { return t.id === $("#trade").value; });
+    return run(http("POST", "jobs", { trade: trade.id, issue: trade.issues[0], description: "Test console job", when: at ? "schedule" : "now", window_start: at || undefined,
+      address: "1 Test St, " + area.name.split(",")[0] + " NSW " + area.pc, postcode: area.pc, access: "Front door", name: "Jane" }, "C")
+      .then(function (j) { S.job = j.id; save(); return j; }, function (e) { if (e.data && e.data.job_id) { S.job = e.data.job_id; save(); } throw e; }));
+  }
+
+  // ---------------------------------------------------------------- one-click test runs
+  // Each step does something real against this preview's API and checks the result, in plain words.
+  var running = false;
+  function rnd() { return String(Math.floor(Math.random() * 9000) + 1000); }
+  function call(method, path, body, tok) {
+    var h = { "Content-Type": "application/json" }; if (tok) h.Authorization = "Bearer " + tok;
+    return fetch(base + path, { method: method, headers: h, body: method === "GET" ? undefined : JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.message || ("Error " + r.status)); e.data = j; throw e; } return j; }); });
+  }
+  function pause(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function stepRow(text) {
+    var li = document.createElement("li"); li.className = "wait";
+    li.innerHTML = '<span class="icon">…</span><div><div class="what"></div><div class="why"></div></div>';
+    li.querySelector(".what").textContent = text; $("#steps").appendChild(li); return li;
+  }
+  function mark(li, ok, why) { li.className = ok ? "pass" : "fail"; li.querySelector(".icon").textContent = ok ? "✓" : "✗"; li.querySelector(".why").textContent = why || ""; }
+  function money2(n) { return "$" + Number(n || 0).toFixed(2); }
+
+  function scenario(kind) {
+    var X = {}, postcode = "2034", trade = "plumber";
+    var steps = [
+      ["Set up a test customer, two test plumbers and an InaSec team login", function () {
+        return call("POST", "dev/reset-area", { postcode: postcode, trade: trade })
+          .then(function () { return call("POST", "dev/sign-in", { phone: "040000" + rnd(), role: "customer", name: "Jane" }); })
+          .then(function (r) { X.c = r.token; return call("POST", "dev/seed-tradie", { phone: "040000" + rnd(), name: "Alex", trade: trade, postcode: postcode }); })
+          .then(function (r) { X.a = r.token; return call("POST", "dev/seed-tradie", { phone: "040000" + rnd(), name: "Bea", trade: trade, postcode: postcode }); })
+          .then(function (r) { X.b = r.token; return call("POST", "dev/sign-in", { phone: "0400009999", role: "ops", name: "Ops" }); })
+          .then(function (r) { X.o = r.token; return "Coogee 2034. Both plumbers hold the postcode, so they'll get its jobs."; });
+      }],
+      ["The customer asks for a plumber now and sees the price first", function () {
+        var area = C.zoneAreas.find(function (a) { return a.pc === postcode; });
+        return call("POST", "jobs", { trade: trade, issue: "Burst or leaking pipe", description: "One-click test", when: "now",
+          address: "40 Arden St, Coogee NSW " + postcode, postcode: postcode, access: "Front door", name: "Jane" }, X.c)
+          .then(function (j) { X.job = j.id;
+            if (j.status !== "offers" || !j.quote) throw new Error("The job didn't go out to tradies.");
+            return "Job " + j.id + " sent. Price shown up front: " + money2(j.quote.total) + " (" + j.band + " rate, booking fee included)."; });
+      }],
+      ["Both plumbers get the job on their phones and send offers", function () {
+        return call("GET", "tradie/feed", null, X.a).then(function (f) {
+          if (!f.offers.some(function (o) { return o.id === X.job; })) throw new Error("Plumber A didn't receive the job.");
+          return call("POST", "tradie/offers/" + X.job, { eta_min: 25 }, X.a);
+        }).then(function () { return call("POST", "tradie/offers/" + X.job, { eta_min: 15 }, X.b); })
+          .then(function () { return "Alex offered 25 minutes, Bea offered 15 minutes."; });
+      }],
+      ["The customer sees both offers, fastest first", function () {
+        return call("GET", "jobs/" + X.job, null, X.c).then(function (j) {
+          if (j.offers.length !== 2) throw new Error("Expected 2 offers, saw " + j.offers.length + ".");
+          if (j.offers[0].eta_min !== 15) throw new Error("The fastest offer isn't first.");
+          X.offer = j.offers[0];
+          return j.offers.map(function (o) { return o.name + " " + o.eta_min + " min, " + money2(o.total); }).join(" · ");
+        });
+      }],
+    ];
+    if (kind === "cancel") {
+      steps.push(["The customer cancels before choosing anyone, for free", function () {
+        return call("POST", "jobs/" + X.job + "/cancel", {}, X.c).then(function (j) {
+          if (j.status !== "cancelled") throw new Error("The job didn't cancel.");
+          if (Number(j.cancel_fee || 0) !== 0) throw new Error("They were charged " + money2(j.cancel_fee) + ".");
+          return "Cancelled. Nothing charged.";
+        });
+      }]);
+      return steps;
+    }
+    steps.push(
+      ["The customer books the fastest plumber, and the total is held on their card (Stripe test card)", function () {
+        return call("POST", "jobs/" + X.job + "/book", { offer_id: X.offer.offer_id }, X.c)
+          .then(function (hold) { X.hold = hold; return call("POST", "dev/pay-hold", { payment_intent: hold.payment_intent }); })
+          .then(function () { return call("POST", "jobs/" + X.job + "/booked", { payment_intent: X.hold.payment_intent }, X.c); })
+          .then(function (j) { if (j.status !== "booked") throw new Error("The job isn't booked."); return money2(X.hold.amount) + " held (not charged yet). Bea is booked."; });
+      }],
+      ["Bea sets off and shares her live location; the customer sees her getting closer", function () {
+        var area = C.zoneAreas.find(function (a) { return a.pc === postcode; });
+        return call("POST", "tradie/jobs/" + X.job + "/status", { status: "on_way" }, X.b)
+          .then(function () { return call("POST", "tradie/jobs/" + X.job + "/track", { lat: area.lat + 0.02, lng: area.lng, accuracy: 15, heading: 180 }, X.b); })
+          .then(function () { return call("POST", "tradie/jobs/" + X.job + "/track", { lat: area.lat + 0.008, lng: area.lng, accuracy: 15, heading: 180 }, X.b); })
+          .then(function () { return call("GET", "jobs/" + X.job, null, X.c); })
+          .then(function (j) { if (!j.tracking) throw new Error("The customer can't see her location.");
+            return j.tracking.away_m == null ? "Customer sees her on the map. (No distance shown: the address couldn't be placed on the map.)"
+              : "Customer sees her " + (j.tracking.away_m / 1000).toFixed(1) + " km away" + (j.tracking.eta_min ? ", about " + j.tracking.eta_min + " min." : "."); });
+      }]);
+    if (kind === "late") {
+      steps.push(["40 minutes pass (we wind the clock forward)", function () {
+        return call("POST", "dev/time-travel", { job_id: X.job, minutes: 40 }).then(function () { return "She promised 15 minutes; it's now 25 minutes past that."; });
+      }]);
+    }
+    steps.push(
+      ["Bea arrives, and the call-out is charged from the hold", function () {
+        return call("POST", "tradie/jobs/" + X.job + "/status", { status: "arrived" }, X.b)
+          .then(function () { return call("GET", "jobs/" + X.job, null, X.c); })
+          .then(function (j) { if (!(j.paid && j.paid.call_out > 0)) throw new Error("The card wasn't charged on arrival.");
+            return money2(j.paid.call_out) + " charged." + (kind === "late" ? " She's marked late." : " On time."); });
+      }],
+      ["Bea marks the job finished; the customer confirms with 5 stars", function () {
+        return call("POST", "tradie/jobs/" + X.job + "/status", { status: "completed" }, X.b)
+          .then(function () { return call("POST", "jobs/" + X.job + "/confirm", { rating: 5, review: "One-click test" }, X.c); })
+          .then(function (j) { if (j.status !== "confirmed") throw new Error("The job isn't confirmed."); return "Confirmed and rated."; });
+      }],
+      [kind === "late" ? "Because she was late, Bea's payout is forfeited" : "Bea's share is paid out", function () {
+        return call("GET", "ops/payouts", null, X.o).then(function (r) {
+          var p = r.payouts.find(function (x) { return x.job_id === X.job; });
+          if (!p) throw new Error("No payout was recorded for this job.");
+          if (kind === "late") { if (p.status !== "forfeited" || p.amount !== 0) throw new Error("Payout is " + p.status + " " + money2(p.amount) + ", expected forfeited."); return "Forfeited: $0 to Bea, as the late rule says."; }
+          if (p.amount <= 0) throw new Error("Payout amount is " + money2(p.amount) + ".");
+          if (p.status === "released") return money2(p.amount) + " sent to Bea's Stripe account.";
+          if (p.status === "failed") return money2(p.amount) + " ready for Bea. It stops here because test plumbers have no Stripe payout account. That's expected.";
+          return money2(p.amount) + " recorded for Bea (" + p.status + ").";
+        });
+      }]);
+    return steps;
+  }
+
+  function runScenario(kind) {
+    if (running) return; running = true;
+    $("#steps").innerHTML = ""; $("#verdict").innerHTML = "";
+    document.querySelectorAll("[data-run]").forEach(function (b) { b.disabled = true; });
+    var steps = scenario(kind), failed = false, i = 0;
+    function next() {
+      if (i >= steps.length || failed) return finish();
+      var s = steps[i++], li = stepRow(s[0]);
+      return Promise.resolve().then(s[1]).then(function (why) { mark(li, true, why); return pause(250).then(next); },
+        function (e) { failed = true; mark(li, false, (e && e.message) || "Something went wrong."); return finish(); });
+    }
+    function finish() {
+      running = false; document.querySelectorAll("[data-run]").forEach(function (b) { b.disabled = false; });
+      $("#verdict").innerHTML = failed ? '<div class="verdict bad">Stopped at the step marked ✗. The message under it says why.</div>'
+        : '<div class="verdict ok">Everything worked.</div>';
+    }
+    next();
+  }
+
+  document.addEventListener("click", function (e) {
+    var rr = e.target.closest("[data-run]"); if (rr) { runScenario(rr.getAttribute("data-run")); return; }
+    var d = e.target.closest("[data-do]"); if (d && A[d.getAttribute("data-do")]) { A[d.getAttribute("data-do")]().catch(function () {}); return; }
+    var b = e.target.closest("[data-book]");
+    if (b) run(http("POST", "jobs/" + S.job + "/book", { offer_id: b.getAttribute("data-book") }, "C").then(function (hold) { mountCard(hold); return hold; })).catch(function () {});
+    var p = e.target.closest("[data-preset]");
+    if (p) { var parts = p.getAttribute("data-preset").split(" "); $("#m").value = parts[0]; $("#p").value = parts[1]; }
+    var t = e.target.closest("nav [data-tab]");
+    if (t) { document.querySelectorAll("nav button").forEach(function (x) { x.classList.toggle("on", x === t); });
+      $("#tab-sim").classList.toggle("hidden", t.getAttribute("data-tab") !== "sim"); $("#tab-api").classList.toggle("hidden", t.getAttribute("data-tab") !== "api"); }
+  });
+  setInterval(refresh, 4000); refresh();
+})();
+</script>
+</body>
+</html>

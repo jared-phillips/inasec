@@ -32,11 +32,10 @@ function tradieCard(t) {
   };
 }
 
-// "Under 30 min", "Under 1 hour", "Later today" or "In your window", from the tier stored on the offer.
+// "Arrives in about 25 min" or "In your window". Price no longer depends on arrival time, only on the job's band.
 function tierLabel(o, job) {
   if (job && job.window_start) return "In your window";
-  const t = R.C().callOutTiers.find((x) => x.key === o.tier) || R.tierFor(o.eta_min) || {};
-  return t.label;
+  return o.eta_min ? `Arrives in about ${o.eta_min} min` : "";
 }
 
 const cancelShape = (j) => ({ status: j.status, arrive_by: ms(j.arrive_by), booked_at: ms(j.booked_at) });
@@ -69,7 +68,8 @@ async function customerView(jobId) {
     cancel: R.cancelTerms(cancelShape(job), Date.now()), cancel_fee: num(job.cancel_fee), cancel_reason: job.cancel_reason,
     paid: { call_out: num(paid.call_out) },
     window: job.window_start ? { start: ms(job.window_start), end: ms(job.window_end) } : null,
-    rating: job.rating, problem: job.problem,
+    rating: job.rating, problem: job.problem, review: job.review, review_reply: job.review_reply,
+    band: job.band, quote: job.quoted_call_out != null ? { call_out: num(job.quoted_call_out), total: R.total(job.quoted_call_out) } : null,
     at: job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : null,  // the job's own pin
     tracking: await trackingView(job),
     events: events.map((e) => ({ status: e.kind, at: ms(e.created_at) })),
@@ -115,12 +115,22 @@ async function tradieJobView(job, tradieId) {
   };
 }
 
+// Who covers a postcode for a trade. With exclusive territories (config.js territories.exclusive) only tradies holding
+// an active territory for that postcode and trade; otherwise the postcodes each tradie chose (empty = whole zone).
+// WR_OPEN_TERRITORIES=1 turns exclusivity off (tests and previews that don't set territories up).
+function territoryRule() {
+  const exclusive = R.C().territories && R.C().territories.exclusive && process.env.WR_OPEN_TERRITORIES !== "1";
+  return exclusive
+    ? `exists (select 1 from territories z where z.tradie_id = t.id and z.postcode = $2 and z.trade = $1 and z.status = 'active')`
+    : `(cardinality(t.postcodes) = 0 or $2 = any(t.postcodes))`;
+}
+
 // Online tradies who can take this job right now.
 async function eligibleTradies(job, t = db) {
   return t.q(`select t.* from tradies t
     where t.status = 'active' and t.online and t.payouts_enabled
       and $1 = any(t.trades)
-      and (cardinality(t.postcodes) = 0 or $2 = any(t.postcodes))
+      and ${territoryRule()}
       and not (t.id = any($3::text[]))
       and t.last_seen_at > now() - interval '3 hours'
       and not exists (select 1 from jobs j where j.tradie_id = t.id and j.status = any($4::text[]))
