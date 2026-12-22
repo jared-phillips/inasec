@@ -158,6 +158,7 @@ async function me(user) {
       vehicle: t.vehicle, licence_number: t.licence_number, licence_type: t.licence_type, licence_expiry: t.licence_expiry,
       insurer: t.insurer, insurance_cover: t.insurance_cover, insurance_expiry: t.insurance_expiry, wc_policy: t.wc_policy, wc_expiry: t.wc_expiry,
       docs_ref: t.docs_ref, docs_received: t.docs_received, abn_status: t.abn_status, licence_status: t.licence_status,
+      id_check: t.id_check || null, id_checked_at: t.id_checked_at || null,   // the result only: not who checked or their note
       verified: t.verified, needs_review: t.needs_review, online: t.online, payouts_enabled: t.payouts_enabled, has_stripe: !!t.stripe_account_id,
       saas_free_until: t.saas_free_until, rating: num(t.rating), rating_count: t.rating_count, jobs_done: t.jobs_done,
       google_rating: num(t.google_rating), google_count: t.google_count,

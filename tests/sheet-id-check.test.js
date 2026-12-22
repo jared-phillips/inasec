@@ -44,6 +44,9 @@ test("Passed in the sheet sticks, shows in the export, and deletes only the phot
   assert.deepStrictEqual(Object.keys(files), [`${ref}/licence.pdf`]);
   assert.strictEqual(log[0].action, "decision:Passed");
 
+  const mine = ok(await api("GET", "tradie/me", null, T)).tradie;
+  assert.strictEqual(mine.id_check, "Passed");   // the tradie's portal shows "Checked", not "Waiting on our check"
+  assert.strictEqual(mine.id_checked_by, undefined);
   const ex = ok(await api("GET", "ops/export?since=", null, OPS));
   const row = ex.tables.Tradies.find((r) => r.tradie_id === tid);
   assert.strictEqual(row.id_check, "Passed");
