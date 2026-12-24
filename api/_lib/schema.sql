@@ -225,6 +225,16 @@ create table if not exists push_subscriptions (
   created_at         timestamptz not null default now()
 );
 
+-- Phones with the native InaSec Pro app (mobile/). One row per install, refreshed each time the app opens.
+create table if not exists push_devices (
+  token              text primary key,              -- ExponentPushToken[...]
+  user_id            uuid not null references users(id) on delete cascade,
+  platform           text not null check (platform in ('ios','android')),
+  created_at         timestamptz not null default now(),
+  last_seen_at       timestamptz not null default now()
+);
+create index if not exists push_devices_user_idx on push_devices (user_id);
+
 create table if not exists waitlist (
   id                 bigint generated always as identity primary key,
   phone              text,

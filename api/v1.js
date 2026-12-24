@@ -11,6 +11,8 @@
   Sign in:   POST /auth/start { phone }, POST /auth/verify { phone, code } -> { token, user }
   Contact:   GET|POST /jobs/:id/messages, POST /jobs/:id/call, and the same under /tradie/jobs/:id (numbers never shared)
   Webhooks:  POST /sms/inbound, /voice/bridge, /voice/inbound   (?key=RELAY_WEBHOOK_KEY; from ClickSend or Twilio)
+             POST /tradie/close-account { confirm: true }
+  Native app: GET /app-config, POST /push/device { token, platform }, POST /push/device/remove { token }   (mobile/)
   Anyone:    GET /public-config, POST /waitlist, POST /push/subscribe (signed in)
   Ops sheet: GET /ops/export?since=, POST /ops/tick, POST /ops/action   (Authorization: Bearer OPS_SHARED_SECRET)
   Ops console (signed in with role 'ops', or the shared secret):
@@ -29,6 +31,7 @@ const tradie = require("./_lib/tradie");
 const ops = require("./_lib/ops");
 const db = require("./_lib/db");
 const relay = require("./_lib/relay");
+const push = require("./_lib/push");
 const growth = require("./_lib/growth");
 const dev = require("./_lib/devtools");
 const R = require("./_lib/rules");
@@ -68,6 +71,19 @@ const routes = [
     sign_in: (process.env.AUTH_SECRET || "").length >= 32,
     vapid_public_key: process.env.VAPID_PUBLIC_KEY || null,
   })],
+  // What the native tradie app needs from config.js. Served, not bundled, so prices and rules can change without an app release.
+  ["GET", "app-config", async () => {
+    const C = R.C();
+    return { brand: C.brand, domain: C.domain, support_phone: C.supportPhone, tradie_email: "tradies@" + C.domain,
+      zone: C.launchZone, postcodes: C.zoneAreas.map((a) => ({ postcode: a.pc, name: a.name })),
+      trades: C.trades.map((t) => ({ id: t.id, label: t.label, callout: t.callout })), bands: C.timeBands,
+      hours: C.hours.label, exclusive_territories: !!C.territories.exclusive, booking_page: C.bookingPageUrl || null,
+      free_months: C.fees.tradieFreeMonths, monthly_fee: C.fees.tradieSaas,
+      rules: { offer_window_sec: C.rules.offerWindowSec, late_grace_min: C.rules.lateGraceMin, max_offers: C.rules.maxOffers,
+        auto_release_hours: C.rules.autoReleaseHours, payout_days: C.rules.payoutDays, no_access_wait_min: C.cancellation.noAccessWaitMin, max_message: C.contact.maxMessage },
+      tracking: { ping_seconds: C.tracking.pingSeconds, min_move_metres: C.tracking.minMoveMetres, max_accuracy_metres: C.tracking.maxAccuracyMetres },
+      min_app_version: process.env.MIN_APP_VERSION || null };   // older apps are asked to update
+  }],
   ["GET", "health", async () => {
     const out = { db: "missing", tables: 0, sign_in: (process.env.AUTH_SECRET || "").length >= 32, sms: sms.configured(), payments: !!process.env.STRIPE_SECRET_KEY,
       webhooks: !!process.env.STRIPE_WEBHOOK_SECRET, push: !!process.env.VAPID_PUBLIC_KEY,
@@ -98,6 +114,8 @@ const routes = [
       on conflict (endpoint) do update set user_id = excluded.user_id, keys = excluded.keys`, [s.endpoint, u.id, JSON.stringify(s.keys)]);
     return { ok: true };
   }],
+  ["POST", "push/device", async (req, b) => push.addDevice(await currentUser(req), b)],
+  ["POST", "push/device/remove", async (req, b) => push.removeDevice(await currentUser(req), b)],
 
   // customer
   ["POST", "jobs", async (req, b) => customer.createJob(await currentUser(req), b)],
@@ -131,6 +149,7 @@ const routes = [
   ["POST", `tradie/jobs/${JOB}/messages`, async (req, b, m) => tradie.sendMessage(await currentUser(req), m[1], b)],
   ["POST", `tradie/jobs/${JOB}/call`, async (req, b, m) => tradie.call(await currentUser(req), m[1])],
   ["POST", `tradie/jobs/${JOB}/rate-customer`, async (req, b, m) => tradie.rateCustomer(await currentUser(req), m[1], b)],
+  ["POST", "tradie/close-account", async (req, b) => tradie.closeAccount(await currentUser(req), b)],
   ["GET", "tradie/earnings", async (req) => tradie.earnings(await currentUser(req))],
   ["GET", "tradie/history", async (req) => tradie.history(await currentUser(req))],
   ["GET", "tradie/referrals", async (req) => growth.myReferrals(await tradie.mine(await currentUser(req)))],

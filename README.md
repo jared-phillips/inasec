@@ -16,6 +16,10 @@ Plain HTML/CSS/JS, no build step. The marketing pages go into Webflow, and `app/
 - **Tradie onboarding:** a 4-step application (business, trades and area, licence and insurance, agreements). ABN and NSW licence are checked automatically on submit, then our team reviews and approves the tradie from the ops sheet. A 15-minute call is optional (Google Calendar booking page), and tradies can skip setup and set up payouts while they wait. No police check. Free for 12 months, then $99/month.
 - **Storms:** tradies get alerted when the Bureau of Meteorology (BOM) issues storm warnings, and can set the days they usually work.
 
+## Tradie app for iPhone and Android (Dec 2026)
+
+`mobile/` is the native InaSec Pro app (Expo / React Native). It uses this API and has no back end of its own. See `mobile/README.md`.
+
 ## Base44 alignment (Dec 2026)
 
 The Base44 web app is being rewired to use this API as its only back end. Decisions adopted from it (20 Dec 2026):

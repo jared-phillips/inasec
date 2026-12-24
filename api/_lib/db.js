@@ -40,6 +40,11 @@ async function migrate() {
   await pool.query(`create table if not exists doc_refs (
     user_id uuid primary key references users(id) on delete cascade, ref uuid not null unique default gen_random_uuid(),
     links_issued int not null default 0, created_at timestamptz not null default now())`);
+  await pool.query(`create table if not exists push_devices (
+    token text primary key, user_id uuid not null references users(id) on delete cascade,
+    platform text not null check (platform in ('ios','android')),
+    created_at timestamptz not null default now(), last_seen_at timestamptz not null default now())`);
+  await pool.query("create index if not exists push_devices_user_idx on push_devices (user_id)");
   // Live location. See api/_lib/schema.sql for why only one row per job is kept.
   for (const col of ["lat double precision", "lng double precision", "geocoded_at timestamptz",
     "arrived_lat double precision", "arrived_lng double precision", "arrived_accuracy_m int"]) {
