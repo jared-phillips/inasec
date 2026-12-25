@@ -12,6 +12,7 @@ const { event } = require("./events");
 const { tradieId } = require("./ids");
 const F = require("./fees");
 const relay = require("./relay");
+const review = require("./review");
 
 const num = db.num;
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -191,6 +192,7 @@ function allowedReturn(returnTo, base) {
 async function stripeOnboard(user, origin, returnTo) {
   payoutsOpen();
   const t = await mine(user);
+  if (review.isTradie(t)) fail(403, "sample_account", "This is a sample account, so it has no payouts to set up.");
   let acct = t.stripe_account_id;
   if (!acct) {
     // Accounts v2: Stripe no longer lets new Connect platforms create accounts with POST /v1/accounts.
@@ -273,7 +275,7 @@ async function setOnline(user, on) {
     if (!t.payouts_enabled) fail(403, "payouts_needed", "Set up payouts first so we can pay you.");
   }
   await db.q("update tradies set online = $2, online_since = case when $2 then now() else null end, last_seen_at = now() where id = $1", [t.id, !!on]);
-  if (on) await J.dispatchOpenJobsTo({ ...t, online: true });
+  if (on) await (review.isTradie(t) ? review.sampleJob() : J.dispatchOpenJobsTo({ ...t, online: true }));
   return feed(user);
 }
 
@@ -281,6 +283,7 @@ async function setOnline(user, on) {
 async function feed(user) {
   const t = await mine(user);
   await db.q("update tradies set last_seen_at = now() where id = $1", [t.id]);
+  if (review.isTradie(t)) await review.customerChooses();
   const active = await db.one("select * from jobs where tradie_id = $1 and status = any($2::text[]) order by booked_at desc limit 1", [t.id, J.ACTIVE]);
   const waitingOn = await db.q(`select * from jobs where tradie_id = $1 and status in ('completed','disputed') order by completed_at desc limit 5`, [t.id]);
   const offersOpen = active ? [] : await db.q(`select j.*, d.expires_at from dispatches d join jobs j on j.id = d.job_id
@@ -320,6 +323,7 @@ async function track(user, jobId, b) {
   const t = await mine(user);
   const job = await myJob(t, jobId);
   if (!["on_way", "close_by"].includes(job.status)) fail(409, "not_driving", "Tracking runs between setting off and arriving.");
+  if (review.isTradie(t)) return { ok: true, status: job.status, away_m: null, eta_min: null, at_door: false, next_ping_sec: T.pingSeconds, min_move_m: T.minMoveMetres };   // reviewers are overseas: nothing kept
 
   const here = { lat: Number(b.lat), lng: Number(b.lng) };
   if (!G.ok(here) || !G.inAustralia(here)) fail(400, "bad_fix", "That location doesn't look right.");

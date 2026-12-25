@@ -8,6 +8,7 @@ const db = require("./db");
 const R = require("./rules");
 const J = require("./jobs");
 const M = require("./money");
+const review = require("./review");
 const push = require("./push");
 const { fail, text } = require("./http");
 const { event } = require("./events");
@@ -123,13 +124,15 @@ function payoutState(job, payouts) {
 
 async function exportSince(sinceIso, limit = 500) {
   const since = sinceIso ? new Date(new Date(sinceIso).getTime() - 2000) : new Date(0);
-  const pick = (table) => db.q(`select * from ${table} where updated_at >= $1 order by updated_at limit ${Number(limit)}`, [since]);
-  const tradies = await db.q(`select t.*, u.phone from tradies t join users u on u.id = t.user_id where t.updated_at >= $1 order by t.updated_at limit ${Number(limit)}`, [since]);
+  // The app reviewers' sample account and job (review.js) aren't real work, so they stay out of the sheet.
+  const real = { jobs: `and id <> '${review.JOB}'`, offers: `and job_id <> '${review.JOB}'` };
+  const pick = (table) => db.q(`select * from ${table} where updated_at >= $1 ${real[table] || ""} order by updated_at limit ${Number(limit)}`, [since]);
+  const tradies = await db.q(`select t.*, u.phone from tradies t join users u on u.id = t.user_id where t.updated_at >= $1 and t.id <> '${review.TRADIE}' order by t.updated_at limit ${Number(limit)}`, [since]);
   const jobs = await pick("jobs");
   const offers = await pick("offers");
   const feeCards = await db.q(`select f.*, t.business_name from fee_cards f left join tradies t on t.id = f.tradie_id
     where f.updated_at >= $1 order by f.updated_at limit ${Number(limit)}`, [since]);
-  const messages = await db.q(`select m.*, m.created_at as updated_at from messages m where m.created_at >= $1 order by m.id limit ${Number(limit)}`, [since]);
+  const messages = await db.q(`select m.*, m.created_at as updated_at from messages m where m.created_at >= $1 and m.job_id <> '${review.JOB}' order by m.id limit ${Number(limit)}`, [since]);
   const payments = await pick("payments");
   const payouts = await pick("payouts");
   const waitlist = await pick("waitlist");
