@@ -3,13 +3,13 @@ import { Stack, useRouter } from "expo-router";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/lib/tracking";   // registers the background location task before anything else runs
 import { FeedProvider, useFeed } from "@/state/feed";
 import { SessionProvider, useSession, type Stage } from "@/state/session";
-import { color, font, ToastHost } from "@/ui";
+import { color, font, Loading, ToastHost } from "@/ui";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -33,6 +33,15 @@ export default function Root() {
 
 const HOME: Record<Stage, "/" | "/welcome" | "/apply" | "/setup"> = { loading: "/", error: "/", welcome: "/welcome", apply: "/apply", setup: "/setup", blocked: "/setup", app: "/" };
 
+/* These work signed out, or wait for the account themselves. Every other screen needs it loaded. */
+const OPEN = ["(tabs)", "welcome", "sign-in", "apply", "payouts"];
+
+/* The account can be missing on a screen that needs it: opened straight from a link or a refresh, or the sign-in ended while it was open. */
+function NeedsAccount({ name, children }: { name: string; children: ReactElement }) {
+  const { config, tradie } = useSession();
+  return OPEN.includes(name) || (config && tradie) ? children : <Loading />;
+}
+
 function Screens() {
   const { stage } = useSession();
   const router = useRouter();
@@ -49,7 +58,7 @@ function Screens() {
   }, [stage, router]);
 
   return (
-    <Stack screenOptions={{
+    <Stack screenLayout={({ route, children }) => <NeedsAccount name={route.name}>{children}</NeedsAccount>} screenOptions={{
       headerTitleStyle: { fontFamily: font.bold, fontSize: 17 }, headerTintColor: color.ink, headerShadowVisible: false,
       headerStyle: { backgroundColor: color.paper }, headerBackButtonDisplayMode: "minimal", contentStyle: { backgroundColor: color.paper },
     }}>

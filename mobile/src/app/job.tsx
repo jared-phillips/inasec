@@ -39,7 +39,7 @@ export default function CurrentJob() {
 }
 
 function Active({ j }: { j: Job }) {
-  useKeepAwake();
+  useKeepAwake(undefined, { suppressDeactivateWarnings: true });   // the phone or browser can refuse, or let go first: not an error
   const { config } = useTradie();
   const { apply, finish, release, markCalled, calledAt, now } = useFeed();
   const router = useRouter(), toast = useToast();
