@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from "react";
 import {
-  ActivityIndicator, Alert, Animated, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+  ActivityIndicator, Alert, Animated, Keyboard, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
   type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,25 +35,48 @@ export function Icon({ name, size = 22, c = color.ink }: { name: IconName; size?
   return <Ionicons name={name} size={size} color={c} aria-hidden importantForAccessibility="no" />;   // decoration: the label beside it says it
 }
 
+/*
+  How much of this view the keyboard covers. Measured on screen, so it's right whatever sits above the view (a header,
+  a progress bar, nothing). A fixed offset left a gap above the keyboard on screens that draw their own header.
+*/
+export function useKeyboardSpace() {
+  const ref = useRef<ComponentRef<typeof View>>(null), top = useRef<number | null>(Keyboard.isVisible() ? Keyboard.metrics()?.screenY ?? null : null);
+  const [space, setSpace] = useState(0);
+  const measure = useCallback((before?: () => void) => {
+    if (top.current === null) { before?.(); setSpace(0); return; }
+    ref.current?.measureInWindow((_x, y, _w, h) => { before?.(); setSpace(top.current === null ? 0 : Math.max(0, Math.round(y + h - top.current))); });
+  }, []);
+  useEffect(() => {
+    const ios = Platform.OS === "ios";
+    const subs = [
+      Keyboard.addListener(ios ? "keyboardWillChangeFrame" : "keyboardDidShow", (e) => { top.current = e.endCoordinates.screenY; measure(() => Keyboard.scheduleLayoutAnimation(e)); }),
+      Keyboard.addListener(ios ? "keyboardWillHide" : "keyboardDidHide", (e) => { top.current = null; measure(() => Keyboard.scheduleLayoutAnimation(e)); }),
+    ];
+    return () => subs.forEach((x) => x.remove());
+  }, [measure]);
+  return { ref, space, onLayout: () => measure() };
+}
+
 /* ---------------------------------------------------------------- layout */
 export function Page({ children, foot, onRefresh, top, dark, gap = 20 }: {
   children: ReactNode; foot?: ReactNode; onRefresh?: () => Promise<unknown>; top?: boolean; dark?: boolean; gap?: number;
 }) {
   const inset = useSafeAreaInsets();
   const [pulling, setPulling] = useState(false);
+  const kb = useKeyboardSpace();
   const bg = dark ? color.ink : color.paper;
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: bg }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={top ? 0 : inset.top + 44}>
+    <View ref={kb.ref} onLayout={kb.onLayout} style={{ flex: 1, backgroundColor: bg, paddingBottom: kb.space }}>
       <ScrollView
         style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
-        contentContainerStyle={{ padding: gutter, paddingTop: top ? inset.top + 12 : 12, paddingBottom: foot ? 24 : inset.bottom + 32, gap }}
+        contentContainerStyle={{ padding: gutter, paddingTop: top ? inset.top + 12 : 12, paddingBottom: foot ? 24 : (kb.space ? 0 : inset.bottom) + 32, gap }}
         refreshControl={onRefresh ? (
           <RefreshControl refreshing={pulling} tintColor={color.blue} colors={[color.blue]} progressViewOffset={top ? inset.top : 0}
             onRefresh={() => { setPulling(true); onRefresh().catch(() => {}).finally(() => setPulling(false)); }} />
         ) : undefined}
       >{children}</ScrollView>
-      {foot ? <View style={[s.foot, { paddingBottom: Math.max(inset.bottom, 12), backgroundColor: bg, borderTopColor: dark ? color.ink700 : color.line }]}>{foot}</View> : null}
-    </KeyboardAvoidingView>
+      {foot ? <View style={[s.foot, { paddingBottom: kb.space ? 12 : Math.max(inset.bottom, 12), backgroundColor: bg, borderTopColor: dark ? color.ink700 : color.line }]}>{foot}</View> : null}
+    </View>
   );
 }
 export const Row = ({ children, gap = 12, style }: { children: ReactNode; gap?: number; style?: StyleProp<ViewStyle> }) => (
@@ -250,7 +273,7 @@ const s = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 14, minHeight: 52 },
   banner: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16, borderRadius: radius.md },
   stats: { flexDirection: "row", backgroundColor: color.concrete, borderRadius: radius.md, paddingVertical: 14, paddingHorizontal: 4 },
-  input: { minHeight: 54, borderWidth: 1.5, borderRadius: radius.md, paddingHorizontal: 16, paddingVertical: 12, fontFamily: font.regular, fontSize: 17, color: color.ink, backgroundColor: color.paper },
+  input: { minHeight: 54, borderWidth: 1.5, borderRadius: radius.md, paddingHorizontal: 16, paddingVertical: 12, fontFamily: font.regular, fontSize: 17, letterSpacing: 0, color: color.ink, backgroundColor: color.paper },
   chip: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 22, borderWidth: 1.5, borderColor: color.line, backgroundColor: color.paper },
   toast: { position: "absolute", left: 14, right: 14, backgroundColor: color.ink, borderRadius: radius.md, paddingHorizontal: 18, paddingVertical: 14, gap: 2, boxShadow: "0 10px 30px rgba(11,27,46,0.3)" },
 });

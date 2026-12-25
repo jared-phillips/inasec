@@ -1,6 +1,6 @@
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from "react-native";
+import { FlatList, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { message, post } from "@/lib/api";
 import { useMessages } from "@/lib/chat";
@@ -9,7 +9,7 @@ import { remember } from "@/lib/store";
 import type { Messages } from "@/lib/types";
 import { useFeed } from "@/state/feed";
 import { useTradie } from "@/state/session";
-import { buzz, color, Empty, font, Icon, Loading, T, useToast } from "@/ui";
+import { buzz, color, Empty, font, Icon, Loading, T, useKeyboardSpace, useToast } from "@/ui";
 
 export default function Chat() {
   const { feed } = useFeed();
@@ -17,6 +17,7 @@ export default function Chat() {
   const inset = useSafeAreaInsets(), toast = useToast();
   const [job] = useState(feed?.job);   // stays on this job even if it closes while the chat is open
   const { data, setData } = useMessages(job?.id);
+  const kb = useKeyboardSpace();
   const [text, setText] = useState(""), [busy, setBusy] = useState(false);
   const list = data?.messages ?? [], lastId = list[list.length - 1]?.id;
   useEffect(() => { if (job && lastId) remember(`seen.${job.id}`, lastId); }, [job, lastId]);
@@ -32,7 +33,7 @@ export default function Chat() {
   if (!job) return <Empty icon="chatbubbles-outline" title="No job right now" text="You can message a customer once they've booked you." />;
   if (!data) return <Loading />;
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: color.paper }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={inset.top + 44}>
+    <View ref={kb.ref} onLayout={kb.onLayout} style={{ flex: 1, backgroundColor: color.paper, paddingBottom: kb.space }}>
       <Stack.Screen options={{ title: job.customer_name || "Messages" }} />
       {list.length ? <FlatList inverted data={[...list].reverse()} keyExtractor={(m) => String(m.id)} keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 8 }}
         renderItem={({ item: m }) => {
@@ -45,7 +46,7 @@ export default function Chat() {
             </View>
           );
         }} /> : <View style={{ flex: 1, justifyContent: "center" }}><Empty icon="chatbubbles-outline" title={`Message ${who}`} text="Let them know you're on the way, or ask anything you need before you arrive." /></View>}
-      <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: Math.max(inset.bottom, 12), gap: 8 }}>
+      <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: kb.space ? 12 : Math.max(inset.bottom, 12), gap: 8 }}>
         <T v="small" c={color.muted} style={{ textAlign: "center" }}>{data.open ? `Your number stays private. They get this as a text too${data.texts_reply ? ", and can reply by text" : ""}.` : "Messages for this job have closed."}</T>
         {data.open ? (
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
@@ -55,6 +56,6 @@ export default function Chat() {
           </View>
         ) : null}
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, View } from "react-native";
-import { http, message } from "@/lib/api";
+import { ActionSheetIOS, ActivityIndicator, Alert, Keyboard, Platform, Pressable, View } from "react-native";
+import { get, http, message } from "@/lib/api";
 import { pickFile, pickPhoto, uploadDocument, type Picked } from "@/lib/upload";
 import type { DocKind, Me } from "@/lib/types";
 import { useSession } from "@/state/session";
@@ -22,23 +22,35 @@ function chooseSource(title: string): Promise<Source | null> {
   });
 }
 
+/* Tell the server a document arrived. One at a time, adding to the server's list, so two uploads finishing together both count. */
+let queue: Promise<unknown> = Promise.resolve();
+function markReceived(kind: DocKind): Promise<Me> {
+  const run = queue.then(async () => {
+    const { tradie } = await get<Me>("tradie/me");
+    return http<Me>("PATCH", "tradie/me", { docs_received: [...new Set([...(tradie?.docs_received || []), kind])] });
+  });
+  queue = run.catch(() => {});
+  return run;
+}
+
 /* One document: pick it, upload it straight to private storage, and tell the server it arrived. */
-export function DocRow({ kind, have, onDone }: { kind: DocKind; have: boolean; onDone?: () => void }) {
+export function DocRow({ kind, have, onDone, onBusy }: { kind: DocKind; have: boolean; onDone?: () => void; onBusy?: (busy: boolean) => void }) {
   const { tradie, setMe } = useSession();
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   async function go() {
-    setError(null);
+    setError(null); Keyboard.dismiss();
     const from = await chooseSource(DOCS[kind].label);
     if (!from) return;
+    let started = false;
     try {
       const f: Picked | null = from === "file" ? await pickFile() : await pickPhoto(from);
       if (!f) return;
-      setBusy(true);
+      started = true; setBusy(true); onBusy?.(true);
       await uploadDocument(kind, f);
-      if (tradie) setMe(await http<Me>("PATCH", "tradie/me", { docs_received: [...new Set([...(tradie.docs_received || []), kind])] }));
+      if (tradie) setMe(await markReceived(kind));
       buzz.good(); onDone?.();
     } catch (e) { setError(message(e)); }
-    setBusy(false);
+    if (started) { setBusy(false); onBusy?.(false); }
   }
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`${DOCS[kind].label}. ${have ? "Uploaded. Tap to replace" : "Tap to upload"}`} disabled={busy} onPress={() => { buzz.tap(); go(); }}

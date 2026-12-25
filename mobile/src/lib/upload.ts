@@ -8,6 +8,7 @@ import type { DocKind } from "./types";
 /* Documents and door photos go straight to private storage with a one-time link. They never pass through our server. */
 export interface Picked { uri: string; type: string; size: number }
 const MAX = 10 * 1024 * 1024;
+const UPLOAD_TIMEOUT = 120000;   // 10 MB on a weak signal
 
 async function sizeOf(uri: string, known?: number | null): Promise<number> {
   if (Platform.OS === "web") return (await (await fetch(uri)).blob()).size;
@@ -44,7 +45,10 @@ async function put(url: string, f: Picked): Promise<void> {
     if (!r.ok) throw failed();
     return;
   }
-  const r = await new File(f.uri).upload(url, { httpMethod: "PUT", headers: { "Content-Type": f.type } }).catch(() => { throw failed(); });
+  // "foreground": iOS background uploads (the default) wait for a connection for days instead of failing, so the row would say "Uploading" forever.
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), UPLOAD_TIMEOUT);
+  const r = await new File(f.uri).upload(url, { httpMethod: "PUT", headers: { "Content-Type": f.type }, sessionType: "foreground", signal: stop.signal })
+    .catch(() => { throw failed(); }).finally(() => clearTimeout(timer));
   if (r.status < 200 || r.status >= 300) throw failed();
 }
 
