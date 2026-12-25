@@ -12,6 +12,7 @@
                 earning free months.)
 */
 const crypto = require("crypto");
+const review = require("./review");
 const db = require("./db");
 const R = require("./rules");
 const { fail, text } = require("./http");
@@ -254,7 +255,7 @@ async function travelStats(days = 30) {
 // ---------------------------------------------------------------- ops console reads
 async function overview() {
   const t = await db.one(`select count(*) filter (where status = 'active')::int as active, count(*) filter (where status in ('applied','verifying'))::int as waiting,
-    count(*) filter (where status = 'active' and online)::int as online, count(*) filter (where status = 'active' and not payouts_enabled)::int as no_payouts from tradies`);
+    count(*) filter (where status = 'active' and online)::int as online, count(*) filter (where status = 'active' and not payouts_enabled)::int as no_payouts from tradies where id <> '${review.TRADIE}'`);
   const j = await db.one(`select count(*) filter (where status = 'offers')::int as open,
     count(*) filter (where status in ('booked','on_way','close_by','arrived'))::int as live,
     count(*) filter (where created_at > now() - interval '24 hours')::int as today,

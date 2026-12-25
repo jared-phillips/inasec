@@ -15,11 +15,14 @@
     - Sending a new code cancels the old one, so only the latest text works.
     - Prepaid SMS credit is the backstop: when it runs out, sending stops.
 
+  App store reviewers can't get our texts, so one sample account signs in with a fixed code while REVIEW_CODE is set: review.js.
+
   Env: AUTH_SECRET (32+ random characters). Everything else lives in sms.js.
 */
 const crypto = require("crypto");
 const db = require("./db");
 const sms = require("./sms");
+const review = require("./review");
 const { fail, text, timingSafeEqual } = require("./http");
 
 const CODE_MINUTES = 10;
@@ -68,7 +71,7 @@ async function currentUser(req, required = true) {
   const claims = await claimsFrom(req);
   if (!claims) { if (required) fail(401, "sign_in", "Sign in with your mobile to continue."); return null; }
   const u = await db.one("select * from users where id = $1", [claims.sub]);
-  if (!u) fail(401, "sign_in", "Sign in with your mobile to continue.");
+  if (!u || (review.isPhone(u.phone) && !review.code())) fail(401, "sign_in", "Sign in with your mobile to continue.");
   return u;
 }
 
@@ -95,6 +98,8 @@ function hash(code, phone) {
 async function startSignIn(req, body) {
   const phone = e164(body.phone);
   if (!phone) fail(400, "bad_phone", "Enter an Australian mobile, like 0400 000 000.");
+  const fixed = review.isPhone(phone) ? review.code() : null;
+  if (review.isPhone(phone) && !fixed) fail(400, "bad_phone", "That number can't be used to sign in.");
   const ip = clientIp(req);
 
   const recent = await db.one(
@@ -115,7 +120,7 @@ async function startSignIn(req, body) {
     if (byIp.n >= PER_IP_HOUR) fail(429, "too_many", "Too many codes from this device. Try again in an hour.");
   }
 
-  const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+  const code = fixed || String(crypto.randomInt(0, 1000000)).padStart(6, "0");
 
   await db.tx(async (t) => {
     // Only the newest code should work.
@@ -127,6 +132,8 @@ async function startSignIn(req, body) {
     );
     await t.q("delete from phone_codes where expires_at < now() - interval '2 days'");
   });
+
+  if (fixed) return { sent: true };   // the reviewer has the code already; never text it or hand it back
 
   // With no provider configured (local dev and tests) hand the code back instead of texting it.
   if (!sms.configured()) {
@@ -162,6 +169,7 @@ async function verifySignIn(req, body) {
 
   let user = await db.one("select * from users where phone = $1", [phone]);
   if (!user) user = await db.one("insert into users (phone) values ($1) returning *", [phone]);
+  if (review.isPhone(phone)) await review.reset(user);
 
   return { token: await sessionToken(user), user: { id: user.id, phone: user.phone, first_name: user.first_name, role: user.role } };
 }

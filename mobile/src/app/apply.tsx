@@ -34,7 +34,7 @@ export default function Apply() {
   const draft = me?.draft;
   const [f, setF] = useState<Form>(() => ({ ...BLANK, postcodes: config?.postcodes.map((p) => p.postcode) ?? [], ...fromDraft(draft?.data as Form | undefined) }));
   const [step, setStep] = useState(Math.max(0, Math.min(3, draft?.step ?? 0)));
-  const [docs, setDocs] = useState<DocKind[]>([]);
+  const [docs, setDocs] = useState<DocKind[]>([]), [uploading, setUploading] = useState(0);
   const [agree, setAgree] = useState({ code_of_conduct: false, on_platform: false, terms: false });
   const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const docsKey = `docs.${me?.phone}`;
@@ -62,7 +62,7 @@ export default function Apply() {
     if (step === 1) return !f.trades.length ? "Choose at least one trade." : !f.postcodes.length ? "Choose at least one postcode." : need("vehicle", "your vehicle");
     if (step === 2) return need("licence_number", "your licence number") || need("licence_type", "your licence type") || need("licence_expiry", "your licence expiry") || dateError(s("licence_expiry")) || need("insurer", "your insurer") || need("insurance_cover", "your cover amount")
       || need("insurance_expiry", "your insurance expiry") || dateError(s("insurance_expiry")) || (s("team_size") !== "Just me" ? dateError(s("wc_expiry")) : null)
-      || (docs.length < 3 ? "Upload your licence, certificate of currency and photo ID." : null);
+      || (docs.length < 3 ? uploading ? "Your documents are still uploading. Give them a moment." : "Upload your licence, certificate of currency and photo ID." : null);
     return Object.values(agree).every(Boolean) ? null : "Agree to all three to apply.";
   }
   async function next() {
@@ -124,7 +124,7 @@ export default function Apply() {
           {s("team_size") !== "Just me" ? <>{text("wc_policy", "Workers compensation policy number")}{date("wc_expiry", "Workers compensation expiry")}</> : null}
           <View style={{ gap: 10 }}>
             <T v="strong">Upload your documents</T>
-            {(["licence", "insurance", "id"] as DocKind[]).map((k) => <DocRow key={k} kind={k} have={docs.includes(k)} onDone={() => setDocs((d) => { const n = [...new Set([...d, k])]; remember(docsKey, n); return n; })} />)}
+            {(["licence", "insurance", "id"] as DocKind[]).map((k) => <DocRow key={k} kind={k} have={docs.includes(k)} onBusy={(b) => { setError(null); setUploading((n) => n + (b ? 1 : -1)); }} onDone={() => setDocs((d) => { const n = [...new Set([...d, k])]; remember(docsKey, n); return n; })} />)}
           </View>
         </> : <>
           <Toggle label="Code of conduct" value={agree.code_of_conduct} onChange={(v) => setAgree({ ...agree, code_of_conduct: v })}><T>I'll arrive by the time I promise, show my licence on request, and treat every home with respect.</T></Toggle>

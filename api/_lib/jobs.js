@@ -1,6 +1,7 @@
 /* Shared job logic: what each side is allowed to see, dispatch to online tradies, and time-based tidy-up. */
 const db = require("./db");
 const R = require("./rules");
+const review = require("./review");
 const push = require("./push");
 const { event } = require("./events");
 
@@ -127,8 +128,9 @@ function territoryRule() {
 
 // Online tradies who can take this job right now.
 async function eligibleTradies(job, t = db) {
+  if (job.id === review.JOB) return [];   // the app reviewers' sample job never goes to a real tradie
   return t.q(`select t.* from tradies t
-    where t.status = 'active' and t.online and t.payouts_enabled
+    where t.status = 'active' and t.online and t.payouts_enabled and t.id <> '${review.TRADIE}'
       and $1 = any(t.trades)
       and ${territoryRule()}
       and not (t.id = any($3::text[]))
@@ -190,7 +192,7 @@ async function closeRequest(job, status, reason) {
 
 // Time-based rules for one waiting job. Called when anyone looks at the job and every minute by the sheet sync.
 async function sweepJob(job) {
-  if (!job || job.status !== "offers") return job;
+  if (!job || job.status !== "offers" || job.id === review.JOB) return job;
   const C = R.C();
   const openFor = Date.now() - ms(job.offers_open_at);
   const sent = await db.one("select count(*)::int as n from offers where job_id = $1 and status = 'sent'", [job.id]);

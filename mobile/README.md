@@ -37,7 +37,7 @@ These can't be tested in a browser:
 
 ## Before the stores review it
 
-- **Reviewers need to sign in.** Sign-in is by SMS, so they need a way in. Decide how (for example a fixed code for one test mobile, on an account that can't take real jobs) and put it in the review notes. Not built: it's a deliberate hole in sign-in, so it's your call.
+- **Reviewers need to sign in.** Sign-in is by SMS, so there's a sample account for them (`api/_lib/review.js`). Choose a random 6-digit code and set it as `REVIEW_CODE` on the API in Vercel (Production), then redeploy. In App Store Connect, App Review Information, tick "Sign-in required": user name `0491 570 006`, password the code. Suggested notes: "Sign in with the mobile and code above; no text is sent. Tap Go online and a sample job appears within seconds. Send an offer, wait about 10 seconds for the sample customer to choose you, then On my way, I've arrived, Job complete. For another job, go offline and online again. Location is shared only between On my way and I've arrived." Remove `REVIEW_CODE` and redeploy once the app is approved, and set it again before each update you submit.
 - **Privacy forms.** Declare: name, email, phone, photos and documents, precise location (only while driving to a job), push token, payment info handled by Stripe. No tracking, no ads.
 - **Privacy policy.** Covers location and alerts, but is still a draft. It has to be reviewed and in force first.
 - **Closing an account** is in the app (Account, Close account), which both stores require. Ops get an alert, then free the postcodes and follow `docs/compliance/retention.md`.

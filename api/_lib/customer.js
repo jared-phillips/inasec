@@ -1,6 +1,7 @@
 /* Customer actions. Every function takes the signed-in user and checks they own the job. */
 const db = require("./db");
 const R = require("./rules");
+const review = require("./review");
 const J = require("./jobs");
 const M = require("./money");
 const G = require("./geo");
@@ -25,6 +26,7 @@ function requireOpen() {
 
 async function createJob(user, b) {
   requireOpen();
+  if (review.isPhone(user.phone)) fail(403, "sample_account", "This is a sample account, so it can't book real jobs.");
   const C = R.C();
   const trade = C.trades.find((t) => t.id === b.trade);
   if (!trade) fail(400, "bad_trade", "Choose a trade.");
