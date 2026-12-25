@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Back to InaSec Pro</title>
+<link rel="icon" href="../assets/brand/inasec-favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- Stripe sends tradies here after payouts setup (it only accepts https links). This hands over to the native app. -->
+<main style="max-width:420px;margin:0 auto;padding:64px 20px;display:grid;gap:16px;text-align:center">
+  <img src="../assets/brand/inasec-logo.svg" alt="InaSec" width="120" style="margin:0 auto">
+  <h1>Back to the app</h1>
+  <p class="muted">If InaSec Pro doesn't open by itself, tap the button.</p>
+  <a class="btn btn-primary" id="open" href="inasecpro://payouts?bank=done">Open InaSec Pro</a>
+</main>
+<script>
+  var bank = new URLSearchParams(location.search).get("bank") === "retry" ? "retry" : "done";
+  var link = "inasecpro://payouts?bank=" + bank;
+  document.getElementById("open").href = link;
+  location.replace(link);
+</script>
+</body>
+</html>

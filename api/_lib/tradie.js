@@ -178,7 +178,9 @@ function payoutsOpen() {
 
 // returnTo: a page on another InaSec front end (the Base44 portal) to come back to. Only origins listed in
 // CORS_ORIGINS are accepted, so Stripe can't be made to send a tradie anywhere else.
-function allowedReturn(returnTo) {
+// "app" is the native tradie app: Stripe only accepts https links, so app/return.html hands over to the app.
+function allowedReturn(returnTo, base) {
+  if (returnTo === "app") return base + "/app/return.html";
   try {
     const u = new URL(String(returnTo || ""));
     const ok = String(process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean).includes(u.origin);
@@ -212,13 +214,14 @@ async function stripeOnboard(user, origin, returnTo) {
     await db.q("update tradies set stripe_account_id = $2 where id = $1", [t.id, acct]);
   }
   const base = (origin || process.env.APP_URL || "").replace(/\/$/, "");
+  const back = allowedReturn(returnTo, base);
   const link = await stripe().v2.core.accountLinks.create({
     account: acct,
     use_case: {
       type: "account_onboarding",
       account_onboarding: {
-        refresh_url: allowedReturn(returnTo) ? allowedReturn(returnTo) + "?bank=retry" : base + "/app/pro.html#payouts-retry",
-        return_url: allowedReturn(returnTo) ? allowedReturn(returnTo) + "?bank=done" : base + "/app/pro.html#payouts-done",
+        refresh_url: back ? back + "?bank=retry" : base + "/app/pro.html#payouts-retry",
+        return_url: back ? back + "?bank=done" : base + "/app/pro.html#payouts-done",
       },
     },
   });
@@ -612,5 +615,43 @@ async function history(user) {
   return { jobs: await Promise.all(rows.map((j) => J.tradieJobView(j, t.id))) };
 }
 
-module.exports = { _parseDate: parseDate, mine, apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
+/*
+  Closing an account from inside the app (Apple and Google both require this where people can sign up in the app).
+  Straight away: offline, status 'left', open offers withdrawn, alerts off, photo ID deleted. Money already owed is
+  still paid. Job, payment and licence records stay for as long as docs/compliance/retention.md says; ops are alerted
+  so they can free the tradie's territories and finish the rest.
+  Someone who only ever started an application has nothing to keep, so everything of theirs goes.
+*/
+async function closeAccount(user, b) {
+  if (b.confirm !== true) fail(400, "confirm", "Confirm that you want to close your account.");
+  const t = await mine(user, false);
+  if (t) {
+    if (t.status === "suspended") fail(409, "suspended", "Your account is paused. Contact us to close it.");
+    const busy = await db.one("select 1 from jobs where tradie_id = $1 and status = any($2::text[])", [t.id, J.ACTIVE]);
+    if (busy) fail(409, "busy", "Finish or hand back your current job first.");
+  }
+  const docs = require("./docs");
+  const folder = await db.one("select ref from doc_refs where user_id = $1", [user.id]);
+  if (folder) {
+    const files = (await docs.list(folder.ref)).filter((o) => o.id && (!t || o.name.startsWith("id.")));
+    if (files.length) {
+      await docs.remove(files.map((o) => `${folder.ref}/${o.name}`));
+      if (t) await docs.stampPurged(folder.ref);
+      await docs.audit({ actor: "tradie", action: "purge", docs_ref: folder.ref, detail: "account closed" });
+    }
+  }
+  await db.q("delete from push_devices where user_id = $1", [user.id]);
+  await db.q("delete from push_subscriptions where user_id = $1", [user.id]);
+  await db.q("delete from tradie_drafts where user_id = $1", [user.id]);
+  if (t) {
+    await db.q("update offers set status = 'withdrawn' where tradie_id = $1 and status = 'sent'", [t.id]);
+    await db.q("update tradies set status = 'left', online = false, weather_sms = false where id = $1", [t.id]);
+    await event(db, null, "account_closed", "tradie", { tradie_id: t.id, business: t.business_name }, { alert: true, tradie_id: t.id });
+  } else {
+    await db.q("delete from users u where u.id = $1 and u.role <> 'ops' and not exists (select 1 from jobs where customer_id = u.id)", [user.id]);
+  }
+  return { ok: true };
+}
+
+module.exports = { closeAccount, _parseDate: parseDate, mine, apply, update, me, stripeOnboard, stripeStatus, stripeDashboard, syncStripeAccount, setOnline, feed, sendOffer, pass, withdraw,
   setStatus, track, stopTracking, noAccess, noAccessPhotoUrl, handBack, rateCustomer, messages, sendMessage, call, earnings, history, saveDraft };
