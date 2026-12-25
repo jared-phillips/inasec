@@ -39,7 +39,7 @@ These can't be tested in a browser:
 
 - **Reviewers need to sign in.** Sign-in is by SMS, so they need a way in. Decide how (for example a fixed code for one test mobile, on an account that can't take real jobs) and put it in the review notes. Not built: it's a deliberate hole in sign-in, so it's your call.
 - **Privacy forms.** Declare: name, email, phone, photos and documents, precise location (only while driving to a job), push token, payment info handled by Stripe. No tracking, no ads.
-- **Privacy policy.** Check it covers location shared with the phone locked, and push tokens.
+- **Privacy policy.** Covers location and alerts, but is still a draft. It has to be reviewed and in force first.
 - **Closing an account** is in the app (Account, Close account), which both stores require. Ops get an alert, then free the postcodes and follow `docs/compliance/retention.md`.
 
 ## Where things are
